@@ -101,10 +101,11 @@ export function SpotlightTour() {
   if (!isAuthenticated || !currentUser || currentUser.mustChangePassword) return null;
 
   // 1) Non-intrusive first-visit prompt for current page
+  const safeSeenTours = Array.isArray(seenTours) ? seenTours : [];
   const showFirstVisitPrompt =
     !activeTourPage &&
     Boolean(pageTourConfig) &&
-    !seenTours.includes(currentPageKey) &&
+    !safeSeenTours.includes(currentPageKey) &&
     location.pathname !== '/login';
 
   if (showFirstVisitPrompt && pageTourConfig) {

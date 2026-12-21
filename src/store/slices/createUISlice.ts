@@ -116,10 +116,11 @@ export const createUISlice: StateCreator<UISlice> = (set) => ({
   closeTour: (markSeen = true) =>
     set((state) => {
       const page = state.activeTourPage;
+      const safeSeen = Array.isArray(state.seenTours) ? state.seenTours : [];
       const updatedSeen =
-        markSeen && page && !state.seenTours.includes(page)
-          ? [...state.seenTours, page]
-          : state.seenTours;
+        markSeen && page && !safeSeen.includes(page)
+          ? [...safeSeen, page]
+          : safeSeen;
       return {
         activeTourPage: null,
         activeTourStepIndex: 0,
@@ -128,9 +129,12 @@ export const createUISlice: StateCreator<UISlice> = (set) => ({
     }),
 
   markTourSeen: (pageKey) =>
-    set((state) => ({
-      seenTours: state.seenTours.includes(pageKey) ? state.seenTours : [...state.seenTours, pageKey]
-    })),
+    set((state) => {
+      const safeSeen = Array.isArray(state.seenTours) ? state.seenTours : [];
+      return {
+        seenTours: safeSeen.includes(pageKey) ? safeSeen : [...safeSeen, pageKey]
+      };
+    }),
 
   resetAllTours: () => set({ seenTours: [] }),
 

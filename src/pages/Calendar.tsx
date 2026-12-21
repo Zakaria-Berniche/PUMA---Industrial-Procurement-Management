@@ -46,6 +46,12 @@ type CalendarScale = 'day' | 'week' | 'month' | 'agenda';
 
 const WORK_HOURS = Array.from({ length: 12 }, (_, i) => i + 8); // 08h -> 19h
 
+function safeParseDate(iso?: string): Date | null {
+  if (!iso) return null;
+  const parsed = parseISO(iso);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 function getEventAccentClasses(obj: Objective): string {
   if (obj.status === 'Terminé') {
     return 'border-l-[3px] border-l-emerald-500 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/18';
@@ -141,15 +147,17 @@ export function CalendarView() {
 
   const { objectivesOfTheDay, importantDeadlines, agendaSorted } = useMemo(() => {
     const rightNow = new Date();
+    const withValidDate = scopedObjectives.filter((t) => safeParseDate(t.dueDate) !== null);
     return {
-      objectivesOfTheDay: scopedObjectives.filter(
-        (t) => isSameDay(parseISO(t.dueDate), rightNow) && t.status !== 'Terminé'
-      ),
-      importantDeadlines: scopedObjectives
+      objectivesOfTheDay: withValidDate.filter((t) => {
+        const d = safeParseDate(t.dueDate);
+        return d !== null && isSameDay(d, rightNow) && t.status !== 'Terminé';
+      }),
+      importantDeadlines: withValidDate
         .filter((t) => (t.priority === 'Urgent' || t.priority === 'Haute') && t.status !== 'Terminé')
         .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
         .slice(0, 6),
-      agendaSorted: [...scopedObjectives].sort(
+      agendaSorted: [...withValidDate].sort(
         (a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()
       )
     };
@@ -158,7 +166,9 @@ export function CalendarView() {
   const objectivesByDayStr = useMemo(() => {
     const map: Record<string, Objective[]> = {};
     scopedObjectives.forEach((obj) => {
-      const dayStr = format(parseISO(obj.dueDate), 'yyyy-MM-dd');
+      const parsed = safeParseDate(obj.dueDate);
+      if (!parsed) return;
+      const dayStr = format(parsed, 'yyyy-MM-dd');
       if (!map[dayStr]) map[dayStr] = [];
       map[dayStr].push(obj);
     });
@@ -170,7 +180,7 @@ export function CalendarView() {
   const rescheduleObjectiveToDate = (obj: Objective, targetDate: Date) => {
     if (!canEdit) return;
     const prevDueDate = obj.dueDate;
-    const orig = parseISO(obj.dueDate);
+    const orig = safeParseDate(obj.dueDate) || new Date();
     const updatedDate = new Date(
       targetDate.getFullYear(),
       targetDate.getMonth(),
@@ -778,7 +788,12 @@ export function CalendarView() {
             <div className="mt-4 space-y-2 text-xs text-slate-300">
               <p className="flex items-center gap-2 tabular-nums">
                 <Clock className="h-4 w-4 text-emerald-500" aria-hidden="true" />
-                Échéance : <strong>{format(parseISO(previewTask.dueDate), 'EEEE d MMMM yyyy', { locale: fr })}</strong>
+                Échéance :{' '}
+                <strong>
+                  {safeParseDate(previewTask.dueDate)
+                    ? format(safeParseDate(previewTask.dueDate)!, 'EEEE d MMMM yyyy', { locale: fr })
+                    : 'Non définie'}
+                </strong>
               </p>
               <p className="flex items-center gap-2">
                 <MapPin className="h-4 w-4 text-blue-500" aria-hidden="true" />

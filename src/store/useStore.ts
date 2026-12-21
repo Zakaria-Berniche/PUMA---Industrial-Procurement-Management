@@ -31,6 +31,45 @@ type AppState = AuthSlice &
     initializeStore: () => Promise<void>;
   };
 
+export function mergePersistedState(persistedState: unknown, currentState: AppState): AppState {
+  const persisted = (persistedState && typeof persistedState === 'object' ? persistedState : {}) as Partial<AppState>;
+  const persistedTasksFilters =
+    persisted.tasksFilters && typeof persisted.tasksFilters === 'object' ? persisted.tasksFilters : {};
+  const persistedKanbanFilters =
+    persisted.kanbanFilters && typeof persisted.kanbanFilters === 'object' ? persisted.kanbanFilters : {};
+  return {
+    ...currentState,
+    ...persisted,
+    tasksFilters: {
+      ...currentState.tasksFilters,
+      ...persistedTasksFilters
+    },
+    kanbanFilters: {
+      ...currentState.kanbanFilters,
+      ...persistedKanbanFilters
+    },
+    dashboardPeriod:
+      persisted.dashboardPeriod === '7d' ||
+      persisted.dashboardPeriod === '30d' ||
+      persisted.dashboardPeriod === '90d' ||
+      persisted.dashboardPeriod === 'all'
+        ? persisted.dashboardPeriod
+        : currentState.dashboardPeriod,
+    dashboardWidgetOrder: Array.isArray(persisted.dashboardWidgetOrder)
+      ? persisted.dashboardWidgetOrder
+      : currentState.dashboardWidgetOrder,
+    seenTours: Array.isArray(persisted.seenTours)
+      ? persisted.seenTours.filter((item): item is string => typeof item === 'string')
+      : currentState.seenTours,
+    objectives: Array.isArray(persisted.objectives) ? persisted.objectives : [],
+    users: Array.isArray(persisted.users) ? persisted.users : [],
+    sites: Array.isArray(persisted.sites) ? persisted.sites : [],
+    workflowTemplates: Array.isArray(persisted.workflowTemplates) ? persisted.workflowTemplates : [],
+    taskConfigurations: Array.isArray(persisted.taskConfigurations) ? persisted.taskConfigurations : [],
+    notifications: Array.isArray(persisted.notifications) ? persisted.notifications : []
+  };
+}
+
 export const useStore = create<AppState>()(
   persist(
     (...a) => ({
@@ -108,32 +147,7 @@ export const useStore = create<AppState>()(
     }),
     {
       name: 'puma-task-storage',
-      merge: (persistedState: unknown, currentState) => {
-        const persisted = (persistedState || {}) as Partial<AppState>;
-        return {
-          ...currentState,
-          ...persisted,
-          tasksFilters: {
-            ...currentState.tasksFilters,
-            ...(persisted.tasksFilters || {})
-          },
-          kanbanFilters: {
-            ...currentState.kanbanFilters,
-            ...(persisted.kanbanFilters || {})
-          },
-          dashboardPeriod: persisted.dashboardPeriod || currentState.dashboardPeriod,
-          seenTours: {
-            ...currentState.seenTours,
-            ...(persisted.seenTours || {})
-          },
-          objectives: persisted.objectives || [],
-          users: persisted.users || [],
-          sites: persisted.sites || [],
-          workflowTemplates: persisted.workflowTemplates || [],
-          taskConfigurations: persisted.taskConfigurations || [],
-          notifications: persisted.notifications || []
-        };
-      },
+      merge: mergePersistedState,
       partialize: (state) => ({
         companyInfo: state.companyInfo,
         currentUser: state.currentUser,
