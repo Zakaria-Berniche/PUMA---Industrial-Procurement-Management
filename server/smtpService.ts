@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import fs from 'fs';
-import nodemailer from 'nodemailer';
+import nodemailer, { type SendMailOptions, type TransportConfig } from 'nodemailer';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
 import { decryptSecret, encryptSecret, isEncryptedSecret } from './crypto.js';
@@ -9,13 +9,13 @@ import { recordSecurityAudit } from './auditLog.js';
 
 export interface SmtpTransporterLike {
   verify(): Promise<boolean>;
-  sendMail(mailOptions: nodemailer.SendMailOptions): Promise<unknown>;
+  sendMail(mailOptions: SendMailOptions): Promise<unknown>;
 }
 
-export type SmtpTransporterFactory = (options: nodemailer.TransportOptions | Record<string, unknown>) => SmtpTransporterLike;
+export type SmtpTransporterFactory = (options: TransportConfig | Record<string, unknown>) => SmtpTransporterLike;
 
 export const defaultSmtpTransporterFactory: SmtpTransporterFactory = (options) =>
-  nodemailer.createTransport(options as nodemailer.TransportOptions);
+  nodemailer.createTransport(options as TransportConfig);
 
 export interface SmtpStoredConfig {
   enabled: boolean;

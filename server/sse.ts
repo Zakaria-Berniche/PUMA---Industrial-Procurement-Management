@@ -3,6 +3,17 @@ import type Database from 'better-sqlite3';
 import { canAccessTask, getRbacPolicy, type SafeUser } from './rbac.js';
 import { sanitizeUserRow, type UserDbRow } from './db.js';
 
+const FORBIDDEN_SSE_KEYS = new Set([
+  'password',
+  'passwordHash',
+  'password_hash',
+  'smtpSettings',
+  'bindPassword',
+  'bindPasswordEncrypted',
+  'passwordEncrypted',
+  'tokenHash'
+]);
+
 export interface SSEClient {
   userId: string;
   res: Response;
@@ -31,7 +42,9 @@ export class SSEBroker {
 
   private writeSafe(client: SSEClient, event: string, data: unknown): void {
     try {
-      const payload = JSON.stringify({ event, data });
+      const payload = JSON.stringify({ event, data }, (key, value) =>
+        FORBIDDEN_SSE_KEYS.has(key) ? undefined : value
+      );
       client.res.write(`data: ${payload}\n\n`);
     } catch {
       this.clients.delete(client);

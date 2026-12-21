@@ -9,14 +9,14 @@ WORKDIR /app
 
 # Installation reproductible des dépendances (C21)
 COPY package.json package-lock.json ./
-RUN npm ci --legacy-peer-deps
+RUN npm ci
 
 # Copie des sources et compilation complète (Frontend Vite + Backend TypeScript)
 COPY . .
 RUN npm run build && npm run build:server
 
 # Suppression des dépendances de développement pour l'image runtime
-RUN npm prune --omit=dev --legacy-peer-deps
+RUN npm prune --omit=dev
 
 # ==========================================
 # Étape 2 : Exécution durcie (Runtime non-root)
