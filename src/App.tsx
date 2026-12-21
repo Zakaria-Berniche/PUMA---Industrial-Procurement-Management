@@ -61,6 +61,8 @@ function ModuleRoute({ children, moduleName }: { children: React.ReactNode; modu
 import { Toast, ToastType } from './components/ui/Toast';
 import { GlobalSearch } from './components/GlobalSearch';
 import { ForcePasswordChangeModal } from './components/ForcePasswordChangeModal';
+import { SpotlightTour } from './components/tutorial/SpotlightTour';
+import { HelpCenterDrawer } from './components/tutorial/HelpCenterDrawer';
 import { api, getAccessToken, refreshAccessToken } from './lib/api';
 
 export default function App() {
@@ -231,6 +233,8 @@ export default function App() {
           )}
           <GlobalSearch />
           <ForcePasswordChangeModal />
+          <SpotlightTour />
+          <HelpCenterDrawer />
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route

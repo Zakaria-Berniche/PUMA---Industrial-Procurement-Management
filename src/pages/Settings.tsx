@@ -89,6 +89,7 @@ export function Settings() {
       <div className="flex min-h-0 flex-1 gap-5">
         {/* Desktop Settings Rail */}
         <nav
+          data-tour="settings-nav"
           aria-label="Sections des paramètres"
           className="liquid-glass hidden w-64 shrink-0 flex-col space-y-5 overflow-y-auto rounded-2xl p-3.5 custom-scrollbar lg:flex"
         >
@@ -122,7 +123,7 @@ export function Settings() {
         </nav>
 
         {/* Independent Content Panel */}
-        <div className="min-w-0 flex-1 overflow-y-auto pr-1 pb-6 custom-scrollbar">
+        <div data-tour="settings-content" className="min-w-0 flex-1 overflow-y-auto pr-1 pb-6 custom-scrollbar">
           {activeTab === 'general' && <CompanySettings />}
           {activeTab === 'reports' && <ReportSettings />}
           {activeTab === 'analysis' && <AnalysisSettingsComponent />}

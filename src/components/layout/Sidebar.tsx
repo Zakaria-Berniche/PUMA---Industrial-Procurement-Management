@@ -112,7 +112,11 @@ export function Sidebar() {
       </div>
 
       {/* Navigation */}
-      <nav aria-label="Navigation principale" className="flex-1 space-y-6 overflow-y-auto px-3.5 py-5 custom-scrollbar">
+      <nav
+        aria-label="Navigation principale"
+        data-tour="sidebar-nav"
+        className="flex-1 space-y-6 overflow-y-auto px-3.5 py-5 custom-scrollbar"
+      >
         <div className="space-y-1">
           <p className="px-3 pb-1.5 text-[11px] font-medium tracking-wide text-slate-400">Espace de pilotage</p>
           {workspaceItems.map(renderNavLink)}

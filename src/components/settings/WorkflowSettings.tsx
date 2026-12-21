@@ -6,133 +6,144 @@ import { Edit2, Trash2, Plus, Zap, Layout, Clock, Library } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { WorkflowTemplate, TaskConfiguration } from '../../types';
 import { VisualWorkflowBuilder } from '../VisualWorkflowBuilder';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 export function WorkflowSettings() {
   const { workflowTemplates, deleteWorkflowTemplate, taskConfigurations } = useStore();
   const [isWorkflowModalOpen, setIsWorkflowModalOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<WorkflowTemplate | null>(null);
+  const [templateToDelete, setTemplateToDelete] = useState<WorkflowTemplate | null>(null);
 
   return (
     <div className="space-y-6">
-      <Card className="bg-slate-900/50 border-slate-800 animate-in fade-in slide-in-from-right-4 duration-300">
-        <CardHeader className="flex flex-row items-center justify-between">
-          <div className="flex items-center gap-4">
-            <div className="p-3 bg-emerald-500/10 rounded-2xl">
-              <Zap className="w-6 h-6 text-emerald-400" />
+      <Card>
+        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+              <Zap className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <CardTitle className="text-xl text-slate-50 font-black tracking-tight">Visual Workflow Builder</CardTitle>
-              <CardDescription className="text-slate-500 font-medium italic">Conception visuelle des standards opérationnels achats</CardDescription>
+              <CardTitle className="text-lg">Éditeur de Workflows</CardTitle>
+              <CardDescription>Conception visuelle des standards opérationnels et délais SLA</CardDescription>
             </div>
           </div>
           <Button
-            variant="neon"
-            size="lg"
             onClick={() => {
               setEditingTemplate(null);
               setIsWorkflowModalOpen(true);
             }}
-            className="rounded-xl shadow-[0_0_20px_rgba(16,185,129,0.2)]"
           >
-            <Plus className="w-5 h-5 mr-2" />
-            STUDIO DE CONCEPTION
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Nouveau workflow
           </Button>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {workflowTemplates.map((template: WorkflowTemplate) => (
               <div
                 key={template.id}
-                className="group flex items-start justify-between p-6 rounded-3xl bg-slate-950 border border-slate-800 hover:border-emerald-500/50 hover:bg-slate-900/50 transition-all duration-300"
+                className="liquid-surface group flex items-start justify-between gap-4 rounded-2xl p-5 transition-colors hover:border-emerald-500/35"
               >
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3">
-                    <h3 className="text-base font-black text-slate-100 group-hover:text-emerald-400 transition-colors">{template.name}</h3>
-                    <Badge variant={template.complexity === 'Simple' ? 'success' : template.complexity === 'Moyen' ? 'warning' : 'destructive'} className="text-[9px] px-2 py-0">
+                <div className="min-w-0 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-semibold text-slate-50 transition-colors group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
+                      {template.name}
+                    </h3>
+                    <Badge
+                      variant={
+                        template.complexity === 'Simple'
+                          ? 'success'
+                          : template.complexity === 'Moyen'
+                            ? 'warning'
+                            : 'destructive'
+                      }
+                    >
                       {template.complexity || 'Standard'}
                     </Badge>
                   </div>
-                  <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">{template.description}</p>
-                  <div className="flex items-center gap-4 text-[10px] text-slate-600 font-bold uppercase tracking-widest">
-                    <span className="flex items-center gap-1.5"><Layout className="w-3 h-3" /> {template.steps.length} Étapes</span>
-                    <span className="flex items-center gap-1.5"><Clock className="w-3 h-3" /> {template.estimatedTotalSlaHours}h SLA</span>
+                  <p className="line-clamp-2 text-xs leading-relaxed text-slate-400">{template.description}</p>
+                  <div className="flex items-center gap-4 text-xs text-slate-400 tabular-nums">
+                    <span className="flex items-center gap-1.5">
+                      <Layout className="h-3.5 w-3.5" aria-hidden="true" /> {template.steps.length} étapes
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" /> {template.estimatedTotalSlaHours}h SLA
+                    </span>
                   </div>
                 </div>
-                <div className="flex flex-col gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-10 w-10 bg-slate-900 hover:bg-emerald-500/10 text-slate-400 hover:text-emerald-400 rounded-xl"
+                <div className="flex shrink-0 flex-col gap-1.5">
+                  <button
+                    type="button"
+                    aria-label={`Modifier ${template.name}`}
+                    title="Modifier le workflow"
                     onClick={() => {
                       setEditingTemplate(template);
                       setIsWorkflowModalOpen(true);
                     }}
+                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-emerald-500/12 hover:text-emerald-600 dark:hover:text-emerald-400"
                   >
-                    <Edit2 className="w-5 h-5" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-10 w-10 bg-slate-900 hover:bg-red-500/10 text-slate-400 hover:text-red-400 rounded-xl"
-                    onClick={() => deleteWorkflowTemplate(template.id)}
+                    <Edit2 className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Supprimer ${template.name}`}
+                    title="Supprimer le workflow"
+                    onClick={() => setTemplateToDelete(template)}
+                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-red-500/12 hover:text-red-500"
                   >
-                    <Trash2 className="w-5 h-5" />
-                  </Button>
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  </button>
                 </div>
               </div>
             ))}
           </div>
         </CardContent>
       </Card>
-      
-      <Card className="bg-slate-900 border-slate-800 overflow-hidden">
-        <CardHeader className="bg-slate-950/30">
+
+      <Card className="overflow-hidden">
+        <CardHeader className="border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)]">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-blue-500/10 rounded-lg text-blue-400">
-              <Library className="w-5 h-5" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600 dark:text-blue-400">
+              <Library className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <CardTitle className="text-lg text-slate-100">Bibliothèque des Tâches Dynamiques</CardTitle>
-              <CardDescription>Source de données pour l'assemblage automatique des workflows</CardDescription>
+              <CardTitle className="text-base">Bibliothèque des tâches dynamiques</CardTitle>
+              <CardDescription>Référentiel utilisé lors de l’assemblage des workflows</CardDescription>
             </div>
           </div>
         </CardHeader>
         <CardContent className="p-0">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-950/50 text-[10px] font-black uppercase tracking-widest text-slate-500 border-y border-slate-800">
-                <th className="px-6 py-4">Titre de la Tâche</th>
-                <th className="px-6 py-4">Unité Responsable</th>
-                <th className="px-6 py-4">SLA Standard</th>
-                <th className="px-6 py-4">Micro-étapes</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800">
-              {(taskConfigurations || []).map((config: TaskConfiguration) => (
-                <tr key={config.id} className="hover:bg-slate-800/30 transition-colors">
-                  <td className="px-6 py-4">
-                    <span className="text-xs font-bold text-slate-200">{config.title}</span>
-                  </td>
-                  <td className="px-6 py-4">
-                    <Badge variant="outline" className="text-[10px] border-slate-700 bg-slate-900/50 text-slate-400">
-                      {config.type}
-                    </Badge>
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-2 text-xs text-amber-500 font-bold">
-                      <Clock className="w-3.5 h-3.5" />
-                      {config.defaultSlaHours}h
-                    </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <span className="text-[10px] text-slate-500 italic">
-                      {config.defaultMicroSteps.length} points de contrôle
-                    </span>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)] text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <th className="px-5 py-3.5">Titre</th>
+                  <th className="px-5 py-3.5">Unité</th>
+                  <th className="px-5 py-3.5">SLA standard</th>
+                  <th className="px-5 py-3.5">Micro-étapes</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-[var(--surface-hairline)]">
+                {(taskConfigurations || []).map((config: TaskConfiguration) => (
+                  <tr key={config.id} className="transition-colors hover:bg-[var(--surface-subtle)]">
+                    <td className="px-5 py-3.5 text-sm font-medium text-slate-100">{config.title}</td>
+                    <td className="px-5 py-3.5">
+                      <Badge variant="secondary">{config.type}</Badge>
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600 tabular-nums dark:text-amber-400">
+                        <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                        {config.defaultSlaHours}h
+                      </span>
+                    </td>
+                    <td className="px-5 py-3.5 text-xs text-slate-400 tabular-nums">
+                      {config.defaultMicroSteps.length} points de contrôle
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </CardContent>
       </Card>
 
@@ -143,6 +154,18 @@ export function WorkflowSettings() {
           templateToEdit={editingTemplate}
         />
       )}
+
+      <ConfirmDialog
+        isOpen={!!templateToDelete}
+        onClose={() => setTemplateToDelete(null)}
+        onConfirm={() => {
+          if (templateToDelete) deleteWorkflowTemplate(templateToDelete.id);
+        }}
+        title={templateToDelete ? `Supprimer le workflow « ${templateToDelete.name} » ?` : 'Supprimer ce workflow ?'}
+        description="Les opérations déjà en cours conservent leur propre séquence d’étapes."
+        variant="destructive"
+        confirmLabel="Supprimer"
+      />
     </div>
   );
 }

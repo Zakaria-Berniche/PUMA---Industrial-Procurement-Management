@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../store/useStore';
 import {
-  X,
+  Check,
   Calendar,
   Clock,
   FileText,
@@ -30,7 +30,6 @@ import { ObjectiveAttachment } from '../types';
 import { generateObjectivePDF } from '../lib/pdfGenerator';
 import { GanttChart } from './GanttChart';
 import { InfoTooltip } from './ui/InfoTooltip';
-import { getDomainColor } from '../lib/utils';
 import { Drawer } from './ui/Drawer';
 import { Button } from './ui/button';
 import { ConfirmDialog } from './ui/ConfirmDialog';
@@ -45,12 +44,12 @@ type TabType = 'overview' | 'audit' | 'binder' | 'timeline';
 
 export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalProps) {
   const navigate = useNavigate();
-  const { 
-    objectives, 
-    sites, 
-    users, 
-    currentUser, 
-    addAttachment, 
+  const {
+    objectives,
+    sites,
+    users,
+    currentUser,
+    addAttachment,
     addComment,
     toggleMicroStep,
     cancelObjective,
@@ -58,7 +57,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
     reportConfig,
     companyInfo
   } = useStore();
-  
+
   const [activeTab, setActiveTab] = useState<TabType>('overview');
   const [uploadingStepId, setUploadingStepId] = useState<string | null>(null);
   const [lastActionedStepId, setLastActionedStepId] = useState<string | null>(null);
@@ -68,27 +67,35 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
 
   const objective = (objectives || []).find((o) => o.id === taskId);
   const [expandedBlockId, setExpandedBlockId] = useState<string | null>(
-    objective?.blocks?.find(b => b.status === 'Active' || b.status === 'Partial')?.id || 
-    (objective?.blocks?.[0]?.id || null)
+    objective?.blocks?.find((b) => b.status === 'Active' || b.status === 'Partial')?.id ||
+      objective?.blocks?.[0]?.id ||
+      null
   );
 
   if (!isOpen || !taskId || !objective) return null;
 
-  const isManager = currentUser?.role === 'Admin' || currentUser?.role === 'Responsable Global' || currentUser?.role === 'Responsable Local';
+  const isManager =
+    currentUser?.role === 'Admin' ||
+    currentUser?.role === 'Responsable Global' ||
+    currentUser?.role === 'Responsable Local';
   const isAdmin = currentUser?.role === 'Admin';
 
   const site = (sites || []).find((s) => s.id === objective.siteId);
   const assignee = (users || []).find((u) => u.id === objective.assigneeId);
   const manager = (users || []).find((u) => u.id === objective.managerId);
 
-  const allTasksFlattened = (objective.blocks || []).flatMap(b => b.tasks);
+  const allTasksFlattened = (objective.blocks || []).flatMap((b) => b.tasks);
 
   const getPriorityColor = (priority: string) => {
     switch (priority) {
-      case 'Urgent': return 'destructive';
-      case 'Haute': return 'warning';
-      case 'Normale': return 'secondary';
-      default: return 'outline';
+      case 'Urgent':
+        return 'destructive' as const;
+      case 'Haute':
+        return 'warning' as const;
+      case 'Normale':
+        return 'secondary' as const;
+      default:
+        return 'outline' as const;
     }
   };
 
@@ -141,8 +148,8 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
         </span>
       }
       headerRight={
-        <div className="hidden sm:flex flex-col items-end mr-1">
-          <span className="text-[11px] font-medium text-slate-400 flex items-center">
+        <div className="mr-1 hidden flex-col items-end sm:flex">
+          <span className="flex items-center text-[11px] font-medium text-slate-400">
             Risque
             <InfoTooltip
               title="Probabilité de retard"
@@ -194,10 +201,10 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
               <Button
                 variant="outline"
                 size="sm"
-                className="border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
+                className="border-amber-500/30 text-amber-600 hover:bg-amber-500/10 dark:text-amber-400"
                 onClick={() => setConfirmAction('cancel')}
               >
-                Annuler l'opération
+                Annuler l’opération
               </Button>
             )}
 
@@ -205,7 +212,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
               <Button
                 variant="outline"
                 size="sm"
-                className="border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10"
+                className="border-red-500/30 text-red-600 hover:bg-red-500/10 dark:text-red-400"
                 onClick={() => setConfirmAction('delete')}
               >
                 Supprimer
@@ -220,8 +227,18 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
       }
       bodyClassName="flex flex-col p-0"
     >
+      {/* Hidden shared file input */}
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleFileUpload}
+        className="hidden"
+        title="Sélectionner un fichier"
+        aria-label="Sélectionner un fichier"
+      />
+
       {/* Tabs Navigation */}
-      <div className="flex shrink-0 overflow-x-auto border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-4 sm:px-6">
+      <div className="flex shrink-0 overflow-x-auto border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-4 sm:px-6 no-scrollbar">
         {[
           { id: 'overview', label: "Plan d'action", icon: LayoutGrid },
           { id: 'audit', label: 'Journal', icon: History },
@@ -232,7 +249,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id as TabType)}
-            className={`relative flex min-h-[44px] items-center gap-2 whitespace-nowrap px-4 py-3 text-xs font-medium transition-colors ${
+            className={`relative flex min-h-[44px] cursor-pointer items-center gap-2 whitespace-nowrap px-4 py-3 text-xs font-medium transition-colors ${
               activeTab === tab.id ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 hover:text-slate-100'
             }`}
           >
@@ -245,429 +262,512 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
 
       {/* Content Area */}
       <div className="flex-1 overflow-y-auto custom-scrollbar">
-          {activeTab === 'overview' && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 h-full divide-x divide-slate-800">
-              {/* Vertical Timeline */}
-              <div className="lg:col-span-2 p-8 space-y-8">
-                <section>
-                  <div className="flex items-center justify-between mb-6">
-                    <h3 className="text-sm font-bold text-slate-500 uppercase tracking-widest flex items-center gap-2">
-                      <Clock className="w-4 h-4" /> Traitement par blocs (Focus)
-                    </h3>
-                  </div>
-                  
-                  <div className="relative pl-8">
-                    <div className="absolute left-[15px] top-4 bottom-4 w-0.5 bg-slate-800" />
-                    <motion.div 
-                      className="absolute left-[15px] top-4 w-0.5 bg-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.5)]"
-                      animate={{ height: `${Math.round((objective.workflow.filter(t => t.status === 'Validé').length / (objective.workflow.length || 1)) * 100)}%` }}
-                      transition={{ duration: 1 }}
-                    />
+        {activeTab === 'overview' && (
+          <div className="grid h-full grid-cols-1 divide-y divide-[var(--surface-hairline)] lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+            {/* Vertical Timeline */}
+            <div className="space-y-6 p-6 lg:col-span-2">
+              <div className="flex items-center justify-between">
+                <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <Clock className="h-4 w-4 text-emerald-500" aria-hidden="true" /> Traitement par blocs
+                </h3>
+              </div>
 
-                    {(objective.blocks || []).map((block, blockIdx) => {
-                      const isExpanded = expandedBlockId === block.id;
-                      const completedTasks = block.tasks.filter(t => t.status === 'Validé').length;
-                      const totalTasks = block.tasks.length;
-                      const isBlockCompleted = completedTasks === totalTasks;
-                      
-                      const isBlockLocked = blockIdx > 0 && 
-                        objective.blocks![blockIdx - 1].tasks.some(t => t.status !== 'Validé');
+              <div className="relative pl-7">
+                <div className="absolute bottom-4 left-[13px] top-4 w-0.5 bg-[var(--surface-hairline-strong)]" />
+                <motion.div
+                  className="absolute left-[13px] top-4 w-0.5 bg-emerald-500"
+                  animate={{
+                    height: `${Math.round(
+                      (objective.workflow.filter((t) => t.status === 'Validé').length / (objective.workflow.length || 1)) *
+                        100
+                    )}%`
+                  }}
+                  transition={{ duration: 0.7 }}
+                />
 
-                      return (
-                        <div key={block.id} className={`mb-6 last:mb-0 transition-all duration-500 ${isBlockLocked ? 'opacity-60' : 'opacity-100'}`}>
-                          {/* Block Header */}
-                          <div 
-                            onClick={() => setExpandedBlockId(isExpanded ? null : block.id)}
-                            className={`flex items-center gap-4 mb-4 sticky top-0 z-20 py-3 px-4 rounded-2xl cursor-pointer transition-all border ${
-                              isBlockLocked ? 'bg-slate-900/40 border-slate-800/50' :
-                              isExpanded ? 'bg-slate-900 border-slate-700 shadow-lg' : 
-                              isBlockCompleted ? 'bg-emerald-500/10 border-emerald-500/30 hover:bg-emerald-500/20' :
-                              'bg-slate-900/40 border-slate-800/50 hover:bg-slate-800/40'
+                {(objective.blocks || []).map((block, blockIdx) => {
+                  const isExpanded = expandedBlockId === block.id;
+                  const completedTasks = block.tasks.filter((t) => t.status === 'Validé').length;
+                  const totalTasks = block.tasks.length;
+                  const isBlockCompleted = completedTasks === totalTasks && totalTasks > 0;
+                  const isBlockLocked =
+                    blockIdx > 0 && objective.blocks![blockIdx - 1].tasks.some((t) => t.status !== 'Validé');
+
+                  return (
+                    <div key={block.id} className={`mb-5 last:mb-0 transition-opacity ${isBlockLocked ? 'opacity-60' : ''}`}>
+                      <button
+                        type="button"
+                        onClick={() => setExpandedBlockId(isExpanded ? null : block.id)}
+                        className={`sticky top-0 z-20 mb-3 flex w-full cursor-pointer items-center gap-3.5 rounded-2xl border px-4 py-3 text-left transition-all ${
+                          isBlockCompleted
+                            ? 'border-emerald-500/30 bg-emerald-500/10'
+                            : isExpanded
+                              ? 'liquid-glass-strong border-[var(--surface-hairline-strong)]'
+                              : 'liquid-surface hover:border-[var(--surface-hairline-strong)]'
+                        }`}
+                      >
+                        <div
+                          className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
+                            isBlockCompleted
+                              ? 'bg-emerald-600 text-white'
+                              : isBlockLocked
+                                ? 'bg-[var(--surface-subtle)] text-slate-400'
+                                : 'bg-blue-600 text-white'
+                          }`}
+                        >
+                          {isBlockCompleted ? (
+                            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                          ) : isBlockLocked ? (
+                            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            blockIdx + 1
+                          )}
+                        </div>
+                        <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                          <h4
+                            className={`truncate text-xs font-semibold uppercase tracking-wider ${
+                              isBlockCompleted
+                                ? 'text-emerald-700 dark:text-emerald-300'
+                                : isExpanded
+                                  ? 'text-slate-50'
+                                  : 'text-slate-300'
                             }`}
                           >
-                            <div className={`relative z-10 w-7 h-7 rounded-lg flex items-center justify-center font-black text-[10px] ${
-                              isBlockCompleted ? 'bg-emerald-500 text-slate-950 shadow-[0_0_15px_rgba(16,185,129,0.4)]' :
-                              isBlockLocked ? 'bg-slate-800 text-slate-600' :
-                              'bg-blue-500 text-white shadow-[0_0_15px_rgba(59,130,246,0.3)]'
-                            }`}>
-                              {isBlockCompleted ? <CheckCircle2 className="w-4 h-4" /> : 
-                               isBlockLocked ? <Lock className="w-3 h-3" /> : blockIdx + 1}
-                            </div>
-                            <div className="flex-1">
-                              <div className="flex items-center justify-between">
-                                <h4 className={`text-xs font-black uppercase tracking-[0.15em] ${
-                                  isBlockCompleted ? 'text-emerald-400' :
-                                  isBlockLocked ? 'text-slate-600' :
-                                  isExpanded ? 'text-slate-100' : 'text-slate-500'
-                                }`}>
-                                  {block.title}
-                                </h4>
-                                {!isExpanded && (
-                                  <div className="flex items-center gap-3">
-                                    <span className={`text-[9px] font-black ${isBlockCompleted ? 'text-emerald-500/70' : 'text-slate-600'}`}>
-                                      {completedTasks}/{totalTasks} Tâches
-                                    </span>
-                                    {isBlockLocked ? <Lock className="w-3 h-3 text-slate-700" /> : <ChevronRight className="w-3 h-3 text-slate-700" />}
-                                  </div>
-                                )}
-                                {isExpanded && <ChevronDown className="w-4 h-4 text-slate-400" />}
-                              </div>
-                            </div>
+                            {block.title}
+                          </h4>
+                          <div className="flex shrink-0 items-center gap-2 text-xs text-slate-400">
+                            <span className="tabular-nums">
+                              {completedTasks}/{totalTasks}
+                            </span>
+                            {isExpanded ? (
+                              <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                            ) : (
+                              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                            )}
                           </div>
+                        </div>
+                      </button>
 
-                          <AnimatePresence>
-                            {isExpanded && (
-                              <motion.div 
-                                initial={{ height: 0, opacity: 0 }}
-                                animate={{ height: 'auto', opacity: 1 }}
-                                exit={{ height: 0, opacity: 0 }}
-                                transition={{ duration: 0.3 }}
-                                className="overflow-hidden space-y-4 pl-4 border-l border-slate-800/50 ml-[13px]"
-                              >
-                                {block.tasks.map((step) => {
-                                  const stepGlobalIdx = allTasksFlattened.findIndex(t => t.id === step.id);
-                                  const isActive = objective.workflow.find(t => t.status !== 'Validé')?.id === step.id;
-                                  const isDone = step.status === 'Validé';
-                                  const isPendingValidation = step.status === 'Fait' || step.status === 'Bloqué';
-                                  
-                                  const isTaskLocked = stepGlobalIdx > 0 && allTasksFlattened[stepGlobalIdx - 1].status !== 'Validé';
-                                  
-                                  return (
-                                    <div key={step.id} className={`relative group transition-all ${isTaskLocked ? 'opacity-50' : 'opacity-100'}`}>
-                                      <div className={`absolute -left-[23px] top-5 w-3 h-3 rounded-full border-2 transition-all ${
-                                        isDone ? 'bg-emerald-500 border-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.3)]' :
-                                        isPendingValidation ? 'bg-amber-500 border-amber-500 shadow-[0_0_15px_rgba(245,158,11,0.5)] animate-pulse' :
-                                        isActive ? 'bg-blue-500 border-slate-900 animate-pulse shadow-[0_0_15px_rgba(59,130,246,0.5)]' : 
-                                        isTaskLocked ? 'bg-slate-950 border-slate-800' : 'bg-slate-900 border-slate-700'
-                                      }`} />
+                      <AnimatePresence>
+                        {isExpanded && (
+                          <motion.div
+                            initial={{ height: 0, opacity: 0 }}
+                            animate={{ height: 'auto', opacity: 1 }}
+                            exit={{ height: 0, opacity: 0 }}
+                            transition={{ duration: 0.25 }}
+                            className="ml-3 space-y-3 overflow-hidden border-l border-[var(--surface-hairline)] pl-4"
+                          >
+                            {block.tasks.map((step) => {
+                              const stepGlobalIdx = allTasksFlattened.findIndex((t) => t.id === step.id);
+                              const isActive = objective.workflow.find((t) => t.status !== 'Validé')?.id === step.id;
+                              const isDone = step.status === 'Validé';
+                              const isPendingValidation = step.status === 'Fait' || step.status === 'Bloqué';
+                              const isTaskLocked =
+                                stepGlobalIdx > 0 && allTasksFlattened[stepGlobalIdx - 1].status !== 'Validé';
 
-                                      <div className={`bg-slate-950/20 border rounded-2xl p-4 transition-all ${
-                                        isPendingValidation ? 'border-amber-500/50 bg-amber-500/5 shadow-[0_0_20px_rgba(245,158,11,0.1)]' :
-                                        isActive ? 'border-blue-500/30 bg-blue-500/5' : 
-                                        isDone ? 'border-emerald-500/10 bg-emerald-500/5' : 'border-slate-800/50'
-                                      }`}>
-                                        <div className="flex items-start justify-between gap-4">
-                                          <div className="flex-1">
-                                            <div className="flex items-center gap-2 mb-1">
-                                              {step.customType && (
-                                                <style>{`
-                                                  .dynamic-badge-${step.id} {
-                                                    color: ${getDomainColor(step.customType).base} !important;
-                                                    border-color: ${getDomainColor(step.customType).base}40 !important;
-                                                    background-color: ${getDomainColor(step.customType).base}0d !important;
-                                                  }
-                                                `}</style>
-                                              )}
-                                              <Badge 
-                                                variant="outline" 
-                                                className={`text-[8px] font-mono border-slate-800 text-slate-500 uppercase dynamic-badge-${step.id}`}
-                                              >
-                                                {step.customType || step.type}
-                                              </Badge>
-                                              {isActive && step.status !== 'Fait' && step.status !== 'Bloqué' && <Badge className="bg-blue-500/20 text-blue-400 text-[8px] animate-pulse uppercase font-black">Actif</Badge>}
-                                              {step.status === 'Fait' && <Badge className="bg-amber-500/20 text-amber-400 text-[8px] animate-pulse uppercase font-black">En Revue</Badge>}
-                                              {step.status === 'Bloqué' && <Badge className="bg-red-500/20 text-red-400 text-[8px] animate-pulse uppercase font-black">Bloqué</Badge>}
-                                            </div>
-                                            <h4 className={`text-sm font-bold leading-tight ${isDone ? 'text-slate-500' : isPendingValidation ? 'text-amber-100' : 'text-slate-100'}`}>{step.title}</h4>
+                              return (
+                                <div key={step.id} className={`relative transition-opacity ${isTaskLocked ? 'opacity-55' : ''}`}>
+                                  <span
+                                    aria-hidden="true"
+                                    className={`absolute -left-[22px] top-5 h-2.5 w-2.5 rounded-full border-2 ${
+                                      isDone
+                                        ? 'border-emerald-500 bg-emerald-500'
+                                        : isPendingValidation
+                                          ? 'border-amber-500 bg-amber-500'
+                                          : isActive
+                                            ? 'border-blue-500 bg-blue-500'
+                                            : 'border-[var(--surface-hairline-strong)] bg-[var(--card)]'
+                                    }`}
+                                  />
+
+                                  <div
+                                    className={`rounded-2xl border p-4 transition-all ${
+                                      isPendingValidation
+                                        ? 'border-amber-500/40 bg-amber-500/[0.06]'
+                                        : isActive
+                                          ? 'border-blue-500/35 bg-blue-500/[0.05]'
+                                          : isDone
+                                            ? 'border-emerald-500/20 bg-emerald-500/[0.04]'
+                                            : 'liquid-surface'
+                                    }`}
+                                  >
+                                    <div className="flex flex-wrap items-start justify-between gap-3">
+                                      <div className="min-w-0 flex-1">
+                                        <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                                          <Badge variant={step.customType ? 'success' : 'secondary'} className="text-[10px]">
+                                            {step.customType || step.type}
+                                          </Badge>
+                                          {isActive && step.status !== 'Fait' && step.status !== 'Bloqué' && (
+                                            <Badge variant="default" className="text-[10px]">
+                                              Actif
+                                            </Badge>
+                                          )}
+                                          {step.status === 'Fait' && (
+                                            <Badge variant="warning" className="text-[10px]">
+                                              En revue
+                                            </Badge>
+                                          )}
+                                          {step.status === 'Bloqué' && (
+                                            <Badge variant="destructive" className="text-[10px]">
+                                              Bloqué
+                                            </Badge>
+                                          )}
+                                        </div>
+                                        <h4 className={`text-sm font-semibold ${isDone ? 'text-slate-400 line-through' : 'text-slate-50'}`}>
+                                          {step.title}
+                                        </h4>
+                                      </div>
+
+                                      <div className="flex items-center gap-2">
+                                        {isDone ? (
+                                          <CheckCircle2 className="h-5 w-5 text-emerald-500" aria-hidden="true" />
+                                        ) : isTaskLocked ? (
+                                          <div className="rounded-lg border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] p-1.5 text-slate-400">
+                                            <Lock className="h-4 w-4" aria-hidden="true" />
                                           </div>
-
-                                          <div className="flex items-center gap-2">
-                                            {isDone ? (
-                                              <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-                                            ) : isTaskLocked ? (
-                                              <div className="bg-slate-900 p-1.5 rounded-lg border border-slate-800 text-slate-600">
-                                                <Lock className="w-4 h-4" />
-                                              </div>
-                                            ) : (
-                                              <div className="flex items-center gap-2">
-                                                {(!isManager || step.status === 'Non démarré' || step.status === 'En traitement') && step.status !== 'Fait' && step.status !== 'Bloqué' && (
-                                                  <div className="flex gap-1.5">
-                                                    {step.type === 'Analyse' && (
-                                                      <button 
-                                                        onClick={() => {
-                                                          onClose();
-                                                          navigate(`/analysis?new=true&taskId=${objective.id}&stepId=${step.id}`);
-                                                        }}
-                                                        className="bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 text-[10px] font-black uppercase px-3 py-1.5 rounded-xl border border-blue-500/20 transition-all flex items-center gap-2"
-                                                        title="Ouvrir la matrice de comparaison"
-                                                      >
-                                                        <BarChart3 className="w-3 h-3" /> Analyse & Comparaison
-                                                      </button>
-                                                    )}
-                                                    <button 
+                                        ) : (
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            {(!isManager || step.status === 'Non démarré' || step.status === 'En traitement') &&
+                                              step.status !== 'Fait' &&
+                                              step.status !== 'Bloqué' && (
+                                                <>
+                                                  {step.type === 'Analyse' && (
+                                                    <Button
+                                                      type="button"
+                                                      variant="outline"
+                                                      size="sm"
                                                       onClick={() => {
-                                                        useStore.getState().updateWorkflowStep(objective.id, step.id, { status: 'Fait' });
-                                                        setLastActionedStepId(step.id);
+                                                        onClose();
+                                                        navigate(`/analysis?new=true&taskId=${objective.id}&stepId=${step.id}`);
                                                       }}
-                                                      className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 text-[10px] font-black uppercase px-3 py-1.5 rounded-xl border border-emerald-500/20 transition-all flex items-center gap-2"
                                                     >
-                                                      <ThumbsUp className="w-3 h-3" /> Fait
-                                                    </button>
-                                                    <button 
-                                                      onClick={() => {
-                                                        useStore.getState().updateWorkflowStep(objective.id, step.id, { status: 'Bloqué' });
-                                                        setLastActionedStepId(step.id);
-                                                      }}
-                                                      className="bg-red-500/10 hover:bg-red-500/20 text-red-500 text-[10px] font-black uppercase px-3 py-1.5 rounded-xl border border-red-500/20 transition-all flex items-center gap-2"
-                                                    >
-                                                      <AlertCircle className="w-3 h-3" /> Bloqué
-                                                    </button>
-                                                  </div>
-                                                )}
-
-                                                {isManager && (step.status === 'Fait' || step.status === 'Bloqué') && (
-                                                  <button 
-                                                    onClick={() => useStore.getState().updateWorkflowStep(objective.id, step.id, { 
-                                                      status: 'Validé',
-                                                      completedAt: new Date().toISOString()
-                                                    })}
-                                                    className="bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black uppercase px-4 py-2 rounded-xl shadow-lg shadow-blue-500/20 transition-all flex items-center gap-2"
+                                                      <BarChart3 className="h-3.5 w-3.5 text-blue-500" aria-hidden="true" /> Analyser
+                                                    </Button>
+                                                  )}
+                                                  <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="border-emerald-500/30 text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"
+                                                    onClick={() => {
+                                                      useStore.getState().updateWorkflowStep(objective.id, step.id, { status: 'Fait' });
+                                                      setLastActionedStepId(step.id);
+                                                    }}
                                                   >
-                                                    <CheckCircle className="w-3 h-3" /> Valider
-                                                  </button>
-                                                )}
-                                              </div>
+                                                    <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" /> Fait
+                                                  </Button>
+                                                  <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="border-red-500/30 text-red-600 hover:bg-red-500/10 dark:text-red-400"
+                                                    onClick={() => {
+                                                      useStore.getState().updateWorkflowStep(objective.id, step.id, { status: 'Bloqué' });
+                                                      setLastActionedStepId(step.id);
+                                                    }}
+                                                  >
+                                                    <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" /> Bloqué
+                                                  </Button>
+                                                </>
+                                              )}
+
+                                            {isManager && (step.status === 'Fait' || step.status === 'Bloqué') && (
+                                              <Button
+                                                type="button"
+                                                size="sm"
+                                                className="bg-blue-600 text-white hover:bg-blue-500"
+                                                onClick={() =>
+                                                  useStore.getState().updateWorkflowStep(objective.id, step.id, {
+                                                    status: 'Validé',
+                                                    completedAt: new Date().toISOString()
+                                                  })
+                                                }
+                                              >
+                                                <CheckCircle className="h-3.5 w-3.5" aria-hidden="true" /> Valider
+                                              </Button>
                                             )}
                                           </div>
-                                        </div>
-
-                                        {/* Feedback / Action Required Section */}
-                                        <AnimatePresence>
-                                          {lastActionedStepId === step.id && (
-                                            <motion.div 
-                                              initial={{ opacity: 0, y: -10 }}
-                                              animate={{ opacity: 1, y: 0 }}
-                                              className="mt-3 p-3 bg-blue-500/5 border border-blue-500/20 rounded-xl"
-                                            >
-                                              <p className="text-[10px] font-bold text-blue-400 mb-2 uppercase flex items-center gap-2">
-                                                <MessageSquare className="w-3 h-3" /> 
-                                                {step.requireNote || step.requirePhoto ? 'Justificatifs Obligatoires' : 'Action enregistrée ! Ajouter un détail ?'}
-                                              </p>
-                                              <div className="flex gap-2">
-                                                <button
-                                                  type="button"
-                                                  onClick={() =>
-                                                    setNotePromptStep({ stepId: step.id, clearLastActioned: !step.requirePhoto })
-                                                  }
-                                                  className={`text-[9px] font-black uppercase px-3 py-1.5 rounded-lg border transition-all ${
-                                                    step.requireNote ? 'bg-blue-600 text-white border-blue-500 shadow-lg shadow-blue-500/20' : 'bg-blue-500/10 text-blue-400 border-blue-500/10 hover:bg-blue-500/20'
-                                                  }`}
-                                                >
-                                                  + Note {step.requireNote && '(Requis)'}
-                                                </button>
-                                                <button 
-                                                  onClick={() => {
-                                                    setUploadingStepId(step.id);
-                                                    fileInputRef.current?.click();
-                                                    if (!step.requireNote) setLastActionedStepId(null);
-                                                  }}
-                                                  className={`text-[9px] font-black uppercase px-3 py-1.5 rounded-lg border transition-all ${
-                                                    step.requirePhoto ? 'bg-emerald-600 text-white border-emerald-500 shadow-lg shadow-emerald-500/20' : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/10 hover:bg-emerald-500/20'
-                                                  }`}
-                                                >
-                                                  + Photo {step.requirePhoto && '(Requis)'}
-                                                </button>
-                                                {!step.requireNote && !step.requirePhoto && (
-                                                  <button 
-                                                    onClick={() => setLastActionedStepId(null)}
-                                                    className="text-slate-500 text-[9px] font-black uppercase px-3 py-1.5"
-                                                  >
-                                                    Passer
-                                                  </button>
-                                                )}
-                                              </div>
-                                            </motion.div>
-                                          )}
-                                        </AnimatePresence>
-
-                                        {/* Manager Remark Field */}
-                                        {isManager && (step.status === 'Fait' || step.status === 'Bloqué') && (
-                                          <div className="mt-3">
-                                            <div className="flex items-center gap-2 mb-2 text-[10px] font-bold text-slate-500 uppercase tracking-widest">
-                                              <MessageSquare className="w-3 h-3" /> Remarque Responsable
-                                            </div>
-                                            <textarea 
-                                              placeholder="Ajouter une consigne ou un commentaire de revue..."
-                                              className="w-full bg-slate-900 border-slate-800 rounded-xl p-3 text-xs text-slate-300 outline-none focus:border-blue-500/50 transition-all min-h-[60px]"
-                                              onBlur={(e) => {
-                                                if (e.target.value) {
-                                                  addComment(objective.id, `[REMARQUE RESPONSABLE] ${e.target.value}`, step.id);
-                                                  e.target.value = '';
-                                                }
-                                              }}
-                                            />
-                                          </div>
                                         )}
+                                      </div>
+                                    </div>
 
-                                        {/* Micro-steps */}
-                                        {(step.microSteps || []).length > 0 && (
-                                          <div className={`mt-4 space-y-2 bg-slate-900/30 p-3 rounded-xl border border-slate-800/30 ${isTaskLocked ? 'pointer-events-none opacity-50' : ''}`}>
-                                            {(step.microSteps || []).map((ms) => (
-                                              <div 
-                                                key={ms.id} 
-                                                className={`flex items-center gap-3 ${isTaskLocked ? 'cursor-not-allowed' : 'cursor-pointer'}`}
-                                                onClick={() => !isTaskLocked && toggleMicroStep(objective.id, step.id, ms.id)}
-                                              >
-                                                <div className={`w-3.5 h-3.5 rounded border flex items-center justify-center transition-all ${
-                                                  ms.isCompleted ? 'bg-emerald-500 border-emerald-500' : 'border-slate-700'
-                                                }`}>
-                                                  {ms.isCompleted && <X className="w-2.5 h-2.5 text-slate-950 stroke-[4]" />}
-                                                </div>
-                                                <span className={`text-[10px] font-bold ${ms.isCompleted ? 'text-slate-500 line-through' : 'text-slate-300'}`}>{ms.title}</span>
-                                              </div>
-                                            ))}
-                                          </div>
-                                        )}
-
-                                        {/* Footer Actions */}
-                                        <div className="flex items-center justify-between mt-4 pt-4 border-t border-slate-800/30">
-                                          <div className={`flex items-center gap-2 ${isTaskLocked ? 'pointer-events-none opacity-50' : ''}`}>
-                                            <button
+                                    <AnimatePresence>
+                                      {lastActionedStepId === step.id && (
+                                        <motion.div
+                                          initial={{ opacity: 0, y: -6 }}
+                                          animate={{ opacity: 1, y: 0 }}
+                                          className="mt-3 rounded-xl border border-blue-500/25 bg-blue-500/[0.07] p-3"
+                                        >
+                                          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400">
+                                            <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                                            {step.requireNote || step.requirePhoto
+                                              ? 'Justificatifs obligatoires'
+                                              : 'Action enregistrée — ajouter un justificatif ?'}
+                                          </p>
+                                          <div className="flex flex-wrap gap-2">
+                                            <Button
                                               type="button"
-                                              disabled={isTaskLocked}
-                                              onClick={() => setNotePromptStep({ stepId: step.id, clearLastActioned: false })}
-                                              className="text-[9px] font-black uppercase tracking-widest text-slate-500 hover:text-blue-400 transition-colors disabled:cursor-not-allowed"
+                                              size="sm"
+                                              variant={step.requireNote ? 'default' : 'outline'}
+                                              onClick={() =>
+                                                setNotePromptStep({ stepId: step.id, clearLastActioned: !step.requirePhoto })
+                                              }
                                             >
-                                              + Note
-                                            </button>
-                                            <button 
-                                              disabled={isTaskLocked}
+                                              + Note {step.requireNote && '(Requis)'}
+                                            </Button>
+                                            <Button
+                                              type="button"
+                                              size="sm"
+                                              variant={step.requirePhoto ? 'default' : 'outline'}
                                               onClick={() => {
                                                 setUploadingStepId(step.id);
                                                 fileInputRef.current?.click();
+                                                if (!step.requireNote) setLastActionedStepId(null);
                                               }}
-                                              className="text-[9px] font-black uppercase tracking-widest text-slate-500 hover:text-emerald-400 transition-colors disabled:cursor-not-allowed"
                                             >
-                                              + Photo
-                                            </button>
+                                              + Photo {step.requirePhoto && '(Requis)'}
+                                            </Button>
+                                            {!step.requireNote && !step.requirePhoto && (
+                                              <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="ghost"
+                                                onClick={() => setLastActionedStepId(null)}
+                                              >
+                                                Passer
+                                              </Button>
+                                            )}
                                           </div>
-                                          <div className="flex items-center gap-2">
-                                            <Avatar className="w-5 h-5 border border-slate-800">
-                                              <AvatarImage src={(users.find(u => u.id === step.assigneeId))?.avatar} />
-                                              <AvatarFallback className="text-[8px]">?</AvatarFallback>
-                                            </Avatar>
-                                            <span className="text-[10px] font-bold text-slate-600 uppercase">{(users.find(u => u.id === step.assigneeId))?.name.split(' ')[0]}</span>
-                                          </div>
-                                        </div>
+                                        </motion.div>
+                                      )}
+                                    </AnimatePresence>
+
+                                    {isManager && (step.status === 'Fait' || step.status === 'Bloqué') && (
+                                      <div className="mt-3 space-y-1.5">
+                                        <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
+                                          <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" /> Remarque responsable
+                                        </span>
+                                        <textarea
+                                          placeholder="Ajouter une consigne ou un commentaire de revue…"
+                                          className="liquid-input min-h-[60px] w-full rounded-xl p-2.5 text-xs placeholder:text-slate-400"
+                                          onBlur={(e) => {
+                                            if (e.target.value.trim()) {
+                                              addComment(objective.id, `[REMARQUE RESPONSABLE] ${e.target.value.trim()}`, step.id);
+                                              e.target.value = '';
+                                            }
+                                          }}
+                                        />
+                                      </div>
+                                    )}
+
+                                    {(step.microSteps || []).length > 0 && (
+                                      <div
+                                        className={`mt-3 space-y-2 rounded-xl border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] p-3 ${
+                                          isTaskLocked ? 'pointer-events-none opacity-50' : ''
+                                        }`}
+                                      >
+                                        {(step.microSteps || []).map((ms) => (
+                                          <button
+                                            key={ms.id}
+                                            type="button"
+                                            disabled={isTaskLocked}
+                                            className="flex w-full cursor-pointer items-center gap-2.5 text-left"
+                                            onClick={() => !isTaskLocked && toggleMicroStep(objective.id, step.id, ms.id)}
+                                          >
+                                            <span
+                                              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                                ms.isCompleted
+                                                  ? 'border-emerald-500 bg-emerald-500 text-white'
+                                                  : 'border-[var(--surface-hairline-strong)]'
+                                              }`}
+                                            >
+                                              {ms.isCompleted && <Check className="h-3 w-3" aria-hidden="true" />}
+                                            </span>
+                                            <span
+                                              className={`text-xs font-medium ${
+                                                ms.isCompleted ? 'text-slate-400 line-through' : 'text-slate-200'
+                                              }`}
+                                            >
+                                              {ms.title}
+                                            </span>
+                                          </button>
+                                        ))}
+                                      </div>
+                                    )}
+
+                                    <div className="mt-3.5 flex items-center justify-between border-t border-[var(--surface-hairline)] pt-3">
+                                      <div className={`flex items-center gap-3 ${isTaskLocked ? 'pointer-events-none opacity-50' : ''}`}>
+                                        <button
+                                          type="button"
+                                          disabled={isTaskLocked}
+                                          onClick={() => setNotePromptStep({ stepId: step.id, clearLastActioned: false })}
+                                          className="cursor-pointer text-xs font-medium text-slate-400 transition-colors hover:text-blue-500 disabled:cursor-not-allowed"
+                                        >
+                                          + Note
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={isTaskLocked}
+                                          onClick={() => {
+                                            setUploadingStepId(step.id);
+                                            fileInputRef.current?.click();
+                                          }}
+                                          className="cursor-pointer text-xs font-medium text-slate-400 transition-colors hover:text-emerald-500 disabled:cursor-not-allowed"
+                                        >
+                                          + Photo
+                                        </button>
+                                      </div>
+                                      <div className="flex items-center gap-2">
+                                        <Avatar className="h-5 w-5 border border-[var(--surface-hairline)]">
+                                          <AvatarImage src={users.find((u) => u.id === step.assigneeId)?.avatar} />
+                                          <AvatarFallback className="text-[9px]">?</AvatarFallback>
+                                        </Avatar>
+                                        <span className="text-xs font-medium text-slate-400">
+                                          {users.find((u) => u.id === step.assigneeId)?.name.split(' ')[0]}
+                                        </span>
                                       </div>
                                     </div>
-                                  );
-                                })}
-                              </motion.div>
-                            )}
-                          </AnimatePresence>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              </div>
-
-              {/* Sidebar Info */}
-              <div className="p-8 bg-slate-950/20 space-y-8">
-                <section className="space-y-6">
-                  <div>
-                    <h4 className="text-[10px] font-bold text-slate-600 uppercase tracking-widest mb-4 flex items-center gap-2">
-                      <UserCheck className="w-3 h-3" /> Responsabilité
-                    </h4>
-                    <div className="space-y-3">
-                      <div className="flex items-center gap-3 p-3 bg-slate-900/50 rounded-xl border border-slate-800">
-                        <Avatar className="w-8 h-8"><AvatarImage src={manager?.avatar} /></Avatar>
-                        <div>
-                          <p className="text-[9px] text-slate-500 uppercase font-black">Manager</p>
-                          <p className="text-sm font-bold text-slate-100">{manager?.name}</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3 p-3 bg-slate-900/50 rounded-xl border border-emerald-500/20">
-                        <Avatar className="w-8 h-8"><AvatarImage src={assignee?.avatar} /></Avatar>
-                        <div>
-                          <p className="text-[9px] text-emerald-500 uppercase font-black">Responsable</p>
-                          <p className="text-sm font-bold text-slate-100">{assignee?.name}</p>
-                        </div>
-                      </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
                     </div>
-                  </div>
-
-                  <div className="pt-6 border-t border-slate-800">
-                    <h4 className="text-[10px] font-bold text-slate-600 uppercase tracking-widest mb-4">Dates Clés</h4>
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <p className="text-[9px] text-slate-500 uppercase">Début</p>
-                        <p className="text-xs font-bold text-slate-300">{format(new Date(objective.startDate), 'dd MMM yyyy')}</p>
-                      </div>
-                      <div>
-                        <p className="text-[9px] text-slate-500 uppercase">Échéance</p>
-                        <p className={`text-xs font-bold ${new Date(objective.dueDate) < new Date() ? 'text-red-500' : 'text-emerald-500'}`}>
-                          {format(new Date(objective.dueDate), 'dd MMM yyyy')}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </section>
+                  );
+                })}
               </div>
             </div>
-          )}
 
-          {activeTab === 'audit' && (
-            <div className="p-8 space-y-4">
-              <h3 className="text-sm font-black uppercase tracking-[0.2em] text-slate-400 mb-6 flex items-center gap-2">
-                <History className="w-4 h-4" /> Audit Trail
+            {/* Sidebar Info */}
+            <div className="space-y-6 bg-[var(--surface-subtle)] p-6">
+              <div className="space-y-3">
+                <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <UserCheck className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" /> Responsabilités
+                </h4>
+                <div className="liquid-glass flex items-center gap-3 rounded-xl p-3">
+                  <Avatar className="h-9 w-9">
+                    <AvatarImage src={manager?.avatar} />
+                    <AvatarFallback>{manager?.name?.charAt(0) || 'M'}</AvatarFallback>
+                  </Avatar>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-medium text-slate-400">Donneur d’ordre</p>
+                    <p className="truncate text-sm font-semibold text-slate-50">{manager?.name || 'Non assigné'}</p>
+                  </div>
+                </div>
+                <div className="liquid-glass flex items-center gap-3 rounded-xl border-emerald-500/25 p-3">
+                  <Avatar className="h-9 w-9">
+                    <AvatarImage src={assignee?.avatar} />
+                    <AvatarFallback>{assignee?.name?.charAt(0) || 'R'}</AvatarFallback>
+                  </Avatar>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Porteur</p>
+                    <p className="truncate text-sm font-semibold text-slate-50">{assignee?.name || 'Non assigné'}</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="border-t border-[var(--surface-hairline)] pt-5">
+                <h4 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">Dates clés</h4>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="liquid-glass rounded-xl p-3">
+                    <p className="text-[11px] text-slate-400">Début</p>
+                    <p className="mt-0.5 text-xs font-semibold text-slate-100 tabular-nums">
+                      {format(new Date(objective.startDate), 'dd MMM yyyy')}
+                    </p>
+                  </div>
+                  <div className="liquid-glass rounded-xl p-3">
+                    <p className="text-[11px] text-slate-400">Échéance</p>
+                    <p
+                      className={`mt-0.5 text-xs font-semibold tabular-nums ${
+                        new Date(objective.dueDate) < new Date() ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      {format(new Date(objective.dueDate), 'dd MMM yyyy')}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'audit' && (
+          <div className="space-y-3 p-6">
+            <h3 className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <History className="h-4 w-4 text-emerald-500" aria-hidden="true" /> Journal d’activité
+            </h3>
+            {(objective.auditLog || []).length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[var(--surface-hairline-strong)] py-10 text-center text-sm text-slate-400">
+                Aucun événement enregistré pour le moment.
+              </div>
+            ) : (
+              (objective.auditLog || []).map((log) => (
+                <div key={log.id} className="liquid-surface flex gap-3.5 rounded-2xl p-4">
+                  <Activity className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1 flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-slate-50">{log.userName}</span>
+                      <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                        {format(new Date(log.timestamp), 'dd/MM HH:mm')}
+                      </span>
+                      <Badge variant="outline" className="text-[10px]">
+                        {log.action}
+                      </Badge>
+                    </div>
+                    <p className="text-xs leading-relaxed text-slate-300">{log.details}</p>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {activeTab === 'binder' && (
+          <div className="p-6">
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+              <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <Paperclip className="h-4 w-4 text-emerald-500" aria-hidden="true" /> Pièces jointes
               </h3>
-              {(objective.auditLog || []).map((log) => (
-                <div key={log.id} className="flex gap-4 p-4 bg-slate-950/30 border border-slate-800 rounded-xl">
-                  <Activity className="w-4 h-4 text-slate-500 mt-1" />
-                  <div>
-                    <div className="flex items-center gap-3 mb-1">
-                      <span className="text-sm font-bold text-slate-100">{log.userName}</span>
-                      <span className="text-[10px] text-slate-600 font-mono">{format(new Date(log.timestamp), 'dd/MM HH:mm')}</span>
-                      <Badge variant="outline" className="text-[8px] uppercase">{log.action}</Badge>
-                    </div>
-                    <p className="text-xs text-slate-400">{log.details}</p>
-                  </div>
-                </div>
-              ))}
+              <Button type="button" size="sm" onClick={() => fileInputRef.current?.click()}>
+                <Upload className="h-4 w-4" aria-hidden="true" /> Ajouter un fichier
+              </Button>
             </div>
-          )}
-
-          {activeTab === 'binder' && (
-            <div className="p-8">
-              <div className="flex items-center justify-between mb-8">
-                <h3 className="text-sm font-black uppercase tracking-[0.2em] text-slate-400 flex items-center gap-2">
-                  <Paperclip className="w-4 h-4" /> Classeur (Binder)
-                </h3>
-                <div className="flex gap-2">
-                  <input type="file" ref={fileInputRef} onChange={handleFileUpload} className="hidden" title="Sélectionner un fichier" aria-label="Sélectionner un fichier" />
-                  <button onClick={() => fileInputRef.current?.click()} className="bg-emerald-500 text-slate-950 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
-                    <Upload className="w-4 h-4" /> Ajouter Fichier
-                  </button>
-                </div>
+            {(objective.attachments || []).length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[var(--surface-hairline-strong)] py-12 text-center text-sm text-slate-400">
+                Aucune pièce jointe associée à cette opération.
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            ) : (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {(objective.attachments || []).map((file) => (
-                  <div key={file.id} className="bg-slate-950/50 border border-slate-800 p-4 rounded-2xl flex items-center gap-4 hover:border-emerald-500/30 transition-all cursor-pointer">
-                    <div className="w-10 h-12 bg-slate-900 rounded-lg border border-slate-800 flex items-center justify-center text-slate-600">
-                      <FileText className="w-5 h-5" />
+                  <div
+                    key={file.id}
+                    className="liquid-surface flex items-center gap-3.5 rounded-2xl p-4 transition-colors hover:border-emerald-500/35"
+                  >
+                    <div className="flex h-11 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-glass-strong)] text-slate-400">
+                      <FileText className="h-5 w-5" aria-hidden="true" />
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-bold text-slate-100 truncate">{file.name}</p>
-                      <p className="text-[9px] text-slate-500 mt-1 uppercase font-black">{file.type} • {(file.size / 1024).toFixed(0)} KB</p>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold text-slate-100">{file.name}</p>
+                      <p className="mt-1 text-[11px] text-slate-400 tabular-nums">
+                        {file.type} · {(file.size / 1024).toFixed(0)} Ko
+                      </p>
                     </div>
                   </div>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+          </div>
+        )}
 
-          {activeTab === 'timeline' && (
-            <div className="p-8 h-full">
-              <GanttChart 
-                blocks={objective.blocks} 
-                startDate={objective.startDate} 
-                dueDate={objective.dueDate} 
-              />
-            </div>
-          )}
+        {activeTab === 'timeline' && (
+          <div className="h-full p-6">
+            <GanttChart blocks={objective.blocks} startDate={objective.startDate} dueDate={objective.dueDate} />
+          </div>
+        )}
       </div>
+
       <ConfirmDialog
         isOpen={confirmAction === 'cancel'}
         onClose={() => setConfirmAction(null)}
@@ -703,7 +803,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
         }}
         title="Ajouter une note d'étape"
         inputLabel="Commentaire"
-        inputPlaceholder="Saisissez votre observation..."
+        inputPlaceholder="Saisissez votre observation…"
         requireInput
         confirmLabel="Enregistrer la note"
       />

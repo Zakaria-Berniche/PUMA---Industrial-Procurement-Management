@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import { useFormContext } from 'react-hook-form';
+import { Button } from '../ui/button';
 
 interface TaskExtraDataProps {
   tags: string[];
@@ -42,113 +43,105 @@ export function TaskExtraData({ tags, setTags, customFields, setCustomFields }: 
   };
 
   return (
-    <div className="space-y-8 max-w-2xl mx-auto">
-      <div className="space-y-6">
-        <div className="flex items-center gap-3 mb-2">
-          <div className="w-1 h-6 bg-purple-500 rounded-full" />
-          <h3 className="text-lg font-bold text-slate-100">Métadonnées & Tags</h3>
+    <div className="mx-auto max-w-2xl space-y-6">
+      <div className="space-y-4">
+        <div className="flex items-center gap-2.5">
+          <div className="h-5 w-1 rounded-full bg-violet-500" />
+          <h3 className="text-base font-semibold text-slate-50">Métadonnées & mots-clés</h3>
         </div>
-        
-        <div className="bg-slate-950/30 p-6 rounded-2xl border border-slate-800/50 shadow-inner space-y-4">
-          <div className="space-y-2">
-            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Mots-clés (Entrée pour valider)</label>
-            <div className="flex flex-wrap gap-2 p-2 bg-slate-900 border border-slate-800 rounded-xl focus-within:border-purple-500/50 transition-all">
-              {tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="inline-flex items-center gap-1.5 bg-purple-500/10 text-purple-400 px-3 py-1 rounded-lg text-xs font-bold border border-purple-500/20"
+
+        <div className="liquid-surface space-y-2 rounded-2xl p-5">
+          <label className="text-xs font-semibold text-slate-300">Mots-clés (Entrée pour ajouter)</label>
+          <div className="liquid-input flex min-h-[46px] flex-wrap items-center gap-2 rounded-xl p-2">
+            {tags.map((tag) => (
+              <span
+                key={tag}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/25 bg-violet-500/12 px-2.5 py-1 text-xs font-medium text-violet-700 dark:text-violet-300"
+              >
+                {tag}
+                <button
+                  type="button"
+                  onClick={() => removeTag(tag)}
+                  aria-label={`Supprimer le tag ${tag}`}
+                  title="Supprimer le tag"
+                  className="cursor-pointer rounded hover:text-red-500"
                 >
-                  {tag}
-                  <button 
-                    type="button" 
-                    onClick={() => removeTag(tag)} 
-                    title="Supprimer le tag"
-                    className="hover:text-purple-200 transition-colors"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              ))}
-              <input
-                type="text"
-                value={tagsInput}
-                onChange={(e) => setTagsInput(e.target.value)}
-                onKeyDown={handleAddTag}
-                className="flex-1 bg-transparent border-none outline-none text-sm text-slate-100 min-w-[120px] py-1"
-                placeholder="Ajouter un tag..."
-              />
-            </div>
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </span>
+            ))}
+            <input
+              type="text"
+              value={tagsInput}
+              onChange={(e) => setTagsInput(e.target.value)}
+              onKeyDown={handleAddTag}
+              className="min-w-[140px] flex-1 border-none bg-transparent py-1 text-sm text-slate-50 outline-none placeholder:text-slate-400"
+              placeholder="Ajouter un mot-clé…"
+            />
           </div>
         </div>
       </div>
 
-      <div className="space-y-6">
-        <div className="flex items-center gap-3 mb-2">
-          <div className="w-1 h-6 bg-slate-500 rounded-full" />
-          <h3 className="text-lg font-bold text-slate-100">Commentaire Initial</h3>
+      <div className="space-y-4">
+        <div className="flex items-center gap-2.5">
+          <div className="h-5 w-1 rounded-full bg-slate-400" />
+          <h3 className="text-base font-semibold text-slate-50">Commentaire initial</h3>
         </div>
-        
-        <div className="bg-slate-950/30 p-6 rounded-2xl border border-slate-800/50 shadow-inner">
+
+        <div className="liquid-surface rounded-2xl p-5">
           <textarea
             {...register('initialComment')}
             rows={3}
-            className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-100 focus:outline-none focus:border-slate-500/50 transition-all placeholder:text-slate-700 resize-none"
-            placeholder="Notes complémentaires pour l'équipe..."
+            className="liquid-input w-full resize-none rounded-xl px-3.5 py-2.5 text-sm placeholder:text-slate-400"
+            placeholder="Notes complémentaires pour l’équipe…"
           />
         </div>
       </div>
 
-      <div className="space-y-6">
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center gap-3">
-            <div className="w-1 h-6 bg-emerald-500 rounded-full" />
-            <h3 className="text-lg font-bold text-slate-100">Champs Personnalisés</h3>
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="h-5 w-1 rounded-full bg-emerald-500" />
+            <h3 className="text-base font-semibold text-slate-50">Champs personnalisés</h3>
           </div>
-          <button
-            type="button"
-            onClick={addCustomField}
-            className="flex items-center gap-2 px-4 py-2 bg-emerald-500/10 text-emerald-400 rounded-lg text-xs font-black uppercase tracking-widest hover:bg-emerald-500/20 transition-all border border-emerald-500/20"
-          >
-            <Plus className="w-4 h-4" /> Ajouter
-          </button>
+          <Button type="button" variant="outline" size="sm" onClick={addCustomField}>
+            <Plus className="h-4 w-4" aria-hidden="true" /> Ajouter
+          </Button>
         </div>
 
         {customFields.length > 0 ? (
-          <div className="space-y-4">
+          <div className="space-y-3">
             {customFields.map((field, index) => (
-              <div key={index} className="flex items-center gap-4 bg-slate-950/30 p-4 rounded-2xl border border-slate-800/50 shadow-inner group">
-                <div className="flex-1">
-                  <input
-                    type="text"
-                    value={field.key}
-                    onChange={(e) => updateCustomField(index, 'key', e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-emerald-500/50 transition-all placeholder:text-slate-700"
-                    placeholder="Clé (ex: N° Conteneur)"
-                  />
-                </div>
-                <div className="flex-1">
-                  <input
-                    type="text"
-                    value={field.value}
-                    onChange={(e) => updateCustomField(index, 'value', e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-emerald-500/50 transition-all placeholder:text-slate-700"
-                    placeholder="Valeur"
-                  />
-                </div>
+              <div key={index} className="liquid-surface flex items-center gap-3 rounded-2xl p-3.5">
+                <input
+                  type="text"
+                  value={field.key}
+                  onChange={(e) => updateCustomField(index, 'key', e.target.value)}
+                  className="liquid-input min-h-[40px] flex-1 rounded-xl px-3.5 text-sm placeholder:text-slate-400"
+                  placeholder="Clé (ex. N° Conteneur)"
+                />
+                <input
+                  type="text"
+                  value={field.value}
+                  onChange={(e) => updateCustomField(index, 'value', e.target.value)}
+                  className="liquid-input min-h-[40px] flex-1 rounded-xl px-3.5 text-sm placeholder:text-slate-400"
+                  placeholder="Valeur"
+                />
                 <button
                   type="button"
                   onClick={() => removeCustomField(index)}
+                  aria-label="Supprimer le champ"
                   title="Supprimer le champ"
-                  className="w-10 h-10 flex items-center justify-center text-slate-600 hover:text-red-400 hover:bg-red-400/10 rounded-xl transition-all opacity-0 group-hover:opacity-100"
+                  className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-red-500/10 hover:text-red-500"
                 >
-                  <Trash2 className="w-5 h-5" />
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
             ))}
           </div>
         ) : (
-          <div className="text-center py-8 bg-slate-950/20 rounded-2xl border border-dashed border-slate-800">
-            <p className="text-xs text-slate-600 font-medium uppercase tracking-widest">Aucun champ supplémentaire</p>
+          <div className="rounded-2xl border border-dashed border-[var(--surface-hairline-strong)] py-7 text-center">
+            <p className="text-xs font-medium text-slate-400">Aucun champ personnalisé défini</p>
           </div>
         )}
       </div>

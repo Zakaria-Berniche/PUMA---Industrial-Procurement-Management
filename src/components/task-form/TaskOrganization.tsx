@@ -9,24 +9,22 @@ interface TaskOrganizationProps {
 }
 
 export function TaskOrganization({ sites, users }: TaskOrganizationProps) {
-  const {
-    register
-  } = useFormContext();
+  const { register } = useFormContext();
 
   return (
-    <div className="space-y-8 max-w-2xl mx-auto">
-      <div className="space-y-6">
-        <div className="flex items-center gap-3 mb-2">
-          <div className="w-1 h-6 bg-blue-500 rounded-full" />
-          <h3 className="text-lg font-bold text-slate-100">Responsabilités & Lieu</h3>
+    <div className="mx-auto max-w-2xl space-y-6">
+      <div className="space-y-4">
+        <div className="flex items-center gap-2.5">
+          <div className="h-5 w-1 rounded-full bg-blue-500" />
+          <h3 className="text-base font-semibold text-slate-50">Responsabilités & lieu</h3>
         </div>
-        
-        <div className="grid grid-cols-2 gap-6 bg-slate-950/30 p-6 rounded-2xl border border-slate-800/50 shadow-inner">
-          <div className="space-y-2">
-            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Donneur d'ordre</label>
+
+        <div className="liquid-surface grid grid-cols-1 gap-5 rounded-2xl p-5 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-300">Donneur d’ordre</label>
             <select
               {...register('managerId')}
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-100 focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/50 transition-all appearance-none cursor-pointer"
+              className="liquid-input min-h-[42px] w-full cursor-pointer rounded-xl px-3.5 text-sm"
             >
               {(users || []).map((u) => (
                 <option key={u.id} value={u.id}>
@@ -35,11 +33,11 @@ export function TaskOrganization({ sites, users }: TaskOrganizationProps) {
               ))}
             </select>
           </div>
-          <div className="space-y-2">
-            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Porteur du projet</label>
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-300">Porteur du projet</label>
             <select
               {...register('assigneeId')}
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-100 focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/50 transition-all appearance-none cursor-pointer"
+              className="liquid-input min-h-[42px] w-full cursor-pointer rounded-xl px-3.5 text-sm"
             >
               {(users || []).map((u) => (
                 <option key={u.id} value={u.id}>
@@ -50,12 +48,12 @@ export function TaskOrganization({ sites, users }: TaskOrganizationProps) {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-6 bg-slate-950/30 p-6 rounded-2xl border border-slate-800/50 shadow-inner">
-          <div className="space-y-2">
-            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Site d'Exécution</label>
+        <div className="liquid-surface grid grid-cols-1 gap-5 rounded-2xl p-5 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-300">Site d’exécution</label>
             <select
               {...register('siteId')}
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-100 focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/50 transition-all appearance-none cursor-pointer"
+              className="liquid-input min-h-[42px] w-full cursor-pointer rounded-xl px-3.5 text-sm"
             >
               {(sites || []).map((s) => (
                 <option key={s.id} value={s.id}>
@@ -64,28 +62,28 @@ export function TaskOrganization({ sites, users }: TaskOrganizationProps) {
               ))}
             </select>
           </div>
-          <div className="space-y-2">
-            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Département</label>
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-300">Département</label>
             <input
               {...register('department')}
               type="text"
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-100 focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/50 transition-all placeholder:text-slate-700"
-              placeholder="Ex: Achat, Maintenance..."
+              className="liquid-input min-h-[42px] w-full rounded-xl px-3.5 text-sm placeholder:text-slate-400"
+              placeholder="Ex. Achat, Maintenance…"
             />
           </div>
         </div>
       </div>
 
-      <div className="space-y-6">
-        <div className="flex items-center gap-3 mb-2">
-          <div className="w-1 h-6 bg-amber-500 rounded-full" />
-          <h3 className="text-lg font-bold text-slate-100">Niveau de Priorité</h3>
+      <div className="space-y-4">
+        <div className="flex items-center gap-2.5">
+          <div className="h-5 w-1 rounded-full bg-amber-500" />
+          <h3 className="text-base font-semibold text-slate-50">Niveau de priorité</h3>
         </div>
-        
-        <div className="bg-slate-950/30 p-6 rounded-2xl border border-slate-800/50 shadow-inner">
+
+        <div className="liquid-surface rounded-2xl p-5">
           <select
             {...register('priority')}
-            className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-100 focus:outline-none focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/50 transition-all appearance-none cursor-pointer"
+            className="liquid-input min-h-[42px] w-full cursor-pointer rounded-xl px-3.5 text-sm"
           >
             <option value="Faible">Faible (Amélioration)</option>
             <option value="Normale">Normale (Standard)</option>

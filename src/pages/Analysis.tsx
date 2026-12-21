@@ -4,6 +4,7 @@ import { BarChart3, Plus, Search, Calendar, FileText, ChevronRight, Trash2 } fro
 import { ComparisonMatrixModule } from '../components/analysis/ComparisonMatrix';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
+import { InfoTooltip } from '../components/ui/InfoTooltip';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { useSearchParams } from 'react-router-dom';
@@ -60,14 +61,22 @@ export default function Analysis() {
             <Badge variant="secondary" className="tabular-nums">
               {filteredMatrices.length}
             </Badge>
+            <InfoTooltip
+              title="Matrices multicritères"
+              definition="Outil d'évaluation objective pour comparer plusieurs fournisseurs ou scénarios techniques."
+              howTo="Créez une matrice, saisissez les valeurs chiffrées par critère puis exportez le rapport PDF."
+              impact="Standardise les décisions d'achat et justifie le choix final auprès de la Direction."
+            />
           </div>
-          <p className="mt-1 text-sm text-slate-400">Matrices multicritères pour l'aide à la décision industrielle</p>
+          <p className="mt-1 text-sm text-slate-400">Matrices multicritères pour l’aide à la décision industrielle</p>
         </div>
 
-        <Button onClick={handleCreate}>
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Nouvelle analyse
-        </Button>
+        <div data-tour="analysis-new">
+          <Button onClick={handleCreate}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Nouvelle analyse
+          </Button>
+        </div>
       </div>
 
       {/* Search */}
@@ -83,7 +92,7 @@ export default function Analysis() {
       </div>
 
       {/* Grid */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+      <div data-tour="analysis-grid" className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {filteredMatrices.map((matrix) => {
           const linkedTask = objectives.find((o) => o.id === matrix.taskId);
           return (

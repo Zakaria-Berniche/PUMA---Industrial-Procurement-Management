@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useStore } from '../../store/useStore';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../ui/card';
+import { Button } from '../ui/button';
+import { Badge } from '../ui/badge';
 import { Shield, Save, CheckCircle2, History, XCircle, Search, RefreshCw, AlertTriangle, Download } from 'lucide-react';
 import { Role, PermissionAction, SiteScope } from '../../types';
 import { api, getAccessToken } from '../../lib/api';
 
 const PERMISSION_GROUPS: Record<string, { label: string; actions: { id: PermissionAction; label: string }[] }> = {
   tasks: {
-    label: 'Gestion des Tâches',
+    label: 'Gestion des tâches',
     actions: [
       { id: 'tasks.view', label: 'Voir les tâches' },
       { id: 'tasks.create', label: 'Créer une tâche' },
@@ -19,7 +21,7 @@ const PERMISSION_GROUPS: Record<string, { label: string; actions: { id: Permissi
     ]
   },
   workflows: {
-    label: 'Gestion des Workflows',
+    label: 'Gestion des workflows',
     actions: [
       { id: 'workflows.view', label: 'Voir les workflows' },
       { id: 'workflows.validate', label: 'Valider une étape' },
@@ -28,13 +30,13 @@ const PERMISSION_GROUPS: Record<string, { label: string; actions: { id: Permissi
     ]
   },
   modules: {
-    label: 'Accès aux Modules',
+    label: 'Accès aux modules',
     actions: [
       { id: 'modules.dashboard', label: 'Tableau de bord' },
       { id: 'modules.kanban', label: 'Module Kanban' },
-      { id: 'modules.tasks', label: 'Mes Opérations' },
+      { id: 'modules.tasks', label: 'Mes opérations' },
       { id: 'modules.calendar', label: 'Module Calendrier' },
-      { id: 'modules.analysis', label: 'Analyses & Comparaisons' },
+      { id: 'modules.analysis', label: 'Analyses & comparaisons' },
       { id: 'modules.workflows', label: 'Module Workflows' },
       { id: 'modules.reports', label: 'Module Rapports' },
       { id: 'modules.admin', label: 'Administration' }
@@ -58,7 +60,6 @@ export function PermissionsSettings() {
   const [showSuccess, setShowSuccess] = useState(false);
   const [saveError, setSaveError] = useState('');
 
-  // Local state for the matrix to allow bulk changes before saving (optional, but requested real-time usually in React, we'll do real-time Zustand updates for instant feedback)
   const handleToggle = (role: Role, action: PermissionAction, currentValue: boolean) => {
     if (!currentUser) return;
     updatePermission(currentUser.id, currentUser.name, role, action, !currentValue);
@@ -71,21 +72,21 @@ export function PermissionsSettings() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h2 className="text-xl font-semibold text-slate-50 flex items-center gap-2">
-            <Shield className="w-5 h-5 text-emerald-500" aria-hidden="true" />
-            Rôles, permissions & journal d'audit
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-50">
+            <Shield className="h-5 w-5 text-emerald-500" aria-hidden="true" />
+            Rôles, permissions & journal d’audit
           </h2>
-          <p className="text-sm text-slate-400 mt-1">Matrice RBAC dynamique et traçabilité serveur protégée (N6)</p>
+          <p className="mt-1 text-sm text-slate-400">Matrice RBAC dynamique et traçabilité serveur protégée</p>
         </div>
-        <div className="liquid-pill inline-flex p-1 rounded-xl">
+        <div className="liquid-pill inline-flex rounded-xl p-1">
           <button
             type="button"
             onClick={() => setActiveTab('matrix')}
-            className={`min-h-[36px] px-4 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+            className={`min-h-[36px] cursor-pointer rounded-lg px-4 py-1.5 text-xs font-medium transition-colors ${
               activeTab === 'matrix'
-                ? 'bg-[var(--surface-glass-strong)] text-emerald-600 dark:text-emerald-400 shadow-sm'
+                ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs dark:text-emerald-300'
                 : 'text-slate-400 hover:text-slate-100'
             }`}
           >
@@ -94,37 +95,36 @@ export function PermissionsSettings() {
           <button
             type="button"
             onClick={() => setActiveTab('audit')}
-            className={`min-h-[36px] px-4 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+            className={`min-h-[36px] cursor-pointer rounded-lg px-4 py-1.5 text-xs font-medium transition-colors ${
               activeTab === 'audit'
-                ? 'bg-[var(--surface-glass-strong)] text-emerald-600 dark:text-emerald-400 shadow-sm'
+                ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs dark:text-emerald-300'
                 : 'text-slate-400 hover:text-slate-100'
             }`}
           >
-            Journal d'audit
+            Journal d’audit
           </button>
         </div>
       </div>
 
       {activeTab === 'matrix' && (
-        <div className="space-y-6 animate-in fade-in">
-          {/* Scope Configuration */}
-          <Card className="bg-slate-900/50 border-slate-800">
-            <CardHeader className="pb-3 border-b border-slate-800/50">
-              <CardTitle className="text-base text-slate-50 flex items-center gap-2">
-                <Shield className="w-5 h-5 text-emerald-500" /> Restrictions Multi-Sites (Scopes)
+        <div className="space-y-6">
+          <Card>
+            <CardHeader className="border-b border-[var(--surface-hairline)] pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Shield className="h-4 w-4 text-emerald-500" aria-hidden="true" /> Restrictions multi-sites (Scopes)
               </CardTitle>
             </CardHeader>
-            <CardContent className="pt-6">
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+            <CardContent className="pt-5">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
                 {ROLES.map((role) => (
-                  <div key={`scope-${role}`} className="space-y-2">
-                    <label className="text-sm font-medium text-slate-300">{role}</label>
+                  <div key={`scope-${role}`} className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-300">{role}</label>
                     <select
-                      title="Changer le périmètre"
+                      title={`Périmètre pour ${role}`}
                       value={scopes[role]}
                       disabled={role === 'Admin'}
                       onChange={(e) => handleScopeChange(role, e.target.value as SiteScope)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-md py-2 px-3 text-sm text-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 disabled:opacity-50"
+                      className="liquid-input min-h-[40px] w-full cursor-pointer rounded-xl px-3 text-xs disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {SCOPES.map((s) => (
                         <option key={s.id} value={s.id}>
@@ -138,15 +138,15 @@ export function PermissionsSettings() {
             </CardContent>
           </Card>
 
-          {/* Matrix Controls */}
-          <div className="flex flex-col sm:flex-row justify-between items-center gap-4 bg-slate-900/80 p-4 rounded-xl border border-slate-800">
-            <div className="flex items-center gap-2 overflow-x-auto w-full pb-2 sm:pb-0 scrollbar-hide">
+          <div className="liquid-glass flex flex-col items-center justify-between gap-4 rounded-2xl p-4 sm:flex-row">
+            <div className="flex w-full items-center gap-2 overflow-x-auto pb-1 no-scrollbar sm:pb-0">
               <button
+                type="button"
                 onClick={() => setActiveGroup('all')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-full whitespace-nowrap transition-colors ${
+                className={`cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
                   activeGroup === 'all'
-                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                    : 'bg-slate-950 text-slate-400 border border-slate-800 hover:border-slate-700'
+                    ? 'bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300'
+                    : 'bg-[var(--surface-subtle)] text-slate-400 hover:text-slate-100'
                 }`}
               >
                 Tous les modules
@@ -154,11 +154,12 @@ export function PermissionsSettings() {
               {Object.entries(PERMISSION_GROUPS).map(([key, group]) => (
                 <button
                   key={key}
+                  type="button"
                   onClick={() => setActiveGroup(key)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-full whitespace-nowrap transition-colors ${
+                  className={`cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
                     activeGroup === key
-                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                      : 'bg-slate-950 text-slate-400 border border-slate-800 hover:border-slate-700'
+                      ? 'bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300'
+                      : 'bg-[var(--surface-subtle)] text-slate-400 hover:text-slate-100'
                   }`}
                 >
                   {group.label}
@@ -166,7 +167,7 @@ export function PermissionsSettings() {
               ))}
             </div>
 
-            <button
+            <Button
               type="button"
               onClick={async () => {
                 setIsSaving(true);
@@ -181,44 +182,37 @@ export function PermissionsSettings() {
                 setTimeout(() => setShowSuccess(false), 3000);
               }}
               disabled={isSaving}
-              className="flex min-h-[40px] items-center gap-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors shadow-sm whitespace-nowrap"
             >
-              {isSaving ? (
-                <span className="animate-pulse">Application...</span>
-              ) : (
-                <>
-                  <Save className="w-4 h-4" /> Sauvegarder
-                </>
-              )}
-            </button>
+              <Save className="h-4 w-4" aria-hidden="true" />
+              {isSaving ? 'Application…' : 'Sauvegarder'}
+            </Button>
           </div>
 
           {showSuccess && (
-            <div className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 px-4 py-3 rounded-md flex items-center gap-2 animate-in slide-in-from-top-2">
-              <CheckCircle2 className="w-5 h-5" />
+            <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
+              <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
               Les permissions ont été sauvegardées et appliquées côté serveur.
             </div>
           )}
           {saveError && (
-            <div className="bg-red-500/10 border border-red-500/30 text-red-400 px-4 py-3 rounded-md flex items-center gap-2">
-              <XCircle className="w-5 h-5" />
+            <div className="flex items-center gap-2 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">
+              <XCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
               {saveError}
             </div>
           )}
 
-          {/* The Matrix */}
           <Card className="overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="w-full border-collapse text-left">
                 <thead>
-                  <tr className="bg-[var(--surface-subtle)] border-b border-[var(--surface-hairline)]">
-                    <th className="p-4 text-xs font-semibold text-slate-300 w-1/3 min-w-[200px] sticky left-0 z-20 bg-[var(--surface-glass-strong)]">
+                  <tr className="border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)]">
+                    <th className="sticky left-0 z-20 w-1/3 min-w-[200px] bg-[var(--surface-glass-strong)] p-4 text-xs font-semibold text-slate-300">
                       Permission / Action
                     </th>
                     {ROLES.map((role) => (
                       <th
                         key={`header-${role}`}
-                        className="p-4 border-l border-[var(--surface-hairline)] text-xs font-semibold text-slate-300 text-center min-w-[140px]"
+                        className="min-w-[140px] border-l border-[var(--surface-hairline)] p-4 text-center text-xs font-semibold text-slate-300"
                       >
                         {role}
                       </th>
@@ -230,10 +224,10 @@ export function PermissionsSettings() {
                     .filter(([key]) => activeGroup === 'all' || activeGroup === key)
                     .map(([key, group]) => (
                       <React.Fragment key={key}>
-                        <tr className="bg-slate-900 border-b border-slate-800">
+                        <tr className="border-b border-[var(--surface-hairline)] bg-emerald-500/[0.06]">
                           <td
                             colSpan={5}
-                            className="p-3 text-xs font-bold text-emerald-500 uppercase tracking-widest bg-emerald-500/5 sticky left-0 z-10"
+                            className="sticky left-0 z-10 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400"
                           >
                             {group.label}
                           </td>
@@ -241,37 +235,30 @@ export function PermissionsSettings() {
                         {group.actions.map((action) => (
                           <tr
                             key={action.id}
-                            className="border-b border-slate-800/50 hover:bg-slate-800/30 transition-colors group"
+                            className="group border-b border-[var(--surface-hairline)] transition-colors hover:bg-[var(--surface-subtle)]"
                           >
-                            <td className="p-4 text-sm text-slate-300 font-medium sticky left-0 z-10 bg-inherit border-r border-slate-800/50">
+                            <td className="sticky left-0 z-10 border-r border-[var(--surface-hairline)] bg-inherit p-4 text-sm font-medium text-slate-100">
                               {action.label}
-                              <div className="text-[10px] text-slate-500 font-mono mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                              <div className="mt-0.5 font-mono text-[10px] text-slate-400 opacity-0 transition-opacity group-hover:opacity-100">
                                 {action.id}
                               </div>
                             </td>
                             {ROLES.map((role) => {
                               const isGranted = permissions[role]?.[action.id] ?? false;
-                              // Hard server invariant: modules.admin is strictly reserved for Admin
                               const disabled = action.id === 'modules.admin';
-
                               return (
                                 <td
                                   key={`cell-${role}-${action.id}`}
-                                  className="p-4 border-l border-slate-800/50 text-center"
+                                  className="border-l border-[var(--surface-hairline)] p-4 text-center"
                                 >
-                                  <label
-                                    className={`relative inline-flex items-center cursor-pointer ${disabled ? 'opacity-50' : ''}`}
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      title="Activer/Désactiver la permission"
-                                      className="sr-only peer"
-                                      checked={isGranted}
-                                      onChange={() => handleToggle(role, action.id, isGranted)}
-                                      disabled={disabled}
-                                    />
-                                    <div className="w-11 h-6 bg-slate-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500 shadow-inner"></div>
-                                  </label>
+                                  <input
+                                    type="checkbox"
+                                    title={`${action.label} — ${role}`}
+                                    checked={isGranted}
+                                    onChange={() => handleToggle(role, action.id, isGranted)}
+                                    disabled={disabled}
+                                    className="h-4 w-4 cursor-pointer accent-emerald-600 disabled:cursor-not-allowed disabled:opacity-45"
+                                  />
                                 </td>
                               );
                             })}
@@ -322,6 +309,7 @@ const EVENT_TYPE_OPTIONS = [
   'ROLE_CHANGED',
   'USER_DEACTIVATED',
   'RBAC_UPDATED',
+  'AUDIT_LOG_EXPORTED',
   'LDAP_CONFIG_UPDATED',
   'LDAP_PLAINTEXT_WARNING',
   'LDAP_SYNC_EXECUTED',
@@ -410,74 +398,46 @@ function AuditLogsViewer() {
     fetchLogs();
   }, [fetchLogs]);
 
-  const severityBadge = (severity: ServerAuditEntry['severity']) => {
-    if (severity === 'critical') {
-      return 'bg-red-500/15 text-red-400 border border-red-500/30';
-    }
-    if (severity === 'warning') {
-      return 'bg-amber-500/15 text-amber-400 border border-amber-500/30';
-    }
-    return 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20';
-  };
-
-  const statusBadge = (status: ServerAuditEntry['status']) => {
-    if (status === 'success') return 'text-emerald-400 bg-emerald-500/10';
-    if (status === 'denied') return 'text-red-400 bg-red-500/10';
-    return 'text-amber-400 bg-amber-500/10';
-  };
-
   return (
-    <Card className="bg-slate-900/50 border-slate-800 animate-in fade-in">
-      <CardHeader className="border-b border-slate-800/50 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <Card className="overflow-hidden">
+      <CardHeader className="space-y-4 border-b border-[var(--surface-hairline)]">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <CardTitle className="text-lg text-slate-50 flex items-center gap-2">
-              <History className="w-5 h-5 text-emerald-500" /> Journal d'Audit Sécurité Serveur (N6)
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <History className="h-5 w-5 text-emerald-500" aria-hidden="true" /> Journal d’audit sécurité serveur
             </CardTitle>
-            <CardDescription className="text-slate-400">
-              Journal horodaté en ajout seul (rétention 12 mois protégée en base) — {total} événement(s) correspondant(s)
+            <CardDescription className="tabular-nums">
+              Journal horodaté en ajout seul (rétention 12 mois) — {total} événement(s) correspondant(s)
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleExport('csv')}
-              disabled={exporting !== null}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-[var(--surface-glass-strong)] disabled:opacity-50"
-            >
+            <Button type="button" variant="outline" size="sm" onClick={() => handleExport('csv')} disabled={exporting !== null}>
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              {exporting === 'csv' ? 'Export...' : 'CSV'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleExport('json')}
-              disabled={exporting !== null}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-[var(--surface-glass-strong)] disabled:opacity-50"
-            >
+              {exporting === 'csv' ? 'Export…' : 'CSV'}
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => handleExport('json')} disabled={exporting !== null}>
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              {exporting === 'json' ? 'Export...' : 'JSON'}
-            </button>
-            <button
-              type="button"
-              onClick={fetchLogs}
-              disabled={loading}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-[var(--surface-glass-strong)] disabled:opacity-50"
-            >
+              {exporting === 'json' ? 'Export…' : 'JSON'}
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={fetchLogs} disabled={loading}>
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
               Actualiser
-            </button>
+            </Button>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
             <input
               type="text"
-              placeholder="Email, cible, détails..."
+              placeholder="E-mail, cible, détails…"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-md py-2 pl-9 pr-3 text-sm text-slate-50 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              className="liquid-input min-h-[40px] w-full rounded-xl pl-9 pr-3 text-xs placeholder:text-slate-400"
             />
           </div>
 
@@ -485,7 +445,7 @@ function AuditLogsViewer() {
             title="Filtrer par type d'événement"
             value={eventTypeFilter}
             onChange={(e) => setEventTypeFilter(e.target.value)}
-            className="bg-slate-950 border border-slate-800 rounded-md py-2 px-3 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="liquid-input min-h-[40px] cursor-pointer rounded-xl px-3 text-xs"
           >
             {EVENT_TYPE_OPTIONS.map((ev) => (
               <option key={ev} value={ev}>
@@ -498,7 +458,7 @@ function AuditLogsViewer() {
             title="Filtrer par sévérité"
             value={severityFilter}
             onChange={(e) => setSeverityFilter(e.target.value)}
-            className="bg-slate-950 border border-slate-800 rounded-md py-2 px-3 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="liquid-input min-h-[40px] cursor-pointer rounded-xl px-3 text-xs"
           >
             <option value="all">Toutes sévérités</option>
             <option value="critical">Critique</option>
@@ -510,7 +470,7 @@ function AuditLogsViewer() {
             title="Filtrer par statut"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="bg-slate-950 border border-slate-800 rounded-md py-2 px-3 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="liquid-input min-h-[40px] cursor-pointer rounded-xl px-3 text-xs"
           >
             <option value="all">Tous statuts</option>
             <option value="success">Succès</option>
@@ -520,76 +480,91 @@ function AuditLogsViewer() {
         </div>
 
         {error && (
-          <div className="bg-red-500/10 border border-red-500/30 text-red-400 px-4 py-3 rounded-md flex items-center gap-2 text-sm">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
+          <div className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
             {error}
           </div>
         )}
       </CardHeader>
+
       <CardContent className="p-0">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-950 text-slate-400 uppercase font-medium">
+            <thead className="border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)] uppercase text-slate-400">
               <tr>
-                <th className="px-4 py-3">Date & Heure</th>
-                <th className="px-4 py-3">Événement</th>
-                <th className="px-4 py-3">Sévérité</th>
-                <th className="px-4 py-3">Acteur / IP</th>
-                <th className="px-4 py-3">Cible & Détails</th>
-                <th className="px-4 py-3 text-right">Statut</th>
+                <th className="px-4 py-3 font-semibold">Date & heure</th>
+                <th className="px-4 py-3 font-semibold">Événement</th>
+                <th className="px-4 py-3 font-semibold">Sévérité</th>
+                <th className="px-4 py-3 font-semibold">Acteur / IP</th>
+                <th className="px-4 py-3 font-semibold">Cible & détails</th>
+                <th className="px-4 py-3 text-right font-semibold">Statut</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/50">
+            <tbody className="divide-y divide-[var(--surface-hairline)]">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-8 text-center text-slate-500">
-                    Chargement du journal d'audit sécurité...
+                  <td colSpan={6} className="px-6 py-8 text-center text-slate-400">
+                    Chargement du journal d’audit sécurité…
                   </td>
                 </tr>
               ) : logs.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-8 text-center text-slate-500">
+                  <td colSpan={6} className="px-6 py-8 text-center text-slate-400">
                     Aucun événement de sécurité enregistré pour ces critères.
                   </td>
                 </tr>
               ) : (
                 logs.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-800/20 transition-colors">
-                    <td className="px-4 py-3 text-slate-400 whitespace-nowrap font-mono">
+                  <tr key={log.id} className="transition-colors hover:bg-[var(--surface-subtle)]">
+                    <td className="whitespace-nowrap px-4 py-3 font-mono text-slate-400 tabular-nums">
                       {new Date(log.timestamp).toLocaleString('fr-FR')}
                     </td>
-                    <td className="px-4 py-3 font-mono font-semibold text-slate-200 whitespace-nowrap">
+                    <td className="whitespace-nowrap px-4 py-3 font-mono font-semibold text-slate-100">
                       {log.eventType}
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <span className={`px-2 py-0.5 rounded uppercase text-[10px] font-bold ${severityBadge(log.severity)}`}>
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <Badge
+                        variant={
+                          log.severity === 'critical'
+                            ? 'destructive'
+                            : log.severity === 'warning'
+                              ? 'warning'
+                              : 'success'
+                        }
+                      >
                         {log.severity}
-                      </span>
+                      </Badge>
                     </td>
-                    <td className="px-4 py-3 text-slate-300">
-                      <div className="font-medium text-emerald-400">{log.actorEmail || log.actorId || 'Système'}</div>
-                      <div className="text-[10px] text-slate-500">
+                    <td className="px-4 py-3">
+                      <div className="font-medium text-emerald-600 dark:text-emerald-400">
+                        {log.actorEmail || log.actorId || 'Système'}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
                         {log.actorRole ? `${log.actorRole} · ` : ''}
                         {log.ip || 'interne'}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-slate-400 max-w-md">
+                    <td className="max-w-md px-4 py-3 text-slate-400">
                       {log.targetType && (
-                        <span className="inline-block bg-slate-800 text-slate-300 px-1.5 py-0.5 rounded font-mono text-[10px] mr-2">
+                        <span className="mr-2 inline-block rounded-md bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-slate-200">
                           {log.targetType}
                           {log.targetId ? `:${log.targetId}` : ''}
                         </span>
                       )}
                       {log.details && (
-                        <span className="font-mono text-[10px] text-slate-500 break-all">
+                        <span className="break-all font-mono text-[10px] text-slate-400">
                           {JSON.stringify(log.details)}
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
-                      <span className={`px-2 py-1 rounded text-[10px] font-bold uppercase ${statusBadge(log.status)}`}>
+                    <td className="whitespace-nowrap px-4 py-3 text-right">
+                      <Badge
+                        variant={
+                          log.status === 'success' ? 'success' : log.status === 'denied' ? 'destructive' : 'warning'
+                        }
+                      >
                         {log.status}
-                      </span>
+                      </Badge>
                     </td>
                   </tr>
                 ))

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Search } from 'lucide-react';
+import { Search, CornerDownLeft } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { useNavigate } from 'react-router-dom';
 
@@ -8,10 +8,9 @@ export function GlobalSearch() {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
 
-  const { objectives, users } = useStore();
+  const { objectives, users, currentUser, hasPermission } = useStore();
   const navigate = useNavigate();
 
-  // Listen to keyboard shortcut
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -32,34 +31,32 @@ export function GlobalSearch() {
   }
 
   const allItems = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
     const pages = [
-      { name: 'Tableau de bord (Dashboard)', path: '/' },
-      { name: 'Tableau Kanban', path: '/kanban' },
-      { name: 'Mes Opérations (Tâches)', path: '/tasks' },
-      { name: 'Calendrier des Échéances', path: '/calendar' },
-      { name: 'Analyses & Comparaisons', path: '/analysis' },
-      { name: 'Paramètres du Système', path: '/settings' },
-      { name: 'Profil Utilisateur', path: '/profile' }
-    ].filter(p => p.name.toLowerCase().includes(query.toLowerCase()));
+      { name: 'Tableau de bord', path: '/', show: hasPermission(currentUser, 'modules.dashboard') },
+      { name: 'Opérations (Tâches)', path: '/tasks', show: hasPermission(currentUser, 'modules.tasks') },
+      { name: 'Flux Kanban', path: '/kanban', show: hasPermission(currentUser, 'modules.kanban') },
+      { name: 'Calendrier des échéances', path: '/calendar', show: hasPermission(currentUser, 'modules.calendar') },
+      { name: 'Analyses & Comparaisons', path: '/analysis', show: hasPermission(currentUser, 'modules.analysis') },
+      { name: 'Paramètres du système', path: '/settings', show: hasPermission(currentUser, 'modules.admin') },
+      { name: 'Mon profil', path: '/profile', show: true }
+    ].filter((p) => p.show && p.name.toLowerCase().includes(q));
 
-    const objs = (objectives || []).filter(o => 
-      o.title.toLowerCase().includes(query.toLowerCase()) || 
-      (o.description || '').toLowerCase().includes(query.toLowerCase())
-    ).slice(0, 5);
+    const objs = (objectives || [])
+      .filter((o) => o.title.toLowerCase().includes(q) || (o.description || '').toLowerCase().includes(q))
+      .slice(0, 6);
 
-    const usrs = (users || []).filter(u => 
-      u.name.toLowerCase().includes(query.toLowerCase()) || 
-      u.email.toLowerCase().includes(query.toLowerCase())
-    ).slice(0, 5);
+    const usrs = (users || [])
+      .filter((u) => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
+      .slice(0, 5);
 
     return [
-      ...pages.map(p => ({ type: 'page' as const, label: p.name, value: p.path })),
-      ...objs.map(o => ({ type: 'task' as const, label: o.title, value: `/tasks?taskId=${o.id}` })),
-      ...usrs.map(u => ({ type: 'user' as const, label: u.name, value: `/profile` }))
+      ...pages.map((p) => ({ type: 'page' as const, label: p.name, value: p.path })),
+      ...objs.map((o) => ({ type: 'task' as const, label: o.title, value: `/tasks?taskId=${o.id}` })),
+      ...usrs.map((u) => ({ type: 'user' as const, label: u.name, value: '/profile' }))
     ];
-  }, [query, objectives, users]);
+  }, [query, objectives, users, currentUser, hasPermission]);
 
-  // Keyboard navigation when open
   useEffect(() => {
     if (!isOpen || allItems.length === 0) return;
 
@@ -83,40 +80,39 @@ export function GlobalSearch() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, selectedIndex, allItems, navigate]);
 
-  // Close dropdown on backdrop click
-  const handleBackdropClick = (e: React.MouseEvent) => {
-    if (e.target === e.currentTarget) {
-      setIsOpen(false);
-    }
-  };
-
   if (!isOpen) return null;
 
   return (
-    <div 
-      className="fixed inset-0 bg-slate-950/70 backdrop-blur-md flex items-start justify-center pt-[15vh] z-[9999] animate-in fade-in duration-200"
-      onClick={handleBackdropClick}
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Recherche rapide PUMA"
+      className="fixed inset-0 z-[90] flex items-start justify-center bg-black/45 px-4 pt-[14vh] backdrop-blur-md animate-in fade-in duration-150 dark:bg-black/65"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) setIsOpen(false);
+      }}
     >
-      <div className="bg-slate-900/95 border border-slate-800 w-full max-w-xl rounded-2xl shadow-2xl overflow-hidden glass-panel relative animate-in zoom-in-95 duration-200">
-        <div className="p-4 border-b border-slate-800 flex items-center gap-3 bg-slate-950/20">
-          <Search className="w-5 h-5 text-slate-400" />
+      <div className="liquid-glass-strong relative w-full max-w-xl overflow-hidden rounded-2xl animate-in zoom-in-95 duration-150">
+        <div className="flex items-center gap-3 border-b border-[var(--surface-hairline)] px-4 py-3.5">
+          <Search className="h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Rechercher une page, tâche, collaborateur..."
-            className="w-full bg-transparent border-none text-slate-100 placeholder:text-slate-500 focus:outline-none text-base"
+            placeholder="Rechercher une page, une opération, un collaborateur…"
+            aria-label="Rechercher dans PUMA"
+            className="w-full border-none bg-transparent text-sm text-slate-50 placeholder:text-slate-400 focus:outline-none sm:text-base"
             autoFocus
           />
-          <kbd className="bg-slate-950 border border-slate-850 rounded px-2 py-0.5 text-xs font-mono text-slate-500 select-none">
+          <kbd className="select-none rounded-md border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-[11px] text-slate-400">
             ESC
           </kbd>
         </div>
 
-        <div className="max-h-[320px] overflow-y-auto p-2 space-y-1">
+        <div className="max-h-[340px] space-y-1 overflow-y-auto p-2 custom-scrollbar">
           {allItems.length === 0 ? (
-            <div className="py-12 text-center text-slate-500 text-sm italic">
-              Aucun résultat pour "{query}"
+            <div className="py-10 text-center text-sm text-slate-400">
+              Aucun résultat pour « {query} »
             </div>
           ) : (
             allItems.map((item, idx) => {
@@ -124,41 +120,47 @@ export function GlobalSearch() {
               return (
                 <button
                   key={`${item.type}-${item.value}-${idx}`}
+                  type="button"
+                  onMouseEnter={() => setSelectedIndex(idx)}
                   onClick={() => {
                     navigate(item.value);
                     setIsOpen(false);
                     setQuery('');
                   }}
-                  className={`w-full flex items-center justify-between px-4 py-2.5 rounded-lg text-left text-sm transition-all border ${
-                    isSelected 
-                      ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20 shadow-[0_0_15px_rgba(16,185,129,0.05)]' 
-                      : 'text-slate-300 hover:bg-slate-800/40 hover:text-slate-100 border-transparent'
+                  className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors ${
+                    isSelected
+                      ? 'bg-emerald-500/14 text-emerald-700 ring-1 ring-emerald-500/25 dark:text-emerald-300'
+                      : 'text-slate-200 hover:bg-[var(--surface-subtle)] hover:text-slate-50'
                   }`}
                 >
-                  <div className="flex items-center gap-3">
-                    <span className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded ${
-                      item.type === 'page' ? 'bg-blue-500/10 text-blue-400 border border-blue-500/20' :
-                      item.type === 'task' ? 'bg-purple-500/10 text-purple-400 border border-purple-500/20' :
-                      item.type === 'user' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' :
-                      'bg-slate-800/50 text-slate-400 border border-slate-700/30'
-                    }`}>
-                      {item.type === 'page' ? 'Page' :
-                       item.type === 'task' ? 'Opération' :
-                       item.type === 'user' ? 'Membre' : 'Fournisseur'}
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
+                        item.type === 'page'
+                          ? 'bg-blue-500/12 text-blue-600 dark:text-blue-300'
+                          : item.type === 'task'
+                            ? 'bg-violet-500/12 text-violet-600 dark:text-violet-300'
+                            : 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {item.type === 'page' ? 'Page' : item.type === 'task' ? 'Opération' : 'Membre'}
                     </span>
-                    <span className="font-semibold truncate">{item.label}</span>
+                    <span className="truncate font-medium">{item.label}</span>
                   </div>
                   {isSelected && (
-                    <span className="text-[10px] text-emerald-400 font-bold font-mono">⏎ Entrer</span>
+                    <span className="flex shrink-0 items-center gap-1 font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                      <CornerDownLeft className="h-3.5 w-3.5" aria-hidden="true" /> Ouvrir
+                    </span>
                   )}
                 </button>
               );
             })
           )}
         </div>
-        <div className="p-3 bg-slate-950/40 border-t border-slate-800/60 flex justify-between items-center text-[10px] text-slate-500">
-          <span>Utilisez les flèches ↑↓ et Entrée pour naviguer</span>
-          <span>Ctrl + K pour ouvrir/fermer</span>
+
+        <div className="flex items-center justify-between border-t border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-4 py-2.5 text-[11px] text-slate-400">
+          <span>Flèches ↑↓ et Entrée pour naviguer</span>
+          <span>Ctrl + K pour ouvrir / fermer</span>
         </div>
       </div>
     </div>

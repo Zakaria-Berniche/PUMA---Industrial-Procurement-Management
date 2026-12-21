@@ -3,6 +3,7 @@ import { api } from '../../lib/api';
 import { useStore } from '../../store/useStore';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Badge } from '../ui/badge';
+import { Button } from '../ui/button';
 import {
   Server,
   ShieldAlert,
@@ -76,8 +77,10 @@ export function LdapSettings() {
 
   if (loading || !config) {
     return (
-      <Card className="bg-slate-900/50 border-slate-800">
-        <CardContent className="p-8 text-center text-slate-400 text-sm">Chargement de la configuration LDAP / AD...</CardContent>
+      <Card>
+        <CardContent className="p-8 text-center text-sm text-slate-400">
+          Chargement de la configuration LDAP / AD…
+        </CardContent>
       </Card>
     );
   }
@@ -183,178 +186,170 @@ export function LdapSettings() {
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-6">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h2 className="text-xl font-bold text-slate-50 flex items-center gap-2">
-            <Server className="w-6 h-6 text-emerald-500" />
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-50">
+            <Server className="h-5 w-5 text-emerald-500" aria-hidden="true" />
             Annuaire Active Directory / LDAP
           </h2>
-          <p className="text-sm text-slate-400 mt-1">
+          <p className="mt-1 text-sm text-slate-400">
             Paramétrez la connexion AD, le mapping des groupes/attributs et le compte local de secours.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleTest}
-            disabled={testing || !config.url}
-            className="flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 border border-slate-700"
-          >
-            {testing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={handleTest} disabled={testing || !config.url}>
+            {testing ? <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />}
             Tester la connexion
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white"
-          >
-            {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            Sauvegarder
-          </button>
+          </Button>
+          <Button type="button" size="sm" onClick={handleSave} disabled={saving}>
+            {saving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Save className="h-3.5 w-3.5" aria-hidden="true" />}
+            Enregistrer
+          </Button>
         </div>
       </div>
 
       {feedback && (
         <div
-          className={`p-4 rounded-lg border flex items-start gap-3 text-sm ${
+          className={`flex items-start gap-3 rounded-2xl border p-4 text-sm ${
             feedback.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
               : feedback.type === 'warning'
-                ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                : 'bg-red-500/10 border-red-500/30 text-red-300'
+                ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                : 'border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-300'
           }`}
         >
           {feedback.type === 'success' ? (
-            <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
           ) : (
-            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
           )}
           <p>{feedback.message}</p>
         </div>
       )}
 
       {config.envOverrides.length > 0 && (
-        <div className="p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg text-xs text-blue-300">
-          Variables d'environnement actives (prioritaires) :{' '}
+        <div className="rounded-xl border border-blue-500/25 bg-blue-500/10 p-3.5 text-xs text-blue-700 dark:text-blue-300">
+          Variables d’environnement actives (prioritaires) :{' '}
           <span className="font-mono">{config.envOverrides.join(', ')}</span>
         </div>
       )}
 
       {/* Activation & Transport */}
-      <Card className="bg-slate-900/50 border-slate-800">
-        <CardHeader className="border-b border-slate-800/50">
-          <div className="flex items-center justify-between">
+      <Card>
+        <CardHeader className="border-b border-[var(--surface-hairline)]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <CardTitle className="text-base text-slate-50">Connexion & Sécurité Transport</CardTitle>
+              <CardTitle className="text-base">Connexion & sécurité transport</CardTitle>
               <CardDescription>LDAPS (port 636) ou StartTLS recommandés. Certificat serveur vérifié.</CardDescription>
             </div>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <span className="text-xs font-semibold text-slate-300">Activer LDAP / AD</span>
+            <label className="liquid-surface flex cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-2">
+              <span className="text-xs font-semibold text-slate-200">Activer LDAP / AD</span>
               <input
                 type="checkbox"
                 checked={config.enabled}
                 onChange={(e) => setConfig({ ...config, enabled: e.target.checked })}
-                className="w-4 h-4 rounded border-slate-700 text-emerald-500 bg-slate-950"
+                className="h-4 w-4 accent-emerald-600"
               />
             </label>
           </div>
         </CardHeader>
-        <CardContent className="pt-6 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+        <CardContent className="space-y-4 pt-6">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-400">URL du Contrôleur de Domaine (LDAP_URL)</label>
+              <label className="text-xs font-semibold text-slate-300">URL du contrôleur de domaine (LDAP_URL)</label>
               <input
                 type="text"
                 value={config.url}
                 onChange={(e) => setConfig({ ...config, url: e.target.value })}
                 placeholder="ldaps://dc01.grupopuma-dz.local:636"
-                className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2 text-sm text-slate-100 font-mono"
+                className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 font-mono text-xs placeholder:text-slate-400"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-400">Timeout connexion (ms)</label>
+              <label className="text-xs font-semibold text-slate-300">Timeout connexion (ms)</label>
               <input
                 type="number"
                 min={1000}
                 max={30000}
                 value={config.timeoutMs}
                 onChange={(e) => setConfig({ ...config, timeoutMs: Number(e.target.value) || 5000 })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2 text-sm text-slate-100"
+                className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-xs tabular-nums"
               />
             </div>
           </div>
 
           <div className="flex flex-wrap gap-6 pt-1">
-            <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-300">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-200">
               <input
                 type="checkbox"
                 checked={config.startTls}
                 onChange={(e) => setConfig({ ...config, startTls: e.target.checked })}
-                className="w-4 h-4 rounded border-slate-700 text-emerald-500 bg-slate-950"
+                className="h-4 w-4 accent-emerald-600"
               />
               Activer StartTLS (sur ldap://:389)
             </label>
 
-            <label className="flex items-center gap-2 cursor-pointer text-xs text-amber-300">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-300">
               <input
                 type="checkbox"
                 checked={config.allowPlaintext}
                 onChange={(e) => setConfig({ ...config, allowPlaintext: e.target.checked })}
-                className="w-4 h-4 rounded border-amber-700 text-amber-500 bg-slate-950"
+                className="h-4 w-4 accent-amber-600"
               />
               Exception transitoire L1 : autoriser LDAP non chiffré (port 389)
             </label>
           </div>
 
           {isPlaintextMode && (
-            <div className="p-4 bg-amber-500/10 border border-amber-500/30 rounded-lg space-y-3">
-              <div className="flex items-start gap-2 text-xs text-amber-300">
-                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="space-y-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
+              <div className="flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>
-                  <strong>Exception L1 (port 389 en clair)</strong> : le flux doit être strictement limité par pare-feu au seul trajet serveur PUMA → contrôleur de domaine sur segment interne dédié. Un avertissement est journalisé à chaque démarrage.
+                  <strong>Exception L1 (port 389 en clair)</strong> : flux à restreindre strictement par pare-feu entre
+                  PUMA et le contrôleur de domaine. Un avertissement est journalisé à chaque démarrage.
                 </span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <input
                   type="text"
                   value={config.plaintextExceptionReason}
                   onChange={(e) => setConfig({ ...config, plaintextExceptionReason: e.target.value })}
                   placeholder="Motif / référence validation sécurité"
-                  className="bg-slate-950 border border-amber-500/30 rounded-md px-3 py-1.5 text-xs text-slate-100"
+                  className="liquid-input min-h-[38px] rounded-xl px-3 text-xs placeholder:text-slate-400"
                 />
                 <input
                   type="date"
                   title="Date d'échéance passage LDAPS"
                   value={config.plaintextExceptionExpiresAt}
                   onChange={(e) => setConfig({ ...config, plaintextExceptionExpiresAt: e.target.value })}
-                  className="bg-slate-950 border border-amber-500/30 rounded-md px-3 py-1.5 text-xs text-slate-100"
+                  className="liquid-input min-h-[38px] rounded-xl px-3 text-xs tabular-nums"
                 />
               </div>
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-400">Chemin certificat CA (LDAP_CA_FILE)</label>
+              <label className="text-xs font-semibold text-slate-300">Chemin certificat CA (LDAP_CA_FILE)</label>
               <input
                 type="text"
                 value={config.caFile}
                 onChange={(e) => setConfig({ ...config, caFile: e.target.value })}
                 placeholder="/run/secrets/ldap_ca.pem"
-                className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2 text-xs text-slate-100 font-mono"
+                className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 font-mono text-xs placeholder:text-slate-400"
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-400">Ou certificat CA PEM (optionnel)</label>
+              <label className="text-xs font-semibold text-slate-300">Ou certificat CA PEM (optionnel)</label>
               <textarea
                 rows={2}
                 value={config.caPem}
                 onChange={(e) => setConfig({ ...config, caPem: e.target.value })}
                 placeholder="-----BEGIN CERTIFICATE-----"
-                className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-1.5 text-xs text-slate-100 font-mono"
+                className="liquid-input w-full rounded-xl px-3.5 py-2 font-mono text-xs placeholder:text-slate-400"
               />
             </div>
           </div>
@@ -362,29 +357,29 @@ export function LdapSettings() {
       </Card>
 
       {/* Service Account & Base DN */}
-      <Card className="bg-slate-900/50 border-slate-800">
-        <CardHeader className="border-b border-slate-800/50">
-          <CardTitle className="text-base text-slate-50 flex items-center gap-2">
-            <Lock className="w-4 h-4 text-emerald-400" /> Compte de service (lecture seule) & Base DN
+      <Card>
+        <CardHeader className="border-b border-[var(--surface-hairline)]">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Lock className="h-4 w-4 text-emerald-500" aria-hidden="true" /> Compte de service (lecture seule) & Base DN
           </CardTitle>
         </CardHeader>
-        <CardContent className="pt-6 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <CardContent className="space-y-4 pt-6">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-400">Bind DN (compte de service)</label>
+              <label className="text-xs font-semibold text-slate-300">Bind DN (compte de service)</label>
               <input
                 type="text"
                 value={config.bindDn}
                 onChange={(e) => setConfig({ ...config, bindDn: e.target.value })}
                 placeholder="CN=svc-puma,OU=Services,DC=grupopuma-dz,DC=local"
-                className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2 text-xs text-slate-100 font-mono"
+                className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 font-mono text-xs placeholder:text-slate-400"
               />
             </div>
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-slate-400">Mot de passe Bind (écriture seule)</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-300">Mot de passe Bind (écriture seule)</label>
                 {config.hasBindPassword && (
-                  <Badge variant="outline" className="text-[10px] text-emerald-400 border-emerald-500/30">
+                  <Badge variant="success" className="text-[10px]">
                     {config.bindPasswordSource === 'env' ? 'Env / Secret Docker' : 'Chiffré AES-256-GCM'}
                   </Badge>
                 )}
@@ -396,32 +391,36 @@ export function LdapSettings() {
                   setBindPassword(e.target.value);
                   setClearBindPassword(false);
                 }}
-                placeholder={config.hasBindPassword ? 'Laisser vide pour conserver le secret actuel' : 'Mot de passe du compte de service'}
-                className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2 text-xs text-slate-100"
+                placeholder={
+                  config.hasBindPassword ? 'Laisser vide pour conserver le secret actuel' : 'Mot de passe du compte de service'
+                }
+                className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-xs placeholder:text-slate-400"
               />
             </div>
             <div className="space-y-1.5 md:col-span-2">
-              <label className="text-xs font-medium text-slate-400">Base DN de recherche (OU PUMA)</label>
+              <label className="text-xs font-semibold text-slate-300">Base DN de recherche (OU PUMA)</label>
               <input
                 type="text"
                 value={config.baseDn}
                 onChange={(e) => setConfig({ ...config, baseDn: e.target.value })}
                 placeholder="OU=Utilisateurs,DC=grupopuma-dz,DC=local"
-                className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2 text-xs text-slate-100 font-mono"
+                className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 font-mono text-xs placeholder:text-slate-400"
               />
             </div>
           </div>
 
-          <div className="space-y-2">
-            <label className="text-xs font-medium text-slate-400 block">Attributs d'identifiant acceptés au login (filtres EqualityFilter ldapts)</label>
+          <div className="space-y-2 pt-1">
+            <label className="block text-xs font-semibold text-slate-300">
+              Attributs d’identifiant acceptés au login (filtres EqualityFilter ldapts)
+            </label>
             <div className="flex flex-wrap gap-4">
               {(['sAMAccountName', 'userPrincipalName', 'mail'] as const).map((attr) => (
-                <label key={attr} className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <label key={attr} className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
                   <input
                     type="checkbox"
                     checked={config.loginAttributes.includes(attr)}
                     onChange={() => toggleLoginAttr(attr)}
-                    className="w-4 h-4 rounded border-slate-700 text-emerald-500 bg-slate-950"
+                    className="h-4 w-4 accent-emerald-600"
                   />
                   <span className="font-mono">{attr}</span>
                 </label>
@@ -432,17 +431,17 @@ export function LdapSettings() {
       </Card>
 
       {/* Group Mappings & Attribute Mappings */}
-      <Card className="bg-slate-900/50 border-slate-800">
-        <CardHeader className="border-b border-slate-800/50">
-          <CardTitle className="text-base text-slate-50 flex items-center gap-2">
-            <Users className="w-4 h-4 text-emerald-400" /> Mapping des Groupes AD & Attributs Utilisateur
+      <Card>
+        <CardHeader className="border-b border-[var(--surface-hairline)]">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Users className="h-4 w-4 text-emerald-500" aria-hidden="true" /> Mapping des groupes AD & attributs
           </CardTitle>
           <CardDescription>
-            Définissez librement les DN des groupes Active Directory et les noms d'attributs pour le site, le service et l'email.
+            Définissez librement les DN des groupes Active Directory et les noms d’attributs pour site, service et e-mail.
           </CardDescription>
         </CardHeader>
-        <CardContent className="pt-6 space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <CardContent className="space-y-6 pt-6">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {(
               [
                 ['admin', 'Groupe AD → Admin'],
@@ -452,7 +451,7 @@ export function LdapSettings() {
               ] as const
             ).map(([key, label]) => (
               <div key={key} className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-400">{label}</label>
+                <label className="text-xs font-semibold text-slate-300">{label}</label>
                 <input
                   type="text"
                   value={config.groupMappings[key]}
@@ -463,19 +462,19 @@ export function LdapSettings() {
                     })
                   }
                   placeholder={`CN=PUMA-${key},OU=Groups,DC=grupopuma-dz,DC=local`}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2 text-xs text-slate-100 font-mono"
+                  className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 font-mono text-xs placeholder:text-slate-400"
                 />
               </div>
             ))}
           </div>
 
-          <div className="h-px bg-slate-800" />
+          <div className="h-px bg-[var(--surface-hairline)]" />
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {(
               [
                 ['guid', 'Identifiant stable (GUID)'],
-                ['email', 'Email (mail)'],
+                ['email', 'E-mail (mail)'],
                 ['displayName', 'Nom affiché'],
                 ['department', 'Service / Département'],
                 ['site', 'Site / Usine'],
@@ -495,7 +494,7 @@ export function LdapSettings() {
                       attributeMappings: { ...config.attributeMappings, [key]: e.target.value }
                     })
                   }
-                  className="w-full bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-xs text-slate-100 font-mono"
+                  className="liquid-input min-h-[36px] w-full rounded-xl px-3 font-mono text-xs"
                 />
               </div>
             ))}
@@ -504,65 +503,60 @@ export function LdapSettings() {
       </Card>
 
       {/* Break-glass & Sync */}
-      <Card className="bg-slate-900/50 border-slate-800">
-        <CardHeader className="border-b border-slate-800/50">
-          <CardTitle className="text-base text-slate-50 flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-amber-400" /> Compte Local de Secours (Break-Glass) & Synchronisation
+      <Card>
+        <CardHeader className="border-b border-[var(--surface-hairline)]">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <KeyRound className="h-4 w-4 text-amber-500" aria-hidden="true" /> Compte local de secours (Break-Glass) & synchronisation
           </CardTitle>
         </CardHeader>
-        <CardContent className="pt-6 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
-            <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-300 pb-2">
+        <CardContent className="space-y-4 pt-6">
+          <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-3">
+            <label className="flex cursor-pointer items-center gap-2 pb-2 text-xs font-medium text-slate-200">
               <input
                 type="checkbox"
                 checked={config.breakglassEnabled}
                 onChange={(e) => setConfig({ ...config, breakglassEnabled: e.target.checked })}
-                className="w-4 h-4 rounded border-slate-700 text-amber-500 bg-slate-950"
+                className="h-4 w-4 accent-amber-600"
               />
               Autoriser le compte Admin local de secours
             </label>
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-400">Email Admin de secours</label>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-300">E-mail Admin de secours</label>
               <input
                 type="email"
                 value={config.breakglassEmail}
                 onChange={(e) => setConfig({ ...config, breakglassEmail: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2 text-xs text-slate-100"
+                className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-xs"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-400">Resynchronisation AD (heures)</label>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-300">Resynchronisation AD (heures)</label>
               <input
                 type="number"
                 min={1}
                 max={168}
                 value={config.syncIntervalHours}
                 onChange={(e) => setConfig({ ...config, syncIntervalHours: Number(e.target.value) || 24 })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2 text-xs text-slate-100"
+                className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-xs tabular-nums"
               />
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-800">
+          <div className="flex flex-col justify-between gap-3 border-t border-[var(--surface-hairline)] pt-4 sm:flex-row sm:items-center">
             <div className="text-xs text-slate-400">
               {config.lastSyncAt ? (
                 <span>
-                  Dernière synchro : <strong>{new Date(config.lastSyncAt).toLocaleString('fr-FR')}</strong> —{' '}
+                  Dernière synchro : <strong className="text-slate-200">{new Date(config.lastSyncAt).toLocaleString('fr-FR')}</strong> —{' '}
                   {config.lastSyncSummary}
                 </span>
               ) : (
                 <span>Aucune synchronisation AD exécutée pour le moment.</span>
               )}
             </div>
-            <button
-              type="button"
-              onClick={handleSyncNow}
-              disabled={syncing || !config.enabled}
-              className="flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-emerald-400 border border-slate-700"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+            <Button type="button" variant="outline" size="sm" onClick={handleSyncNow} disabled={syncing || !config.enabled}>
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} aria-hidden="true" />
               Synchroniser AD maintenant
-            </button>
+            </Button>
           </div>
         </CardContent>
       </Card>

@@ -4,6 +4,7 @@ import { Search, Menu, Eye, EyeOff } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { ThemeToggle } from '../ThemeToggle';
 import { NotificationsDropdown } from './NotificationsDropdown';
+import { HelpMenuButton } from '../tutorial/HelpMenuButton';
 
 export function Header() {
   const navigate = useNavigate();
@@ -31,7 +32,7 @@ export function Header() {
     .toUpperCase();
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[var(--surface-hairline)] bg-[var(--surface-glass)] px-4 backdrop-blur-2xl sm:px-6">
+    <header className="liquid-chrome sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[var(--surface-hairline)] px-4 sm:px-6">
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <button
           type="button"
@@ -43,7 +44,7 @@ export function Header() {
           <Menu className="h-5 w-5" aria-hidden="true" />
         </button>
 
-        <div className="relative hidden w-full max-w-md sm:block">
+        <div className="relative hidden w-full max-w-md sm:block" data-tour="header-search">
           <Search
             className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
             aria-hidden="true"
@@ -63,13 +64,16 @@ export function Header() {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <HelpMenuButton />
+
         <button
           type="button"
+          data-tour="header-privacy"
           onClick={togglePrivacyMode}
           aria-pressed={privacyMode}
           aria-label={privacyMode ? 'Afficher les valeurs chiffrées' : 'Masquer les valeurs sensibles'}
           title={privacyMode ? 'Mode confidentialité actif — cliquer pour afficher' : 'Masquer montants et indicateurs sensibles'}
-          className={`flex h-10 w-10 items-center justify-center rounded-xl transition-colors ${
+          className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl transition-colors ${
             privacyMode
               ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
               : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50'

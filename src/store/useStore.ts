@@ -124,7 +124,8 @@ export const useStore = create<AppState>()(
         isAuthenticated: state.isAuthenticated,
         tasksFilters: state.tasksFilters,
         kanbanFilters: state.kanbanFilters,
-        dashboardWidgetOrder: state.dashboardWidgetOrder
+        dashboardWidgetOrder: state.dashboardWidgetOrder,
+        seenTours: state.seenTours
       })
     }
   )

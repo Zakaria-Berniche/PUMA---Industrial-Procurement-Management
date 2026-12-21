@@ -181,7 +181,7 @@ export function Profile() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Identity Column */}
-        <div className="space-y-5 lg:col-span-4">
+        <div data-tour="profile-card" className="space-y-5 lg:col-span-4">
           <Card className="overflow-hidden text-center">
             <CardContent className="flex flex-col items-center px-6 py-7">
               <button
@@ -432,7 +432,7 @@ export function Profile() {
           </Card>
 
           {currentUser.isLocal === false ? (
-            <Card className="border-blue-500/25">
+            <Card data-tour="profile-security" className="border-blue-500/25">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
                   <Lock className="h-4.5 w-4.5 text-blue-500" aria-hidden="true" />
@@ -444,7 +444,7 @@ export function Profile() {
               </CardHeader>
             </Card>
           ) : (
-            <Card>
+            <Card data-tour="profile-security">
               <CardHeader className="border-b border-[var(--surface-hairline)] pb-4">
                 <CardTitle className="flex items-center gap-2">
                   <Lock className="h-4.5 w-4.5 text-amber-500" aria-hidden="true" />

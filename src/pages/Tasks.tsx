@@ -9,6 +9,7 @@ import { fr } from 'date-fns/locale';
 import { Clock, FileText, Plus, X, ChevronRight } from 'lucide-react';
 import { NewTaskModal } from '../components/NewTaskModal';
 import { TaskDetailsModal } from '../components/TaskDetailsModal';
+import { InfoTooltip } from '../components/ui/InfoTooltip';
 import { generateObjectivePDF } from '../lib/pdfGenerator';
 import { TerrainView } from '../components/TerrainView';
 import { canViewObjective, getVisibleSites } from '../lib/scope';
@@ -107,20 +108,31 @@ export function Tasks() {
             <Badge variant="secondary" className="tabular-nums">
               {filteredObjectives.length}
             </Badge>
+            <InfoTooltip
+              title="Liste des opérations"
+              definition="Regroupe tous les dossiers et procédures de votre périmètre avec leur avancement et échéance."
+              howTo="Cliquez sur une ligne pour ouvrir le tiroir détaillé, valider une étape ou générer le rapport PDF."
+              impact="Offre un suivi centralisé sans quitter la vue principale."
+            />
           </div>
           <p className="mt-1 text-sm text-slate-400">Suivi structuré de vos procédures et dossiers industriels</p>
         </div>
 
         {canCreate && (
-          <Button onClick={() => setIsModalOpen(true)}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Nouvelle opération
-          </Button>
+          <div data-tour="tasks-new">
+            <Button onClick={() => setIsModalOpen(true)}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Nouvelle opération
+            </Button>
+          </div>
         )}
       </div>
 
       {/* Unified Inline Filter Bar (no hidden drawer clicks required) */}
-      <div className="liquid-glass flex flex-col gap-3 rounded-2xl p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <div
+        data-tour="tasks-filters"
+        className="liquid-glass flex flex-col gap-3 rounded-2xl p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
+      >
         <div className="liquid-pill inline-flex self-start rounded-xl p-1">
           {[
             { id: 'all', label: 'Toutes' },
@@ -184,7 +196,7 @@ export function Tasks() {
       </div>
 
       {/* Desktop Structured Operations List */}
-      <div className="hidden space-y-3 md:block">
+      <div data-tour="tasks-list" className="hidden space-y-3 md:block">
         {filteredObjectives.length === 0 ? (
           <div className="liquid-glass flex flex-col items-center justify-center rounded-2xl px-8 py-16 text-center">
             <FileText className="mb-3 h-10 w-10 text-slate-400/50" aria-hidden="true" />

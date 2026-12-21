@@ -5,57 +5,58 @@ export function TaskFinancials() {
   const { register } = useFormContext();
 
   return (
-    <div className="space-y-8 max-w-2xl mx-auto">
-      <div className="space-y-6">
-        <div className="flex items-center gap-3 mb-2">
-          <div className="w-1 h-6 bg-amber-500 rounded-full" />
-          <h3 className="text-lg font-bold text-slate-100">Informations Commerciales</h3>
+    <div className="mx-auto max-w-2xl space-y-6">
+      <div className="space-y-4">
+        <div className="flex items-center gap-2.5">
+          <div className="h-5 w-1 rounded-full bg-amber-500" />
+          <h3 className="text-base font-semibold text-slate-50">Informations commerciales</h3>
         </div>
-        
-        <div className="grid grid-cols-2 gap-6 bg-slate-950/30 p-6 rounded-2xl border border-slate-800/50 shadow-inner">
-          <div className="space-y-2">
-            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Fournisseur Suggéré</label>
+
+        <div className="liquid-surface grid grid-cols-1 gap-5 rounded-2xl p-5 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-300">Fournisseur suggéré</label>
             <input
               {...register('supplierName')}
               type="text"
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-100 focus:outline-none focus:border-amber-500/50 transition-all placeholder:text-slate-700"
-              placeholder="Ex: ABC Steel Ind."
+              className="liquid-input min-h-[42px] w-full rounded-xl px-3.5 text-sm placeholder:text-slate-400"
+              placeholder="Ex. ABC Steel Ind."
             />
           </div>
-          <div className="space-y-2">
-            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Réf. Interne / SAP</label>
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-300">Réf. interne / ERP</label>
             <input
               {...register('internalReference')}
               type="text"
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-100 focus:outline-none focus:border-amber-500/50 transition-all placeholder:text-slate-700"
-              placeholder="Ex: PR-2024-001"
+              className="liquid-input min-h-[42px] w-full rounded-xl px-3.5 font-mono text-sm placeholder:text-slate-400"
+              placeholder="Ex. PR-2026-001"
             />
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-6 bg-slate-950/30 p-6 rounded-2xl border border-slate-800/50 shadow-inner">
-          <div className="space-y-2">
-            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">N° Devis</label>
+        <div className="liquid-surface grid grid-cols-1 gap-5 rounded-2xl p-5 sm:grid-cols-3">
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-300">N° Devis</label>
             <input
               {...register('quoteNumber')}
               type="text"
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-100 focus:outline-none focus:border-amber-500/50 transition-all placeholder:text-slate-700"
+              className="liquid-input min-h-[42px] w-full rounded-xl px-3.5 font-mono text-sm placeholder:text-slate-400"
+              placeholder="DEV-000"
             />
           </div>
-          <div className="space-y-2">
-            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Montant Estimé</label>
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-300">Montant estimé</label>
             <input
               {...register('quoteAmount')}
               type="number"
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-100 focus:outline-none focus:border-amber-500/50 transition-all"
+              className="liquid-input min-h-[42px] w-full rounded-xl px-3.5 text-sm tabular-nums placeholder:text-slate-400"
               placeholder="0.00"
             />
           </div>
-          <div className="space-y-2">
-            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Devise</label>
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-300">Devise</label>
             <select
               {...register('currency')}
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-100 focus:outline-none focus:border-amber-500/50 transition-all appearance-none cursor-pointer"
+              className="liquid-input min-h-[42px] w-full cursor-pointer rounded-xl px-3.5 text-sm"
             >
               <option value="DZD">DZD (DA)</option>
               <option value="EUR">EUR (€)</option>

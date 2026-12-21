@@ -19,6 +19,7 @@ import {
 import { fr } from 'date-fns/locale';
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Clock, AlertCircle } from 'lucide-react';
 import { TaskDetailsModal } from '../components/TaskDetailsModal';
+import { InfoTooltip } from '../components/ui/InfoTooltip';
 import { canViewObjective } from '../lib/scope';
 
 export function CalendarView() {
@@ -79,13 +80,24 @@ export function CalendarView() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-5 animate-in fade-in duration-300">
       <div className="shrink-0">
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">Calendrier</h1>
+        <h1 className="flex items-center text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">
+          Calendrier
+          <InfoTooltip
+            title="Calendrier des échéances"
+            definition="Vue mensuelle consolidant toutes les dates limites des opérations visibles sur votre périmètre."
+            howTo="Consultez les urgences dans la colonne de gauche ou cliquez sur une pastille du calendrier pour ouvrir le dossier."
+            impact="Aide à anticiper les pics de charge et prévenir les dépassements SLA."
+          />
+        </h1>
         <p className="mt-1 text-sm text-slate-400">Échéances opérationnelles et jalons critiques de votre périmètre</p>
       </div>
 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Independent Side Rail */}
-        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto custom-scrollbar lg:col-span-3">
+        <div
+          data-tour="calendar-rail"
+          className="flex min-h-0 flex-col gap-4 overflow-y-auto custom-scrollbar lg:col-span-3"
+        >
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center justify-between text-sm">
@@ -160,7 +172,7 @@ export function CalendarView() {
         </div>
 
         {/* Main Calendar Grid */}
-        <Card className="flex min-h-[540px] flex-col overflow-hidden lg:col-span-9">
+        <Card data-tour="calendar-grid" className="flex min-h-[540px] flex-col overflow-hidden lg:col-span-9">
           <CardHeader className="flex shrink-0 flex-row items-center justify-between border-b border-[var(--surface-hairline)] py-4">
             <CardTitle className="text-lg capitalize text-slate-50">
               {format(currentDate, 'MMMM yyyy', { locale: fr })}

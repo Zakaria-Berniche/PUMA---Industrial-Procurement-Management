@@ -17,32 +17,40 @@ export function NotificationsDropdown() {
   const unreadCount = (userNotifications || []).filter((n) => !n.isRead).length;
 
   useEffect(() => {
+    if (!isOpen) return;
     const handleClickOutside = (event: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setIsOpen(false);
       }
     };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsOpen(false);
+    };
 
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen]);
 
   const getIcon = (type: NotificationType) => {
     switch (type) {
       case 'TASK_ASSIGNED':
-        return <FileText className="w-4 h-4 text-blue-400" />;
+        return <FileText className="h-4 w-4 text-blue-500" aria-hidden="true" />;
       case 'WORKFLOW_STEP_COMPLETED':
-        return <CheckCircle2 className="w-4 h-4 text-emerald-400" />;
+        return <CheckCircle2 className="h-4 w-4 text-emerald-500" aria-hidden="true" />;
       case 'VALIDATION_REQUIRED':
-        return <AlertCircle className="w-4 h-4 text-amber-400" />;
+        return <AlertCircle className="h-4 w-4 text-amber-500" aria-hidden="true" />;
       case 'TASK_OVERDUE':
-        return <Clock className="w-4 h-4 text-red-400" />;
+        return <Clock className="h-4 w-4 text-red-500" aria-hidden="true" />;
       case 'NEW_COMMENT':
-        return <MessageSquare className="w-4 h-4 text-slate-400" />;
+        return <MessageSquare className="h-4 w-4 text-slate-400" aria-hidden="true" />;
       case 'TASK_COMPLETED':
-        return <Check className="w-4 h-4 text-emerald-500" />;
+        return <Check className="h-4 w-4 text-emerald-500" aria-hidden="true" />;
       default:
-        return <Bell className="w-4 h-4 text-slate-400" />;
+        return <Bell className="h-4 w-4 text-slate-400" aria-hidden="true" />;
     }
   };
 
@@ -53,7 +61,6 @@ export function NotificationsDropdown() {
     return true;
   });
 
-  // Timeframe grouping
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const startOfWeek = new Date(today);
@@ -65,7 +72,7 @@ export function NotificationsDropdown() {
     older: [] as Notification[]
   };
 
-  filteredNotifications.forEach(n => {
+  filteredNotifications.forEach((n) => {
     const d = new Date(n.createdAt);
     if (d >= today) {
       groups.today.push(n);
@@ -77,11 +84,14 @@ export function NotificationsDropdown() {
   });
 
   const renderNotificationList = (list: Notification[]) => (
-    <div className="divide-y divide-slate-800/30">
+    <div className="divide-y divide-[var(--surface-hairline)]">
       {list.map((notification) => (
-        <div
+        <button
           key={notification.id}
-          className={`p-3.5 hover:bg-slate-800/40 transition-colors cursor-pointer flex gap-3 ${!notification.isRead ? 'bg-slate-950/20' : 'opacity-65'}`}
+          type="button"
+          className={`flex w-full cursor-pointer gap-3 p-3.5 text-left transition-colors hover:bg-[var(--surface-subtle)] ${
+            !notification.isRead ? 'bg-emerald-500/[0.04]' : 'opacity-75'
+          }`}
           onClick={() => {
             if (!notification.isRead) {
               markNotificationAsRead(notification.id);
@@ -93,27 +103,27 @@ export function NotificationsDropdown() {
           }}
         >
           <div
-            className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 border ${!notification.isRead ? 'bg-slate-900 border-slate-700' : 'bg-slate-950 border-slate-800'}`}
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${
+              !notification.isRead
+                ? 'border-[var(--surface-hairline-strong)] bg-[var(--surface-glass-strong)]'
+                : 'border-[var(--surface-hairline)] bg-[var(--surface-subtle)]'
+            }`}
           >
             {getIcon(notification.type)}
           </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex justify-between items-start mb-0.5">
-              <p
-                className={`text-xs font-semibold truncate pr-2 ${!notification.isRead ? 'text-slate-200' : 'text-slate-400'}`}
-              >
+          <div className="min-w-0 flex-1">
+            <div className="mb-0.5 flex items-start justify-between gap-2">
+              <p className={`truncate text-xs font-semibold ${!notification.isRead ? 'text-slate-50' : 'text-slate-300'}`}>
                 {notification.title}
               </p>
-              <span className="text-[9px] text-slate-500 whitespace-nowrap shrink-0">
+              <span className="shrink-0 whitespace-nowrap text-[10px] text-slate-400 tabular-nums">
                 {formatDistanceToNow(new Date(notification.createdAt), { addSuffix: true, locale: fr })}
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 line-clamp-2 leading-relaxed">{notification.message}</p>
+            <p className="line-clamp-2 text-xs leading-relaxed text-slate-400">{notification.message}</p>
           </div>
-          {!notification.isRead && (
-            <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full mt-1.5 shrink-0 animate-pulse"></div>
-          )}
-        </div>
+          {!notification.isRead && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />}
+        </button>
       ))}
     </div>
   );
@@ -121,43 +131,66 @@ export function NotificationsDropdown() {
   return (
     <div className="relative" ref={dropdownRef}>
       <button
-        onClick={() => setIsOpen(!isOpen)}
-        className="relative p-2 text-slate-400 hover:text-slate-50 transition-colors rounded-full hover:bg-slate-900 focus:outline-none"
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        aria-expanded={isOpen}
+        aria-label={unreadCount > 0 ? `Notifications (${unreadCount} non lues)` : 'Notifications'}
         title="Notifications"
+        className={`relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl transition-colors ${
+          isOpen
+            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+            : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50'
+        }`}
       >
-        <Bell className="w-5 h-5" />
+        <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
         {unreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-emerald-500 text-slate-950 font-black text-[9px] rounded-full flex items-center justify-center border border-slate-950 shadow-[0_0_8px_rgba(16,185,129,0.6)] animate-pulse">
-            {unreadCount}
+          <span
+            role="status"
+            aria-atomic="true"
+            className="absolute right-1 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-600 px-1 text-[10px] font-bold text-white shadow-sm tabular-nums"
+          >
+            {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-slate-900 border border-slate-800 rounded-xl shadow-2xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
-          <div className="flex items-center justify-between p-4 border-b border-slate-800 bg-slate-950/50">
-            <h3 className="font-semibold text-slate-50">Notifications</h3>
+        <div
+          role="dialog"
+          aria-label="Centre de notifications"
+          className="liquid-glass-strong absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-2xl animate-in fade-in slide-in-from-top-2 duration-150 sm:w-96"
+        >
+          <div className="flex items-center justify-between border-b border-[var(--surface-hairline)] px-4 py-3.5">
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-semibold text-slate-50">Notifications</h3>
+              {unreadCount > 0 && (
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  {unreadCount}
+                </span>
+              )}
+            </div>
             {unreadCount > 0 && (
               <button
+                type="button"
                 onClick={markAllNotificationsAsRead}
-                className="text-xs text-emerald-400 hover:text-emerald-300 transition-colors flex items-center gap-1 font-medium"
+                className="flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-emerald-600 transition-colors hover:bg-emerald-500/10 dark:text-emerald-400"
               >
-                <Check className="w-3 h-3" />
-                Tout marquer comme lu
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                Tout lire
               </button>
             )}
           </div>
 
-          {/* Filters Bar */}
-          <div className="flex gap-1 p-2 bg-slate-950/20 border-b border-slate-800/60 overflow-x-auto select-none scrollbar-hide">
+          <div className="flex gap-1 overflow-x-auto border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)] p-2 select-none no-scrollbar">
             {(['all', 'unread', 'critical', 'comments'] as const).map((cat) => (
               <button
                 key={cat}
+                type="button"
                 onClick={() => setFilter(cat)}
-                className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider rounded-md transition-colors whitespace-nowrap ${
+                className={`cursor-pointer whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
                   filter === cat
-                    ? 'bg-slate-805 text-emerald-400 border border-slate-700/65'
-                    : 'text-slate-500 hover:text-slate-300 hover:bg-slate-800/40 border border-transparent'
+                    ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs ring-1 ring-[var(--surface-hairline-strong)] dark:text-emerald-300'
+                    : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-100'
                 }`}
               >
                 {cat === 'all' && 'Toutes'}
@@ -168,25 +201,25 @@ export function NotificationsDropdown() {
             ))}
           </div>
 
-          <div className="max-h-[380px] overflow-y-auto">
+          <div className="max-h-[380px] overflow-y-auto custom-scrollbar">
             {filteredNotifications.length === 0 ? (
-              <div className="p-8 text-center text-slate-500 flex flex-col items-center gap-2">
-                <Bell className="w-8 h-8 opacity-20 text-slate-400" />
-                <p className="text-xs">Aucune notification correspondante</p>
+              <div className="flex flex-col items-center gap-2 p-8 text-center text-slate-400">
+                <Bell className="h-8 w-8 opacity-30" aria-hidden="true" />
+                <p className="text-xs">Aucune notification dans cette catégorie.</p>
               </div>
             ) : (
-              <div className="divide-y divide-slate-800/40">
+              <div>
                 {groups.today.length > 0 && (
                   <div>
-                    <div className="px-4 py-1.5 bg-slate-950/40 text-[9px] font-bold text-slate-500 uppercase tracking-widest">
-                      Aujourd'hui
+                    <div className="bg-[var(--surface-subtle)] px-4 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Aujourd’hui
                     </div>
                     {renderNotificationList(groups.today)}
                   </div>
                 )}
                 {groups.thisWeek.length > 0 && (
                   <div>
-                    <div className="px-4 py-1.5 bg-slate-950/40 text-[9px] font-bold text-slate-500 uppercase tracking-widest">
+                    <div className="bg-[var(--surface-subtle)] px-4 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       Cette semaine
                     </div>
                     {renderNotificationList(groups.thisWeek)}
@@ -194,7 +227,7 @@ export function NotificationsDropdown() {
                 )}
                 {groups.older.length > 0 && (
                   <div>
-                    <div className="px-4 py-1.5 bg-slate-950/40 text-[9px] font-bold text-slate-500 uppercase tracking-widest">
+                    <div className="bg-[var(--surface-subtle)] px-4 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       Plus anciennes
                     </div>
                     {renderNotificationList(groups.older)}
@@ -205,15 +238,16 @@ export function NotificationsDropdown() {
           </div>
 
           {userNotifications.length > 0 && (
-            <div className="p-2 border-t border-slate-800 bg-slate-950/50 text-center">
+            <div className="border-t border-[var(--surface-hairline)] bg-[var(--surface-subtle)] p-2 text-center">
               <button
+                type="button"
                 onClick={() => {
                   navigate('/tasks');
                   setIsOpen(false);
                 }}
-                className="text-xs text-slate-400 hover:text-slate-200 transition-colors font-medium"
+                className="w-full cursor-pointer rounded-lg py-1.5 text-xs font-medium text-slate-300 transition-colors hover:bg-[var(--surface-glass)] hover:text-slate-50"
               >
-                Voir toutes les notifications
+                Voir toutes les opérations liées
               </button>
             </div>
           )}

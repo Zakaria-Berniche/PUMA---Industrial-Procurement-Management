@@ -7,7 +7,6 @@ import {
   ShieldCheck,
   Zap,
   AlertCircle,
-  GraduationCap,
   FileText,
   LayoutGrid,
   BarChart3,
@@ -30,6 +29,7 @@ import { FocusModeView } from '../components/FocusModeView';
 import { PerformanceDashboard } from '../components/PerformanceDashboard';
 import { AnimatePresence, motion } from 'framer-motion';
 import { canViewObjective, getVisibleSites } from '../lib/scope';
+import { InfoTooltip } from '../components/ui/InfoTooltip';
 
 export function Dashboard() {
   const {
@@ -41,8 +41,6 @@ export function Dashboard() {
     getScope,
     reportConfig,
     companyInfo,
-    isLearningMode,
-    toggleLearningMode,
     setActiveSite,
     dashboardWidgetOrder,
     setDashboardWidgetOrder,
@@ -137,7 +135,14 @@ export function Dashboard() {
           <Card className="h-full hover:border-emerald-500/30">
             <CardContent className="p-5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-400">Taux de santé</span>
+                <span className="flex items-center text-xs font-medium text-slate-400">
+                  Taux de santé
+                  <InfoTooltip
+                    title="Taux de santé SLA"
+                    definition="Pourcentage d'opérations actives respectant leurs délais sans risque de dérive."
+                    impact="Un taux ≥ 80 % confirme la bonne tenue de vos délais industriels."
+                  />
+                </span>
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
                   <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                 </span>
@@ -171,7 +176,15 @@ export function Dashboard() {
           <Card className="h-full hover:border-red-500/30">
             <CardContent className="p-5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-400">Alertes critiques</span>
+                <span className="flex items-center text-xs font-medium text-slate-400">
+                  Alertes critiques
+                  <InfoTooltip
+                    title="Alertes critiques"
+                    definition="Nombre d'opérations en retard SLA ou bloquées nécessitant une intervention rapide."
+                    howTo="Cliquez sur l'onglet Alertes critiques dans le tableau ci-dessous pour les filtrer immédiatement."
+                    impact="Permet de traiter les blocages prioritaires avant impact production."
+                  />
+                </span>
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-red-500/12 text-red-600 dark:text-red-400">
                   <AlertCircle className="h-4 w-4" aria-hidden="true" />
                 </span>
@@ -222,11 +235,11 @@ export function Dashboard() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           {isManager && (
-            <div className="liquid-pill inline-flex items-center rounded-xl p-1">
+            <div data-tour="dashboard-view-switch" className="liquid-pill inline-flex items-center rounded-xl p-1">
               <button
                 type="button"
                 onClick={() => setViewMode('operations')}
-                className={`flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
+                className={`flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
                   viewMode === 'operations'
                     ? 'bg-[var(--surface-glass-strong)] text-slate-50 shadow-sm'
                     : 'text-slate-400 hover:text-slate-100'
@@ -238,7 +251,7 @@ export function Dashboard() {
               <button
                 type="button"
                 onClick={() => setViewMode('performance')}
-                className={`flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
+                className={`flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
                   viewMode === 'performance'
                     ? 'bg-[var(--surface-glass-strong)] text-slate-50 shadow-sm'
                     : 'text-slate-400 hover:text-slate-100'
@@ -246,17 +259,6 @@ export function Dashboard() {
               >
                 <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
                 Performance
-              </button>
-              <button
-                type="button"
-                onClick={toggleLearningMode}
-                aria-pressed={isLearningMode}
-                title={isLearningMode ? 'Désactiver le mode guide' : 'Activer le mode guide'}
-                className={`ml-1 flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
-                  isLearningMode ? 'bg-blue-500/15 text-blue-500' : 'text-slate-400 hover:text-slate-100'
-                }`}
-              >
-                <GraduationCap className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           )}
@@ -355,6 +357,7 @@ export function Dashboard() {
                   <div
                     ref={provided.innerRef}
                     {...provided.droppableProps}
+                    data-tour="dashboard-kpis"
                     className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
                   >
                     {dashboardWidgetOrder.map((id, index) => (

@@ -11,6 +11,7 @@ import { fr } from 'date-fns/locale';
 import { NewTaskModal } from '../components/NewTaskModal';
 import { TaskDetailsModal } from '../components/TaskDetailsModal';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { InfoTooltip } from '../components/ui/InfoTooltip';
 import { canViewObjective, getVisibleSites } from '../lib/scope';
 
 const columns: { id: ObjectiveStatus; title: string; dotColor: string }[] = [
@@ -117,10 +118,21 @@ export function Kanban() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-5 animate-in fade-in duration-300">
       {/* Header */}
-      <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div
+        data-tour="kanban-header"
+        className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+      >
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">Flux Kanban</h1>
-          <p className="mt-1 text-sm text-slate-400">Pilotez l'avancement par glisser-déposer — zéro débordement horizontal</p>
+          <h1 className="flex items-center text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">
+            Flux Kanban
+            <InfoTooltip
+              title="Tableau Kanban"
+              definition="Représentation visuelle de vos opérations par étape d'avancement (Nouveau, En cours, Validation, Atteint)."
+              howTo="Glissez une carte vers une autre colonne pour changer son statut, ou cliquez sur son titre pour ouvrir ses détails."
+              impact="Permet de repérer immédiatement les goulots d'étranglement sur un site."
+            />
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">Pilotez l’avancement par glisser-déposer ou actions rapides</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -148,7 +160,7 @@ export function Kanban() {
       </div>
 
       {/* Independent-Scroll 4-Column Cockpit Grid (fits cleanly inside viewport) */}
-      <div className="min-h-0 flex-1">
+      <div data-tour="kanban-board" className="min-h-0 flex-1">
         <DragDropContext onDragEnd={onDragEnd}>
           <div className="grid h-full min-h-[480px] grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
             {columns.map((column) => {

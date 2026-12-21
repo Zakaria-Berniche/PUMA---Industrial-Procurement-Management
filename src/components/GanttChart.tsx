@@ -1,7 +1,6 @@
 import React, { useMemo } from 'react';
 import { WorkflowBlock, WorkflowStep } from '../types';
 import { format, differenceInDays, startOfDay, addDays } from 'date-fns';
-import { getDomainColor } from '../lib/utils';
 
 interface GanttChartProps {
   blocks: WorkflowBlock[];
@@ -21,38 +20,53 @@ interface BlockWithOffsets extends Omit<WorkflowBlock, 'tasks'> {
   tasksWithOffsets: TaskWithOffsets[];
 }
 
+function snapPercent(value: number): number {
+  const clamped = Math.max(0, Math.min(100, value));
+  return Math.round(clamped / 5) * 5;
+}
+
 export function GanttChart({ blocks, startDate, dueDate }: GanttChartProps) {
   const start = startOfDay(new Date(startDate));
   const end = startOfDay(new Date(dueDate));
-  const totalDays = Math.max(differenceInDays(end, start) + 1, 14); 
+  const totalDays = Math.max(differenceInDays(end, start) + 1, 14);
 
-  // Calculate sequential block positions with nested reduce (pure functional)
   const blockData = useMemo(() => {
-    const result = (blocks || []).reduce((acc, block) => {
-      const blockStart = acc.currentTotalHours;
-      
-      const taskResult = block.tasks.reduce((tAcc, task) => {
-        const duration = task.slaHours || 24;
-        return {
-          tasks: [...tAcc.tasks, { 
-            ...task, 
-            taskStartOffsetInBlock: tAcc.totalBlockHours, 
-            taskDuration: duration 
-          }],
-          totalBlockHours: tAcc.totalBlockHours + duration
-        };
-      }, { tasks: [] as TaskWithOffsets[], totalBlockHours: 0 });
+    const result = (blocks || []).reduce(
+      (acc, block) => {
+        const blockStart = acc.currentTotalHours;
+        const taskResult = block.tasks.reduce(
+          (tAcc, task) => {
+            const duration = task.slaHours || 24;
+            return {
+              tasks: [
+                ...tAcc.tasks,
+                {
+                  ...task,
+                  taskStartOffsetInBlock: tAcc.totalBlockHours,
+                  taskDuration: duration
+                }
+              ],
+              totalBlockHours: tAcc.totalBlockHours + duration
+            };
+          },
+          { tasks: [] as TaskWithOffsets[], totalBlockHours: 0 }
+        );
 
-      return {
-        blocks: [...acc.blocks, { 
-          ...block, 
-          startOffsetHours: blockStart, 
-          durationHours: taskResult.totalBlockHours, 
-          tasksWithOffsets: taskResult.tasks 
-        }],
-        currentTotalHours: blockStart + taskResult.totalBlockHours
-      };
-    }, { blocks: [] as BlockWithOffsets[], currentTotalHours: 0 });
+        return {
+          blocks: [
+            ...acc.blocks,
+            {
+              ...block,
+              startOffsetHours: blockStart,
+              durationHours: taskResult.totalBlockHours,
+              tasksWithOffsets: taskResult.tasks
+            }
+          ],
+          currentTotalHours: blockStart + taskResult.totalBlockHours
+        };
+      },
+      { blocks: [] as BlockWithOffsets[], currentTotalHours: 0 }
+    );
 
     return result.blocks;
   }, [blocks]);
@@ -60,20 +74,22 @@ export function GanttChart({ blocks, startDate, dueDate }: GanttChartProps) {
   const days = Array.from({ length: totalDays }, (_, i) => addDays(start, i));
 
   return (
-    <div className="w-full bg-slate-950/50 border border-slate-800 rounded-xl overflow-hidden flex flex-col h-full">
-      <div className="overflow-x-auto flex-1 custom-scrollbar">
+    <div className="liquid-glass flex h-full w-full flex-col overflow-hidden rounded-2xl">
+      <div className="flex-1 overflow-x-auto custom-scrollbar">
         <div className="min-w-[800px]">
           {/* Header Dates */}
-          <div className="flex border-b border-slate-800 sticky top-0 bg-slate-950 z-30">
-            <div className="w-48 shrink-0 border-r border-slate-800 p-3 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] bg-slate-950">
-              Phases Opérationnelles
+          <div className="sticky top-0 z-20 flex border-b border-[var(--surface-hairline)] bg-[var(--surface-glass-strong)] backdrop-blur-xl">
+            <div className="w-52 shrink-0 border-r border-[var(--surface-hairline)] p-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Phases opérationnelles
             </div>
-            <div className="flex-1 flex">
+            <div className="flex flex-1">
               {days.map((day, i) => (
-                <div 
-                  key={i} 
-                  className={`flex-1 min-w-[30px] border-r border-slate-900/50 p-1 text-center text-[8px] font-black ${
-                    day.getDay() === 0 || day.getDay() === 6 ? 'bg-slate-900/50 text-slate-700' : 'text-slate-600'
+                <div
+                  key={i}
+                  className={`min-w-[30px] flex-1 border-r border-[var(--surface-hairline)] py-2 text-center text-[10px] font-semibold tabular-nums ${
+                    day.getDay() === 0 || day.getDay() === 6
+                      ? 'bg-[var(--surface-subtle)] text-slate-400 opacity-60'
+                      : 'text-slate-300'
                   }`}
                 >
                   {format(day, 'dd')}
@@ -83,70 +99,70 @@ export function GanttChart({ blocks, startDate, dueDate }: GanttChartProps) {
           </div>
 
           {/* Blocks Rows */}
-          <div className="divide-y divide-slate-800/30">
+          <div className="divide-y divide-[var(--surface-hairline)]">
             {blockData.map((block) => {
-              const left = (block.startOffsetHours / 24 / totalDays) * 100;
-              const width = (block.durationHours / 24 / totalDays) * 100;
+              const leftSnap = snapPercent((block.startOffsetHours / 24 / totalDays) * 100);
+              const widthSnap = Math.max(5, snapPercent((block.durationHours / 24 / totalDays) * 100));
+              const completionPct =
+                block.tasks.length > 0
+                  ? Math.round((block.tasks.filter((t) => t.status === 'Validé').length / block.tasks.length) * 100)
+                  : 0;
 
               return (
-                <div key={block.id} className="flex group hover:bg-slate-900/20 transition-colors">
-                  <div className="w-48 shrink-0 border-r border-slate-800 p-4 flex flex-col justify-center">
-                    <span className="text-[10px] font-black text-slate-300 uppercase tracking-widest truncate">{block.title}</span>
-                    <div className="flex items-center gap-1.5 mt-0.5">
-                      {block.customType && (
-                        <span className={`w-1.5 h-1.5 rounded-full domain-dot-${block.id}`} />
-                      )}
-                      <span className="text-[8px] text-slate-600 uppercase font-bold tracking-tighter">
-                        {block.customType || block.type} • {block.tasks.length} tâches
+                <div key={block.id} className="group flex transition-colors hover:bg-[var(--surface-subtle)]">
+                  <div className="flex w-52 shrink-0 flex-col justify-center border-r border-[var(--surface-hairline)] p-4">
+                    <span className="truncate text-xs font-semibold text-slate-100">{block.title}</span>
+                    <div className="mt-1 flex items-center gap-1.5">
+                      <span
+                        className={`h-2 w-2 rounded-full ${block.customType ? 'bg-emerald-500' : 'bg-blue-500'}`}
+                        aria-hidden="true"
+                      />
+                      <span className="text-[11px] text-slate-400 tabular-nums">
+                        {block.customType || block.type} · {block.tasks.length} tâches
                       </span>
                     </div>
                   </div>
-                  <div className="flex-1 relative h-16 flex items-center px-0">
-                    {/* Background Grid Lines */}
-                    <div className="absolute inset-0 flex pointer-events-none">
+                  <div className="relative flex h-16 flex-1 items-center">
+                    <div className="pointer-events-none absolute inset-0 flex">
                       {days.map((_, i) => (
-                        <div key={i} className="flex-1 border-r border-slate-900/20" />
+                        <div key={i} className="flex-1 border-r border-[var(--surface-hairline)] opacity-45" />
                       ))}
                     </div>
-                    
-                    {/* Dynamic styling for this block and its tasks to avoid inline styles */}
-                    <style>{`
-                      .block-bar-${block.id} { left: ${left}%; width: ${width}%; }
-                      .progress-label-${block.id} { left: ${left}%; }
-                      ${block.customType ? `.domain-dot-${block.id} { background-color: ${getDomainColor(block.customType).base}; }` : ''}
-                      ${block.tasksWithOffsets.map(task => {
-                        const taskWidth = (task.taskDuration / block.durationHours) * 100;
-                        return `.task-bar-${task.id} { width: ${taskWidth}%; }`;
-                      }).join('\n')}
-                    `}</style>
 
-                    {/* Block Container Bar */}
-                    <div className={`absolute h-8 rounded-xl overflow-hidden flex shadow-2xl transition-all block-bar-${block.id}`}>
-                      <div className="absolute inset-0 flex">
-                        {block.tasksWithOffsets.map((task) => {
-                          const statusColor = 
-                            task.status === 'Validé' ? 'bg-emerald-500' :
-                            task.status === 'Bloqué' ? 'bg-red-500' :
-                            task.status === 'Fait' ? 'bg-amber-500 animate-pulse' :
-                            task.status === 'En traitement' ? 'bg-blue-500 animate-pulse' :
-                            'bg-slate-800';
+                    {/* Block Container Bar (CSP-safe percentage classes) */}
+                    <div
+                      className={`absolute flex h-7 overflow-hidden rounded-xl border border-[var(--surface-hairline-strong)] shadow-sm transition-all left-p-${leftSnap} w-p-${widthSnap}`}
+                    >
+                      {block.tasksWithOffsets.map((task) => {
+                        const taskWidthSnap = Math.max(
+                          5,
+                          snapPercent((task.taskDuration / (block.durationHours || 1)) * 100)
+                        );
+                        const statusColor =
+                          task.status === 'Validé'
+                            ? 'bg-emerald-500'
+                            : task.status === 'Bloqué'
+                              ? 'bg-red-500'
+                              : task.status === 'Fait'
+                                ? 'bg-amber-500'
+                                : task.status === 'En traitement'
+                                  ? 'bg-blue-500'
+                                  : 'bg-slate-400/35';
 
-                          return (
-                            <div 
-                              key={task.id}
-                              className={`${statusColor} h-full border-r border-slate-950/20 relative group/task task-bar-${task.id}`}
-                              title={`${task.title} (${task.status})`}
-                            >
-                              <div className="absolute inset-0 bg-white/10 opacity-0 group-hover/task:opacity-100 transition-opacity" />
-                            </div>
-                          );
-                        })}
-                      </div>
+                        return (
+                          <div
+                            key={task.id}
+                            className={`relative h-full border-r border-white/15 last:border-r-0 ${statusColor} w-p-${taskWidthSnap}`}
+                            title={`${task.title} (${task.status})`}
+                          />
+                        );
+                      })}
                     </div>
 
-                    {/* Block Progress Label */}
-                    <div className={`absolute top-12 text-[8px] font-black text-slate-500 uppercase tracking-tighter progress-label-${block.id}`}>
-                      {Math.round((block.tasks.filter(t => t.status === 'Validé').length / block.tasks.length) * 100)}% Complété
+                    <div
+                      className={`absolute top-12 text-[10px] font-medium text-slate-400 tabular-nums left-p-${leftSnap}`}
+                    >
+                      {completionPct}% complété
                     </div>
                   </div>
                 </div>
@@ -155,26 +171,27 @@ export function GanttChart({ blocks, startDate, dueDate }: GanttChartProps) {
           </div>
         </div>
       </div>
-      <div className="p-3 bg-slate-950 border-t border-slate-800 flex items-center justify-between">
-        <div className="flex gap-4">
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-4 py-3">
+        <div className="flex flex-wrap gap-4">
           <div className="flex items-center gap-1.5">
-            <div className="w-2 h-2 rounded-full bg-emerald-500" />
-            <span className="text-[8px] text-slate-600 uppercase font-black">Validé</span>
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" aria-hidden="true" />
+            <span className="text-[11px] font-medium text-slate-300">Validé</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <div className="w-2 h-2 rounded-full bg-blue-500" />
-            <span className="text-[8px] text-slate-600 uppercase font-black">En cours</span>
+            <span className="h-2.5 w-2.5 rounded-full bg-blue-500" aria-hidden="true" />
+            <span className="text-[11px] font-medium text-slate-300">En cours</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <div className="w-2 h-2 rounded-full bg-amber-500" />
-            <span className="text-[8px] text-slate-600 uppercase font-black">À Valider</span>
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-500" aria-hidden="true" />
+            <span className="text-[11px] font-medium text-slate-300">À valider</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <div className="w-2 h-2 rounded-full bg-red-500" />
-            <span className="text-[8px] text-slate-600 uppercase font-black">Bloqué</span>
+            <span className="h-2.5 w-2.5 rounded-full bg-red-500" aria-hidden="true" />
+            <span className="text-[11px] font-medium text-slate-300">Bloqué</span>
           </div>
         </div>
-        <span className="text-[8px] text-slate-600 font-bold uppercase tracking-widest">Vue "Backbone" - Focus par Bloc Opérationnel</span>
+        <span className="text-[11px] text-slate-400">Vue chronologique par bloc opérationnel</span>
       </div>
     </div>
   );

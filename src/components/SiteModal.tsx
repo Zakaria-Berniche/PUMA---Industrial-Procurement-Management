@@ -86,77 +86,76 @@ export const SiteModal: React.FC<SiteModalProps> = ({ isOpen, onClose, site }) =
       bodyClassName="p-6"
     >
       <form id="site-form" onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="name">Nom du site</Label>
-              <Input
-                id="name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Ex: Usine Nord"
-                required
-                className="bg-slate-950 border-slate-800"
-              />
-            </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="name">Nom du site</Label>
+          <Input
+            id="name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Ex. Usine Nord"
+            required
+          />
+        </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="type">Type</Label>
-              <Select value={type} onValueChange={(val: 'Usine' | 'Showroom' | 'Dépôt' | 'Carrière') => setType(val)}>
-                <SelectTrigger className="bg-slate-950 border-slate-800">
-                  <SelectValue placeholder="Sélectionner un type" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Usine">Usine</SelectItem>
-                  <SelectItem value="Showroom">Showroom</SelectItem>
-                  <SelectItem value="Dépôt">Dépôt</SelectItem>
-                  <SelectItem value="Carrière">Carrière</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="type">Type</Label>
+          <Select value={type} onValueChange={(val: 'Usine' | 'Showroom' | 'Dépôt' | 'Carrière') => setType(val)}>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Sélectionner un type" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="Usine">Usine</SelectItem>
+              <SelectItem value="Showroom">Showroom</SelectItem>
+              <SelectItem value="Dépôt">Dépôt</SelectItem>
+              <SelectItem value="Carrière">Carrière</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="lat">Latitude</Label>
-                <Input
-                  id="lat"
-                  type="number"
-                  step="any"
-                  value={lat}
-                  onChange={(e) => setLat(e.target.value)}
-                  placeholder="48.8566"
-                  required
-                  className="bg-slate-950 border-slate-800"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="lng">Longitude</Label>
-                <Input
-                  id="lng"
-                  type="number"
-                  step="any"
-                  value={lng}
-                  onChange={(e) => setLng(e.target.value)}
-                  placeholder="2.3522"
-                  required
-                  className="bg-slate-950 border-slate-800"
-                />
-              </div>
-            </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="lat">Latitude</Label>
+            <Input
+              id="lat"
+              type="number"
+              step="any"
+              value={lat}
+              onChange={(e) => setLat(e.target.value)}
+              placeholder="36.7538"
+              required
+              className="tabular-nums"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="lng">Longitude</Label>
+            <Input
+              id="lng"
+              type="number"
+              step="any"
+              value={lng}
+              onChange={(e) => setLng(e.target.value)}
+              placeholder="3.0588"
+              required
+              className="tabular-nums"
+            />
+          </div>
+        </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="manager">Responsable</Label>
-              <Select value={managerId} onValueChange={setManagerId}>
-                <SelectTrigger className="bg-slate-950 border-slate-800">
-                  <SelectValue placeholder="Sélectionner un responsable" />
-                </SelectTrigger>
-                <SelectContent>
-                  {users.map((user) => (
-                    <SelectItem key={user.id} value={user.id}>
-                      {user.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="manager">Responsable</Label>
+          <Select value={managerId} onValueChange={setManagerId}>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Sélectionner un responsable" />
+            </SelectTrigger>
+            <SelectContent>
+              {users.map((user) => (
+                <SelectItem key={user.id} value={user.id}>
+                  {user.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </form>
     </Drawer>
   );
