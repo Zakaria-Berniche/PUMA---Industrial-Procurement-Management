@@ -182,8 +182,8 @@ export const PAGE_TOURS: Record<string, PageTourConfig> = {
       {
         id: 'set-nav',
         selector: '[data-tour="settings-nav"]',
-        title: 'Onglets horizontaux & recherche',
-        description: 'Naviguez par catégorie (Général & PDF, Organisation & Flux, Intégrations, Sécurité) ou utilisez la recherche interne pour trouver un réglage.',
+        title: 'Sections d’administration & recherche',
+        description: 'Les réglages sont regroupés en 4 familles avec une recherche dédiée en haut du menu pour trouver instantanément un paramètre.',
         tip: 'Les actions critiques (RBAC, LDAP, SMTP, suppressions) demandent une confirmation explicite.',
         adminOnly: true
       },
