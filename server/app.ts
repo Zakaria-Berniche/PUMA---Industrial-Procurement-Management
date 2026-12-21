@@ -1,0 +1,2063 @@
+import express, { type NextFunction, type Request, type Response } from 'express';
+import bcrypt from 'bcryptjs';
+import cookieParser from 'cookie-parser';
+import crypto from 'crypto';
+import fs from 'fs';
+import helmet from 'helmet';
+import jwt from 'jsonwebtoken';
+import path from 'path';
+import { rateLimit } from 'express-rate-limit';
+import type Database from 'better-sqlite3';
+import {
+  sanitizeUserRow,
+  stripForbiddenUserFields,
+  toDirectoryUser,
+  type UserDbRow
+} from './db.js';
+import {
+  canAccessTask,
+  getEffectivePermissions,
+  getRbacPolicy,
+  getUserScope,
+  hasPermission,
+  saveRbacPolicy,
+  type PermissionAction,
+  type SafeUser
+} from './rbac.js';
+import {
+  adminCreateUserSchema,
+  adminResetPasswordSchema,
+  adminUpdateUserSchema,
+  changePasswordSchema,
+  comparisonMatrixSchema,
+  loginSchema,
+  notificationUpdateSchema,
+  PROTECTED_USER_FIELDS,
+  rbacPolicyUpdateSchema,
+  selfProfileUpdateSchema,
+  SETTINGS_SCHEMAS,
+  siteSchema,
+  taskConfigurationSchema,
+  taskSchema,
+  workflowTemplateSchema
+} from './schemas.js';
+import { SSEBroker } from './sse.js';
+import { handleTaskCreatedNotifications, handleTaskUpdatedNotifications } from './notifications.js';
+import {
+  authenticateWithLdap,
+  defaultLdapClientFactory,
+  getLdapConfig,
+  getPublicLdapConfig,
+  ldapConfigUpdateSchema,
+  saveLdapConfig,
+  syncLdapUsers,
+  testLdapConnection,
+  validateLdapConfigForRuntime,
+  type LdapClientFactory
+} from './ldapService.js';
+import {
+  defaultSmtpTransporterFactory,
+  getPublicSmtpConfig,
+  getRecentEmailLogs,
+  processEmailQueue,
+  saveSmtpConfig,
+  sendAdminTestEmail,
+  smtpConfigUpdateSchema,
+  type SmtpTransporterFactory
+} from './smtpService.js';
+import { querySecurityAuditLogs, recordSecurityAudit } from './auditLog.js';
+
+// Pre-computed dummy bcrypt hash for constant-time rejection of unknown emails (C16)
+const DUMMY_BCRYPT_HASH = bcrypt.hashSync('puma_dummy_constant_time_value_do_not_use', 12);
+
+const FORBIDDEN_DEFAULT_SECRETS = new Set([
+  'super_puma_secret_key_2026',
+  'CHANGE_ME_GENERATE_AT_LEAST_32_CHARS_RANDOM_HEX_SECRET',
+  'secret',
+  'changeme'
+]);
+
+const PUBLIC_SETTINGS_KEYS = new Set([
+  'company_info',
+  'global_rules',
+  'report_config',
+  'analysis_settings'
+]);
+
+const ACCESS_TOKEN_TTL = '15m';
+const ACCESS_TOKEN_TTL_SECONDS = 900;
+const REFRESH_TOKEN_TTL_MS = 8 * 60 * 60 * 1000; // 8h max (C7)
+const REFRESH_COOKIE_NAME = 'puma_refresh';
+const SSE_TICKET_TTL_MS = 30_000; // 30s single-use ticket (C13)
+
+export interface AuthenticatedRequest extends Request {
+  user?: SafeUser;
+  userRow?: UserDbRow;
+}
+
+/**
+ * C2: Refuse startup without a strong JWT secret (>= 32 chars, no default value).
+ */
+export function validateJwtSecret(secret: string | undefined): string {
+  const trimmed = (secret || '').trim();
+  if (trimmed.length < 32 || FORBIDDEN_DEFAULT_SECRETS.has(trimmed)) {
+    throw new Error(
+      'CONFIGURATION INVALIDE (C2): JWT_SECRET doit être défini dans les variables d’environnement et contenir au moins 32 caractères aléatoires.'
+    );
+  }
+  return trimmed;
+}
+
+function hashToken(raw: string): string {
+  return crypto.createHash('sha256').update(raw, 'utf8').digest('hex');
+}
+
+export interface CreateAppOptions {
+  db: Database.Database;
+  jwtSecret: string;
+  distPath?: string;
+  ldapClientFactory?: LdapClientFactory;
+  smtpTransporterFactory?: SmtpTransporterFactory;
+  trustProxy?: boolean | number | string;
+  loginRateLimit?: {
+    windowMs?: number;
+    maxPerIp?: number;
+    maxPerAccount?: number;
+  };
+  cookieSecure?: boolean;
+  skipStartupLdapCheck?: boolean;
+}
+
+export function createApp({
+  db,
+  jwtSecret,
+  distPath,
+  ldapClientFactory = defaultLdapClientFactory,
+  smtpTransporterFactory = defaultSmtpTransporterFactory,
+  trustProxy,
+  loginRateLimit,
+  cookieSecure,
+  skipStartupLdapCheck = false
+}: CreateAppOptions) {
+  const validJwtSecret = validateJwtSecret(jwtSecret);
+
+  // L1 & §4.2: Validate active LDAP configuration on app creation
+  if (!skipStartupLdapCheck) {
+    const { config: ldapCfg, envBindPassword } = getLdapConfig(db);
+    const ldapValidation = validateLdapConfigForRuntime(
+      ldapCfg,
+      Boolean(envBindPassword || ldapCfg.bindPasswordEncrypted)
+    );
+    if (ldapValidation.plaintextWarning) {
+      recordSecurityAudit(db, {
+        eventType: 'LDAP_PLAINTEXT_WARNING',
+        severity: 'critical',
+        status: 'success',
+        targetType: 'ldap_config',
+        details: {
+          url: ldapCfg.url,
+          expiresAt: ldapCfg.plaintextExceptionExpiresAt || null
+        }
+      });
+    }
+  }
+
+  const app = express();
+  const sse = new SSEBroker();
+  const sseTickets = new Map<string, { userId: string; expiresAt: number }>();
+
+  const isSecureCookie =
+    cookieSecure ?? (process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE === 'true');
+
+  // C8: Configure trust proxy for accurate client IP detection behind reverse proxy / Nginx
+  const resolvedTrustProxy =
+    trustProxy !== undefined
+      ? trustProxy
+      : process.env.TRUST_PROXY !== undefined
+        ? Number.isNaN(Number(process.env.TRUST_PROXY))
+          ? process.env.TRUST_PROXY === 'true'
+          : Number(process.env.TRUST_PROXY)
+        : 1;
+  app.set('trust proxy', resolvedTrustProxy);
+
+  // C12: Helmet with strict CSP (no 'unsafe-inline', no 'unsafe-eval')
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", 'https://fonts.googleapis.com'],
+          fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+          imgSrc: ["'self'", 'data:', 'https://ui-avatars.com', 'https://api.dicebear.com'],
+          connectSrc: ["'self'"],
+          objectSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"]
+        }
+      },
+      crossOriginEmbedderPolicy: false
+    })
+  );
+
+  app.use(cookieParser());
+
+  // N4: Explicit JSON payload limit
+  app.use(express.json({ limit: '100kb' }));
+
+  // N8: Prevent caching of sensitive API responses
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
+
+  // Helper: issue short-lived 15m access token + 8h rotating HttpOnly/SameSite=Strict refresh cookie (C7)
+  const issueSessionTokens = (res: Response, user: SafeUser) => {
+    const accessToken = jwt.sign(
+      { id: user.id, email: user.email, role: user.role },
+      validJwtSecret,
+      { expiresIn: ACCESS_TOKEN_TTL }
+    );
+
+    const rawRefresh = crypto.randomBytes(48).toString('base64url');
+    const refreshId = `rt_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + REFRESH_TOKEN_TTL_MS);
+
+    db.prepare(
+      `INSERT INTO refresh_tokens (id, userId, tokenHash, expiresAt, createdAt) VALUES (?, ?, ?, ?, ?)`
+    ).run(refreshId, user.id, hashToken(rawRefresh), expiresAt.toISOString(), now.toISOString());
+
+    res.cookie(REFRESH_COOKIE_NAME, rawRefresh, {
+      httpOnly: true,
+      secure: isSecureCookie,
+      sameSite: 'strict',
+      path: '/api/auth',
+      maxAge: REFRESH_TOKEN_TTL_MS
+    });
+
+    return accessToken;
+  };
+
+  const clearRefreshCookie = (res: Response) => {
+    res.clearCookie(REFRESH_COOKIE_NAME, {
+      httpOnly: true,
+      secure: isSecureCookie,
+      sameSite: 'strict',
+      path: '/api/auth'
+    });
+  };
+
+  const triggerQueueFlushAsync = () => {
+    processEmailQueue(db, validJwtSecret, smtpTransporterFactory).catch((err) => {
+      console.error('[SMTP] Queue processing error:', err instanceof Error ? err.message : err);
+    });
+  };
+
+  // --- PUBLIC ROUTES ---
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      status: 'Puma Server Running',
+      database: db.open ? 'Connected' : 'Disconnected'
+    });
+  });
+
+  app.get('/api/auth/mode', (_req, res) => {
+    const { config } = getLdapConfig(db);
+    res.json({
+      ldapEnabled: config.enabled,
+      breakglassEnabled: config.breakglassEnabled
+    });
+  });
+
+  // C8: Rate limiters on /api/login — count ONLY failed attempts, limit by IP AND by account
+  const rlWindowMs = loginRateLimit?.windowMs ?? 15 * 60 * 1000;
+  const loginIpLimiter = rateLimit({
+    windowMs: rlWindowMs,
+    max: loginRateLimit?.maxPerIp ?? 20,
+    skipSuccessfulRequests: true,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (req, res) => {
+      const attemptedEmail =
+        req.body && typeof req.body === 'object' && typeof (req.body as { email?: unknown }).email === 'string'
+          ? (req.body as { email: string }).email.trim().toLowerCase()
+          : null;
+      recordSecurityAudit(db, {
+        eventType: 'LOGIN_RATE_LIMITED',
+        severity: 'warning',
+        status: 'denied',
+        actorEmail: attemptedEmail,
+        ip: req.ip ?? null,
+        details: { scope: 'ip' }
+      });
+      res.status(429).json({
+        error: 'Trop de tentatives de connexion échouées depuis cette adresse. Réessayez plus tard.'
+      });
+    }
+  });
+
+  const loginAccountLimiter = rateLimit({
+    windowMs: rlWindowMs,
+    max: loginRateLimit?.maxPerAccount ?? 5,
+    skipSuccessfulRequests: true,
+    standardHeaders: true,
+    legacyHeaders: false,
+    validate: { keyGeneratorIpFallback: false },
+    keyGenerator: (req: Request) => {
+      const email =
+        req.body && typeof req.body === 'object' && typeof (req.body as { email?: unknown }).email === 'string'
+          ? (req.body as { email: string }).email.trim().toLowerCase()
+          : '';
+      return email ? `acct:${email}` : `ip:${req.ip || 'unknown'}`;
+    },
+    handler: (req, res) => {
+      const attemptedEmail =
+        req.body && typeof req.body === 'object' && typeof (req.body as { email?: unknown }).email === 'string'
+          ? (req.body as { email: string }).email.trim().toLowerCase()
+          : null;
+      recordSecurityAudit(db, {
+        eventType: 'LOGIN_RATE_LIMITED',
+        severity: 'warning',
+        status: 'denied',
+        actorEmail: attemptedEmail,
+        ip: req.ip ?? null,
+        details: { scope: 'account' }
+      });
+      res.status(429).json({
+        error: 'Compte temporairement verrouillé suite à de multiples échecs. Réessayez plus tard.'
+      });
+    }
+  });
+
+  // C16 + N5 + C11 + LDAP + Break-glass: Secure Login
+  app.post('/api/login', loginIpLimiter, loginAccountLimiter, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = loginSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Requête de connexion invalide' });
+      }
+
+      const { email: identifier, password } = parsed.data;
+      const { config: ldapCfg } = getLdapConfig(db);
+      let authenticatedUser: SafeUser | null = null;
+      let usedBreakglass = false;
+
+      if (ldapCfg.enabled) {
+        const isBreakglassAttempt =
+          ldapCfg.breakglassEnabled && identifier.toLowerCase() === ldapCfg.breakglassEmail.toLowerCase();
+
+        if (isBreakglassAttempt) {
+          const userRow = db
+            .prepare(`SELECT * FROM users WHERE LOWER(email) = LOWER(?) AND isLocal = 1 AND role = 'Admin'`)
+            .get(identifier) as UserDbRow | undefined;
+
+          const hashToCompare = userRow?.passwordHash || DUMMY_BCRYPT_HASH;
+          const passwordMatches = await bcrypt.compare(password, hashToCompare);
+
+          if (userRow && userRow.isActive !== 0 && userRow.passwordHash && passwordMatches) {
+            usedBreakglass = true;
+            console.warn(
+              `[SECURITY][BREAKGLASS] Connexion Administrateur local de secours réussie pour ${userRow.email} depuis IP=${req.ip}`
+            );
+            authenticatedUser = sanitizeUserRow(userRow);
+            authenticatedUser.lastLogin = new Date().toISOString();
+            db.prepare(`UPDATE users SET data = ? WHERE id = ?`).run(
+              JSON.stringify(stripForbiddenUserFields(authenticatedUser as unknown as Record<string, unknown>)),
+              userRow.id
+            );
+          }
+        } else {
+          authenticatedUser = await authenticateWithLdap(db, identifier, password, validJwtSecret, ldapClientFactory);
+          if (!authenticatedUser) {
+            // Timing normalization on failed AD lookup/bind
+            await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
+          }
+        }
+      } else {
+        // Local bcryptjs authentication mode (P0)
+        const userRow = db
+          .prepare(`SELECT * FROM users WHERE LOWER(email) = LOWER(?)`)
+          .get(identifier) as UserDbRow | undefined;
+
+        const hashToCompare = userRow?.passwordHash || DUMMY_BCRYPT_HASH;
+        const passwordMatches = await bcrypt.compare(password, hashToCompare);
+
+        if (userRow && userRow.isActive !== 0 && userRow.passwordHash && passwordMatches) {
+          authenticatedUser = sanitizeUserRow(userRow);
+          authenticatedUser.lastLogin = new Date().toISOString();
+          db.prepare(`UPDATE users SET data = ? WHERE id = ?`).run(
+            JSON.stringify(stripForbiddenUserFields(authenticatedUser as unknown as Record<string, unknown>)),
+            userRow.id
+          );
+        }
+      }
+
+      if (!authenticatedUser) {
+        recordSecurityAudit(db, {
+          eventType: 'LOGIN_FAILURE',
+          severity: 'warning',
+          status: 'failure',
+          actorEmail: identifier.toLowerCase(),
+          ip: req.ip ?? null,
+          details: { authMode: ldapCfg.enabled ? 'ldap' : 'local' }
+        });
+        return res.status(401).json({ error: 'Identifiants invalides' });
+      }
+
+      recordSecurityAudit(db, {
+        eventType: usedBreakglass ? 'BREAKGLASS_LOGIN' : 'LOGIN_SUCCESS',
+        severity: usedBreakglass ? 'critical' : 'info',
+        status: 'success',
+        actorId: authenticatedUser.id,
+        actorEmail: authenticatedUser.email,
+        actorRole: authenticatedUser.role,
+        ip: req.ip ?? null,
+        details: { authMode: usedBreakglass ? 'breakglass' : ldapCfg.enabled ? 'ldap' : 'local' }
+      });
+
+      const token = issueSessionTokens(res, authenticatedUser);
+      const policy = getRbacPolicy(db);
+
+      res.json({
+        token,
+        expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+        user: authenticatedUser,
+        permissions: getEffectivePermissions(policy, authenticatedUser),
+        scope: getUserScope(policy, authenticatedUser),
+        authMode: ldapCfg.enabled ? 'ldap' : 'local'
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // C7: Refresh token rotation via HttpOnly; SameSite=Strict cookie
+  app.post('/api/auth/refresh', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const rawRefresh = typeof req.cookies?.[REFRESH_COOKIE_NAME] === 'string' ? req.cookies[REFRESH_COOKIE_NAME] : '';
+      if (!rawRefresh) {
+        return res.status(401).json({ error: 'Session expirée' });
+      }
+
+      const tokenHash = hashToken(rawRefresh);
+      const tokenRow = db
+        .prepare(`SELECT id, userId, expiresAt, revokedAt FROM refresh_tokens WHERE tokenHash = ?`)
+        .get(tokenHash) as { id: string; userId: string; expiresAt: string; revokedAt: string | null } | undefined;
+
+      if (!tokenRow || tokenRow.revokedAt || new Date(tokenRow.expiresAt).getTime() <= Date.now()) {
+        clearRefreshCookie(res);
+        recordSecurityAudit(db, {
+          eventType: 'TOKEN_REFRESH_FAILURE',
+          severity: 'warning',
+          status: 'failure',
+          actorId: tokenRow?.userId ?? null,
+          ip: req.ip ?? null,
+          details: { reason: !tokenRow ? 'unknown' : tokenRow.revokedAt ? 'revoked_replay' : 'expired' }
+        });
+        return res.status(401).json({ error: 'Jeton de rafraîchissement invalide ou expiré' });
+      }
+
+      // Revoke used token (rotation)
+      db.prepare(`UPDATE refresh_tokens SET revokedAt = ? WHERE id = ?`).run(new Date().toISOString(), tokenRow.id);
+
+      const userRow = db.prepare(`SELECT * FROM users WHERE id = ?`).get(tokenRow.userId) as UserDbRow | undefined;
+      if (!userRow || userRow.isActive === 0) {
+        clearRefreshCookie(res);
+        recordSecurityAudit(db, {
+          eventType: 'TOKEN_REFRESH_FAILURE',
+          severity: 'warning',
+          status: 'denied',
+          actorId: tokenRow.userId,
+          ip: req.ip ?? null,
+          details: { reason: 'account_inactive' }
+        });
+        return res.status(401).json({ error: 'Compte désactivé ou introuvable' });
+      }
+
+      const safeUser = sanitizeUserRow(userRow);
+      const token = issueSessionTokens(res, safeUser);
+      const policy = getRbacPolicy(db);
+      const { config: ldapCfg } = getLdapConfig(db);
+
+      res.json({
+        token,
+        expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+        user: safeUser,
+        permissions: getEffectivePermissions(policy, safeUser),
+        scope: getUserScope(policy, safeUser),
+        authMode: ldapCfg.enabled ? 'ldap' : 'local'
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    const rawRefresh = typeof req.cookies?.[REFRESH_COOKIE_NAME] === 'string' ? req.cookies[REFRESH_COOKIE_NAME] : '';
+    let actorId: string | null = null;
+    if (rawRefresh) {
+      const hashed = hashToken(rawRefresh);
+      const row = db.prepare(`SELECT userId FROM refresh_tokens WHERE tokenHash = ?`).get(hashed) as
+        | { userId: string }
+        | undefined;
+      actorId = row?.userId ?? null;
+      db.prepare(`UPDATE refresh_tokens SET revokedAt = ? WHERE tokenHash = ? AND revokedAt IS NULL`).run(
+        new Date().toISOString(),
+        hashed
+      );
+    }
+    recordSecurityAudit(db, {
+      eventType: 'LOGOUT',
+      severity: 'info',
+      status: 'success',
+      actorId,
+      ip: req.ip ?? null
+    });
+    clearRefreshCookie(res);
+    res.status(204).end();
+  });
+
+  // C13: SSE Endpoint authenticated ONLY via single-use 30s ticket (JWT in URL query is strictly refused!)
+  app.get('/api/stream', (req: Request, res: Response) => {
+    // Explicitly reject JWT passed in ?token= (C13)
+    if (req.query.token !== undefined) {
+      return res.status(401).json({ error: 'Jeton JWT interdit dans l’URL. Utilisez un ticket SSE à usage unique.' });
+    }
+
+    const ticket = typeof req.query.ticket === 'string' ? req.query.ticket.trim() : '';
+    if (!ticket) {
+      return res.status(401).json({ error: 'Ticket SSE manquant' });
+    }
+
+    const entry = sseTickets.get(ticket);
+    // Single-use: consume immediately whether valid or expired
+    sseTickets.delete(ticket);
+
+    if (!entry || entry.expiresAt <= Date.now()) {
+      return res.status(401).json({ error: 'Ticket SSE expiré ou invalide' });
+    }
+
+    const userRow = db.prepare(`SELECT * FROM users WHERE id = ?`).get(entry.userId) as UserDbRow | undefined;
+    if (!userRow || userRow.isActive === 0) {
+      return res.status(401).json({ error: 'Compte désactivé ou introuvable' });
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-store');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders();
+
+    const client = sse.addClient(userRow.id, res);
+    res.on('close', () => {
+      sse.removeClient(client);
+    });
+  });
+
+  // Authentication Middleware for all remaining /api/* routes: Bearer header ONLY + DB re-read (C7, C13)
+  const authMiddleware = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    if (
+      req.path === '/api/login' ||
+      req.path === '/api/health' ||
+      req.path === '/api/auth/mode' ||
+      req.path === '/api/auth/refresh' ||
+      req.path === '/api/auth/logout' ||
+      req.path === '/api/stream'
+    ) {
+      return next();
+    }
+
+    if (!req.path.startsWith('/api/')) {
+      return next();
+    }
+
+    const authHeader = req.headers.authorization;
+    const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+    if (!token) {
+      return res.status(401).json({ error: 'Token manquant ou invalide' });
+    }
+
+    try {
+      const decoded = jwt.verify(token, validJwtSecret) as { id?: string };
+      if (!decoded?.id) {
+        return res.status(401).json({ error: 'Token invalide' });
+      }
+
+      const userRow = db.prepare(`SELECT * FROM users WHERE id = ?`).get(decoded.id) as UserDbRow | undefined;
+      if (!userRow || userRow.isActive === 0) {
+        return res.status(401).json({ error: 'Compte désactivé ou introuvable' });
+      }
+
+      req.userRow = userRow;
+      req.user = sanitizeUserRow(userRow);
+      return next();
+    } catch {
+      return res.status(401).json({ error: 'Token expiré ou invalide' });
+    }
+  };
+
+  app.use(authMiddleware);
+
+  const requireAdmin = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    if (req.user?.role !== 'Admin') {
+      recordSecurityAudit(db, {
+        eventType: 'ACCESS_DENIED',
+        severity: 'warning',
+        status: 'denied',
+        actorId: req.user?.id ?? null,
+        actorEmail: req.user?.email ?? null,
+        actorRole: req.user?.role ?? null,
+        ip: req.ip ?? null,
+        details: { method: req.method, path: req.path, required: 'Admin' }
+      });
+      return res.status(403).json({ error: 'Accès réservé aux administrateurs' });
+    }
+    return next();
+  };
+
+  const requirePermission = (action: PermissionAction) => {
+    return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+      const policy = getRbacPolicy(db);
+      if (!hasPermission(policy, req.user ?? null, action)) {
+        recordSecurityAudit(db, {
+          eventType: 'ACCESS_DENIED',
+          severity: 'warning',
+          status: 'denied',
+          actorId: req.user?.id ?? null,
+          actorEmail: req.user?.email ?? null,
+          actorRole: req.user?.role ?? null,
+          ip: req.ip ?? null,
+          details: { method: req.method, path: req.path, required: action }
+        });
+        return res.status(403).json({ error: 'Permission insuffisante pour cette action' });
+      }
+      return next();
+    };
+  };
+
+  // C13: Issue single-use 30-second SSE ticket
+  app.post('/api/stream/ticket', (req: AuthenticatedRequest, res: Response) => {
+    // Cleanup expired tickets opportunistically
+    const now = Date.now();
+    for (const [k, v] of sseTickets.entries()) {
+      if (v.expiresAt <= now) sseTickets.delete(k);
+    }
+
+    const ticket = crypto.randomBytes(32).toString('base64url');
+    sseTickets.set(ticket, { userId: req.user!.id, expiresAt: now + SSE_TICKET_TTL_MS });
+    res.json({ ticket, expiresIn: 30 });
+  });
+
+  // --- CURRENT SESSION & SELF PROFILE ---
+  app.get('/api/me', (req: AuthenticatedRequest, res: Response) => {
+    res.json(req.user!);
+  });
+
+  app.put('/api/me/profile', (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      for (const key of Object.keys(body)) {
+        if (PROTECTED_USER_FIELDS.has(key)) {
+          recordSecurityAudit(db, {
+            eventType: 'ACCESS_DENIED',
+            severity: 'warning',
+            status: 'denied',
+            actorId: req.user!.id,
+            actorEmail: req.user!.email,
+            actorRole: req.user!.role,
+            ip: req.ip ?? null,
+            targetType: 'user',
+            targetId: req.user!.id,
+            details: { path: req.path, attemptedField: key }
+          });
+          return res.status(403).json({ error: `Champ protégé non modifiable en auto-édition : ${key}` });
+        }
+      }
+
+      const parsed = selfProfileUpdateSchema.safeParse(body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Erreur de validation du profil' });
+      }
+
+      const existing = sanitizeUserRow(req.userRow!);
+      const updated: SafeUser = {
+        ...existing,
+        ...parsed.data,
+        notificationPreferences: parsed.data.notificationPreferences
+          ? { ...(existing.notificationPreferences || {}), ...parsed.data.notificationPreferences }
+          : existing.notificationPreferences
+      };
+
+      const cleanData = stripForbiddenUserFields(updated as unknown as Record<string, unknown>);
+      db.prepare(`UPDATE users SET data = ? WHERE id = ?`).run(JSON.stringify(cleanData), existing.id);
+
+      sse.broadcastUserEvent(db, 'USERS_UPDATED', existing.id, updated);
+      res.json(updated);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // C4 + C17: Dedicated password change route (disabled for AD-managed accounts)
+  app.post('/api/me/password', async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const userRow = req.userRow!;
+      if (userRow.isLocal === 0) {
+        return res.status(403).json({
+          error: 'Votre mot de passe est géré par Active Directory et ne peut pas être modifié dans PUMA.'
+        });
+      }
+
+      const parsed = changePasswordSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Mot de passe invalide'
+        });
+      }
+
+      if (!userRow.passwordHash) {
+        return res.status(400).json({ error: 'Changement de mot de passe non disponible pour ce compte' });
+      }
+
+      const matches = await bcrypt.compare(parsed.data.currentPassword, userRow.passwordHash);
+      if (!matches) {
+        recordSecurityAudit(db, {
+          eventType: 'PASSWORD_CHANGED',
+          severity: 'warning',
+          status: 'denied',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'user',
+          targetId: userRow.id,
+          details: { reason: 'wrong_current_password' }
+        });
+        return res.status(403).json({ error: 'Mot de passe actuel incorrect' });
+      }
+
+      const newHash = await bcrypt.hash(parsed.data.newPassword, 12);
+      db.prepare(`UPDATE users SET passwordHash = ? WHERE id = ?`).run(newHash, userRow.id);
+      recordSecurityAudit(db, {
+        eventType: 'PASSWORD_CHANGED',
+        severity: 'info',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'user',
+        targetId: userRow.id
+      });
+
+      res.json({ success: true, message: 'Mot de passe mis à jour avec succès' });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // --- DYNAMIC RBAC POLICY ---
+  app.get('/api/rbac/me', (req: AuthenticatedRequest, res: Response) => {
+    const policy = getRbacPolicy(db);
+    res.json({
+      permissions: getEffectivePermissions(policy, req.user!),
+      scope: getUserScope(policy, req.user!)
+    });
+  });
+
+  app.get('/api/admin/rbac', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+    res.json(getRbacPolicy(db));
+  });
+
+  app.put('/api/admin/rbac', requireAdmin, (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const parsed = rbacPolicyUpdateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Politique RBAC invalide' });
+      }
+
+      const saved = saveRbacPolicy(db, parsed.data, { id: req.user!.id, name: req.user!.name });
+      recordSecurityAudit(db, {
+        eventType: 'RBAC_UPDATED',
+        severity: 'warning',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'rbac_policy',
+        details: { scopes: saved.scopes }
+      });
+      sse.broadcastAuthenticated(db, 'RBAC_UPDATED', { updatedAt: new Date().toISOString() });
+      res.json(saved);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // --- ADMIN SECURITY AUDIT LOGS ROUTE (N6) ---
+  app.get('/api/admin/audit-logs', requireAdmin, (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const eventType = typeof req.query.eventType === 'string' ? req.query.eventType : undefined;
+      const severity = typeof req.query.severity === 'string' ? req.query.severity : undefined;
+      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+      const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+      const limit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
+      const offset = req.query.offset !== undefined ? Number(req.query.offset) : undefined;
+
+      const result = querySecurityAuditLogs(db, {
+        eventType,
+        severity,
+        status,
+        search,
+        limit: Number.isFinite(limit) ? limit : undefined,
+        offset: Number.isFinite(offset) ? offset : undefined
+      });
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // --- ADMIN LDAP / ACTIVE DIRECTORY CONFIGURATION ROUTES ---
+  app.get('/api/admin/config/ldap', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+    res.json(getPublicLdapConfig(db));
+  });
+
+  app.put('/api/admin/config/ldap', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+    const parsed = ldapConfigUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Configuration LDAP invalide'
+      });
+    }
+    try {
+      const result = saveLdapConfig(db, parsed.data, validJwtSecret);
+      recordSecurityAudit(db, {
+        eventType: 'LDAP_CONFIG_UPDATED',
+        severity: 'warning',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'ldap_config',
+        details: {
+          enabled: result.config.enabled,
+          url: result.config.url,
+          startTls: result.config.startTls,
+          allowPlaintext: result.config.allowPlaintext
+        }
+      });
+      if (result.plaintextWarning) {
+        recordSecurityAudit(db, {
+          eventType: 'LDAP_PLAINTEXT_WARNING',
+          severity: 'critical',
+          status: 'success',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'ldap_config',
+          details: { url: result.config.url, expiresAt: result.config.plaintextExceptionExpiresAt || null }
+        });
+      }
+      return res.json(result);
+    } catch (err) {
+      return res.status(400).json({
+        error: err instanceof Error ? err.message : 'Configuration LDAP rejetée'
+      });
+    }
+  });
+
+  app.post('/api/admin/config/ldap/test', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    const parsed = ldapConfigUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        ok: false,
+        message: parsed.error.issues[0]?.message || 'Configuration LDAP invalide'
+      });
+    }
+    try {
+      const result = await testLdapConnection(db, parsed.data, validJwtSecret, ldapClientFactory);
+      return res.status(result.ok ? 200 : 400).json(result);
+    } catch (err) {
+      return res.status(400).json({
+        ok: false,
+        message: err instanceof Error ? err.message : 'Erreur de validation LDAP'
+      });
+    }
+  });
+
+  app.post('/api/admin/config/ldap/sync', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const summary = await syncLdapUsers(db, validJwtSecret, ldapClientFactory);
+      recordSecurityAudit(db, {
+        eventType: 'LDAP_SYNC_EXECUTED',
+        severity: 'info',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'ldap_sync',
+        details: summary as unknown as Record<string, unknown>
+      });
+      return res.json(summary);
+    } catch (err) {
+      return res.status(400).json({
+        error: err instanceof Error ? err.message : 'Échec de la synchronisation AD'
+      });
+    }
+  });
+
+  // --- ADMIN CENTRAL SMTP RELAY CONFIGURATION ROUTES ---
+  app.get('/api/admin/config/smtp', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+    res.json({
+      config: getPublicSmtpConfig(db),
+      logs: getRecentEmailLogs(db, 50)
+    });
+  });
+
+  app.put('/api/admin/config/smtp', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+    const parsed = smtpConfigUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Configuration SMTP invalide'
+      });
+    }
+    try {
+      const saved = saveSmtpConfig(db, parsed.data, validJwtSecret);
+      recordSecurityAudit(db, {
+        eventType: 'SMTP_CONFIG_UPDATED',
+        severity: 'warning',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'smtp_config',
+        details: {
+          enabled: saved.enabled,
+          host: saved.host,
+          port: saved.port,
+          security: saved.security,
+          fromAddress: saved.fromAddress
+        }
+      });
+      return res.json({ config: saved, logs: getRecentEmailLogs(db, 50) });
+    } catch (err) {
+      return res.status(400).json({
+        error: err instanceof Error ? err.message : 'Configuration SMTP rejetée'
+      });
+    }
+  });
+
+  app.post('/api/admin/config/smtp/test', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    const parsed = smtpConfigUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        ok: false,
+        message: parsed.error.issues[0]?.message || 'Configuration SMTP invalide'
+      });
+    }
+    try {
+      const result = await sendAdminTestEmail(
+        db,
+        { email: req.user!.email, name: req.user!.name },
+        parsed.data,
+        validJwtSecret,
+        smtpTransporterFactory
+      );
+      return res.status(result.ok ? 200 : 400).json({ ...result, logs: getRecentEmailLogs(db, 50) });
+    } catch (err) {
+      return res.status(400).json({
+        ok: false,
+        message: err instanceof Error ? err.message : 'Erreur lors du test SMTP'
+      });
+    }
+  });
+
+  app.post('/api/admin/config/smtp/flush', requireAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const result = await processEmailQueue(db, validJwtSecret, smtpTransporterFactory);
+      return res.json({ ...result, logs: getRecentEmailLogs(db, 50) });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Erreur traitement file email'
+      });
+    }
+  });
+
+  // --- USERS ROUTES (C1, C3, C4) ---
+  app.get('/api/users', (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const rows = db.prepare(`SELECT * FROM users`).all() as UserDbRow[];
+      const sanitized = rows.map(sanitizeUserRow);
+      if (req.user!.role === 'Admin') {
+        return res.json(sanitized);
+      }
+      return res.json(sanitized.filter((u) => u.isActive).map(toDirectoryUser));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/users/:id', (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      if (req.user!.role !== 'Admin' && req.params.id !== req.user!.id) {
+        return res.status(403).json({ error: 'Accès non autorisé à ce profil utilisateur' });
+      }
+      const row = db.prepare(`SELECT * FROM users WHERE id = ?`).get(req.params.id) as UserDbRow | undefined;
+      if (!row) return res.status(404).json({ error: 'Utilisateur introuvable' });
+      res.json(sanitizeUserRow(row));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/users', requireAdmin, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { config: ldapCfg } = getLdapConfig(db);
+      if (ldapCfg.enabled) {
+        return res.status(403).json({
+          error: 'Création manuelle désactivée : les comptes sont provisionnés automatiquement via Active Directory.'
+        });
+      }
+
+      const parsed = adminCreateUserSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Données utilisateur invalides'
+        });
+      }
+
+      const { password, ...userInput } = parsed.data;
+      const id = userInput.id || `u_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      const normalizedEmail = userInput.email.toLowerCase();
+
+      const existing = db
+        .prepare(`SELECT id FROM users WHERE LOWER(email) = LOWER(?)`)
+        .get(normalizedEmail);
+      if (existing) {
+        return res.status(409).json({ error: 'Un utilisateur avec cet email existe déjà' });
+      }
+
+      const passwordHash = await bcrypt.hash(password, 12);
+      const allowedModules = userInput.allowedModules?.filter(
+        (m) => m !== 'modules.admin' || userInput.role === 'Admin'
+      );
+
+      const safeUser: SafeUser = {
+        ...userInput,
+        id,
+        email: normalizedEmail,
+        siteId: userInput.siteId || undefined,
+        allowedModules,
+        createdAt: new Date().toISOString(),
+        isActive: userInput.isActive ?? true,
+        isLocal: true
+      };
+
+      const cleanData = stripForbiddenUserFields(safeUser as unknown as Record<string, unknown>);
+      db.prepare(
+        `INSERT INTO users (id, name, email, role, siteId, department, isActive, isLocal, passwordHash, data)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+      ).run(
+        safeUser.id,
+        safeUser.name,
+        safeUser.email,
+        safeUser.role,
+        safeUser.siteId ?? null,
+        safeUser.department,
+        safeUser.isActive ? 1 : 0,
+        passwordHash,
+        JSON.stringify(cleanData)
+      );
+
+      sse.broadcastUserEvent(db, 'USERS_CREATED', safeUser.id, safeUser);
+      recordSecurityAudit(db, {
+        eventType: 'USER_CREATED',
+        severity: 'info',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'user',
+        targetId: safeUser.id,
+        details: { email: safeUser.email, role: safeUser.role, siteId: safeUser.siteId ?? null }
+      });
+      res.status(201).json(safeUser);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.put('/api/users/:id', (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const targetId = req.params.id;
+      const isAdmin = req.user!.role === 'Admin';
+      const isSelf = targetId === req.user!.id;
+
+      if (!isAdmin && !isSelf) {
+        recordSecurityAudit(db, {
+          eventType: 'ACCESS_DENIED',
+          severity: 'warning',
+          status: 'denied',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'user',
+          targetId,
+          details: { path: req.path, reason: 'cross_user_edit' }
+        });
+        return res.status(403).json({ error: 'Vous ne pouvez pas modifier un autre utilisateur' });
+      }
+
+      const existingRow = db.prepare(`SELECT * FROM users WHERE id = ?`).get(targetId) as UserDbRow | undefined;
+      if (!existingRow) {
+        return res.status(404).json({ error: 'Utilisateur introuvable' });
+      }
+
+      const existing = sanitizeUserRow(existingRow);
+
+      if (!isAdmin) {
+        const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+        for (const key of Object.keys(body)) {
+          if (PROTECTED_USER_FIELDS.has(key)) {
+            recordSecurityAudit(db, {
+              eventType: 'ACCESS_DENIED',
+              severity: 'warning',
+              status: 'denied',
+              actorId: req.user!.id,
+              actorEmail: req.user!.email,
+              actorRole: req.user!.role,
+              ip: req.ip ?? null,
+              targetType: 'user',
+              targetId,
+              details: { path: req.path, attemptedField: key }
+            });
+            return res.status(403).json({ error: `Modification interdite du champ protégé : ${key}` });
+          }
+        }
+
+        const parsedSelf = selfProfileUpdateSchema.safeParse(body);
+        if (!parsedSelf.success) {
+          return res.status(400).json({ error: 'Erreur de validation des préférences' });
+        }
+
+        const mergedSelf: SafeUser = {
+          ...existing,
+          ...parsedSelf.data,
+          notificationPreferences: parsedSelf.data.notificationPreferences
+            ? { ...(existing.notificationPreferences || {}), ...parsedSelf.data.notificationPreferences }
+            : existing.notificationPreferences
+        };
+
+        db.prepare(`UPDATE users SET data = ? WHERE id = ?`).run(
+          JSON.stringify(stripForbiddenUserFields(mergedSelf as unknown as Record<string, unknown>)),
+          targetId
+        );
+
+        sse.broadcastUserEvent(db, 'USERS_UPDATED', targetId, mergedSelf);
+        return res.json(mergedSelf);
+      }
+
+      const parsedAdmin = adminUpdateUserSchema.safeParse(req.body);
+      if (!parsedAdmin.success) {
+        return res.status(400).json({
+          error: parsedAdmin.error.issues[0]?.message || 'Erreur de validation utilisateur'
+        });
+      }
+
+      const nextData = parsedAdmin.data;
+      const { config: ldapCfg } = getLdapConfig(db);
+
+      // §4.2: When LDAP is enabled, AD-managed user roles cannot be modified in PUMA
+      if (ldapCfg.enabled && existingRow.isLocal === 0 && nextData.role !== existing.role) {
+        return res.status(403).json({
+          error: 'Le rôle d’un utilisateur Active Directory est piloté uniquement par les groupes AD.'
+        });
+      }
+
+      const nextActive = nextData.isActive ?? existing.isActive;
+
+      if (existing.role === 'Admin' && (nextData.role !== 'Admin' || !nextActive)) {
+        const activeAdmins = (
+          db.prepare(`SELECT count(*) as count FROM users WHERE role = 'Admin' AND isActive = 1 AND id != ?`).get(targetId) as {
+            count: number;
+          }
+        ).count;
+        if (activeAdmins === 0) {
+          return res.status(400).json({ error: 'Impossible de rétrograder ou désactiver le dernier administrateur actif' });
+        }
+      }
+
+      const allowedModules = nextData.allowedModules?.filter(
+        (m) => m !== 'modules.admin' || nextData.role === 'Admin'
+      );
+
+      const updatedUser: SafeUser = {
+        ...existing,
+        ...nextData,
+        id: targetId,
+        email: nextData.email.toLowerCase(),
+        siteId: nextData.siteId || undefined,
+        allowedModules,
+        isActive: nextActive,
+        isLocal: existing.isLocal ?? true
+      };
+
+      db.prepare(
+        `UPDATE users SET name = ?, email = ?, role = ?, siteId = ?, department = ?, isActive = ?, data = ? WHERE id = ?`
+      ).run(
+        updatedUser.name,
+        updatedUser.email,
+        updatedUser.role,
+        updatedUser.siteId ?? null,
+        updatedUser.department,
+        updatedUser.isActive ? 1 : 0,
+        JSON.stringify(stripForbiddenUserFields(updatedUser as unknown as Record<string, unknown>)),
+        targetId
+      );
+
+      if (!updatedUser.isActive) {
+        db.prepare(`UPDATE refresh_tokens SET revokedAt = ? WHERE userId = ? AND revokedAt IS NULL`).run(
+          new Date().toISOString(),
+          targetId
+        );
+      }
+
+      if (existing.role !== updatedUser.role) {
+        recordSecurityAudit(db, {
+          eventType: 'ROLE_CHANGED',
+          severity: 'critical',
+          status: 'success',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'user',
+          targetId,
+          details: { email: updatedUser.email, oldRole: existing.role, newRole: updatedUser.role }
+        });
+      } else {
+        recordSecurityAudit(db, {
+          eventType: 'USER_UPDATED',
+          severity: 'info',
+          status: 'success',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'user',
+          targetId,
+          details: { email: updatedUser.email, isActive: updatedUser.isActive, siteId: updatedUser.siteId ?? null }
+        });
+      }
+
+      sse.broadcastUserEvent(db, 'USERS_UPDATED', targetId, updatedUser);
+      res.json(updatedUser);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/users/:id/reset-password', requireAdmin, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const existing = db.prepare(`SELECT id, isLocal FROM users WHERE id = ?`).get(req.params.id) as
+        | { id: string; isLocal: number }
+        | undefined;
+      if (!existing) return res.status(404).json({ error: 'Utilisateur introuvable' });
+      if (existing.isLocal === 0) {
+        return res.status(403).json({ error: 'Mot de passe géré par Active Directory pour cet utilisateur' });
+      }
+
+      const parsed = adminResetPasswordSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Mot de passe invalide'
+        });
+      }
+
+      const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
+      db.prepare(`UPDATE users SET passwordHash = ? WHERE id = ?`).run(passwordHash, req.params.id);
+      recordSecurityAudit(db, {
+        eventType: 'PASSWORD_RESET',
+        severity: 'warning',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'user',
+        targetId: req.params.id
+      });
+      res.json({ success: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete('/api/users/:id', requireAdmin, (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const targetId = req.params.id;
+      if (targetId === req.user!.id) {
+        return res.status(400).json({ error: 'Impossible de supprimer votre propre compte administrateur' });
+      }
+      const existing = db.prepare(`SELECT * FROM users WHERE id = ?`).get(targetId) as UserDbRow | undefined;
+      if (!existing) return res.status(404).json({ error: 'Utilisateur introuvable' });
+
+      if (existing.role === 'Admin') {
+        const otherAdmins = (
+          db.prepare(`SELECT count(*) as count FROM users WHERE role = 'Admin' AND isActive = 1 AND id != ?`).get(targetId) as {
+            count: number;
+          }
+        ).count;
+        if (otherAdmins === 0) {
+          return res.status(400).json({ error: 'Impossible de supprimer le dernier administrateur actif' });
+        }
+      }
+
+      const safe = sanitizeUserRow(existing);
+      safe.isActive = false;
+      db.prepare(`UPDATE users SET isActive = 0, data = ? WHERE id = ?`).run(
+        JSON.stringify(stripForbiddenUserFields(safe as unknown as Record<string, unknown>)),
+        targetId
+      );
+      db.prepare(`UPDATE refresh_tokens SET revokedAt = ? WHERE userId = ? AND revokedAt IS NULL`).run(
+        new Date().toISOString(),
+        targetId
+      );
+
+      sse.broadcastUserEvent(db, 'USERS_DELETED', targetId, { id: targetId });
+      recordSecurityAudit(db, {
+        eventType: 'USER_DEACTIVATED',
+        severity: 'warning',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'user',
+        targetId,
+        details: { email: safe.email, role: safe.role }
+      });
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // --- SITES ROUTES (C5) ---
+  app.get('/api/sites', (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const includeArchived = req.user!.role === 'Admin' && req.query.includeArchived === 'true';
+      const rows = includeArchived
+        ? (db.prepare(`SELECT isArchived, data FROM sites`).all() as Array<{ isArchived: number; data: string }>)
+        : (db.prepare(`SELECT isArchived, data FROM sites WHERE isArchived = 0`).all() as Array<{
+            isArchived: number;
+            data: string;
+          }>);
+      res.json(
+        rows.map((r) => ({
+          ...JSON.parse(r.data),
+          isArchived: r.isArchived === 1
+        }))
+      );
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/sites/:id', (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const row = db.prepare(`SELECT isArchived, data FROM sites WHERE id = ?`).get(req.params.id) as
+        | { isArchived: number; data: string }
+        | undefined;
+      if (!row || (row.isArchived === 1 && req.user!.role !== 'Admin')) {
+        return res.status(404).json({ error: 'Site introuvable' });
+      }
+      res.json({ ...JSON.parse(row.data), isArchived: row.isArchived === 1 });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/sites', requireAdmin, (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const parsed = siteSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Données de site invalides' });
+      }
+      const data = { ...parsed.data, isArchived: false, archivedAt: null };
+      db.prepare(`INSERT INTO sites (id, name, type, managerId, isArchived, data) VALUES (?, ?, ?, ?, 0, ?)`).run(
+        data.id,
+        data.name,
+        data.type,
+        data.managerId,
+        JSON.stringify(data)
+      );
+      sse.broadcastAuthenticated(db, 'SITES_CREATED', data);
+      recordSecurityAudit(db, {
+        eventType: 'SITE_CREATED',
+        severity: 'info',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'site',
+        targetId: data.id,
+        details: { name: data.name }
+      });
+      res.status(201).json(data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.put('/api/sites/:id', requireAdmin, (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const parsed = siteSchema.safeParse({ ...req.body, id: req.params.id });
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Données de site invalides' });
+      }
+      const existing = db.prepare(`SELECT isArchived FROM sites WHERE id = ?`).get(req.params.id) as
+        | { isArchived: number }
+        | undefined;
+      if (!existing) return res.status(404).json({ error: 'Site introuvable' });
+
+      const data = {
+        ...parsed.data,
+        isArchived: parsed.data.isArchived ?? existing.isArchived === 1
+      };
+      db.prepare(`UPDATE sites SET name = ?, type = ?, managerId = ?, isArchived = ?, data = ? WHERE id = ?`).run(
+        data.name,
+        data.type,
+        data.managerId,
+        data.isArchived ? 1 : 0,
+        JSON.stringify(data),
+        req.params.id
+      );
+      sse.broadcastAuthenticated(db, 'SITES_UPDATED', data);
+      res.json(data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete('/api/sites/:id', requireAdmin, (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const row = db.prepare(`SELECT data FROM sites WHERE id = ?`).get(req.params.id) as { data: string } | undefined;
+      if (!row) return res.status(404).json({ error: 'Site introuvable' });
+
+      const parsed = JSON.parse(row.data);
+      const archived = { ...parsed, isArchived: true, archivedAt: new Date().toISOString() };
+      db.prepare(`UPDATE sites SET isArchived = 1, data = ? WHERE id = ?`).run(JSON.stringify(archived), req.params.id);
+
+      sse.broadcastAuthenticated(db, 'SITES_ARCHIVED', archived);
+      recordSecurityAudit(db, {
+        eventType: 'SITE_ARCHIVED',
+        severity: 'warning',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'site',
+        targetId: req.params.id,
+        details: { name: archived.name }
+      });
+      res.json(archived);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/sites/:id/restore', requireAdmin, (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const row = db.prepare(`SELECT data FROM sites WHERE id = ?`).get(req.params.id) as { data: string } | undefined;
+      if (!row) return res.status(404).json({ error: 'Site introuvable' });
+
+      const parsed = JSON.parse(row.data);
+      const restored = { ...parsed, isArchived: false, archivedAt: null };
+      db.prepare(`UPDATE sites SET isArchived = 0, data = ? WHERE id = ?`).run(JSON.stringify(restored), req.params.id);
+
+      sse.broadcastAuthenticated(db, 'SITES_UPDATED', restored);
+      recordSecurityAudit(db, {
+        eventType: 'SITE_RESTORED',
+        severity: 'info',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'site',
+        targetId: req.params.id,
+        details: { name: restored.name }
+      });
+      res.json(restored);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // --- TASKS ROUTES ---
+  app.get('/api/tasks', requirePermission('tasks.view'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const policy = getRbacPolicy(db);
+      const rows = db.prepare(`SELECT data FROM tasks`).all() as Array<{ data: string }>;
+      const accessible = rows
+        .map((r) => JSON.parse(r.data))
+        .filter((task) => canAccessTask(policy, req.user!, task));
+
+      const { page, limit } = req.query;
+      if (page !== undefined && limit !== undefined) {
+        const pageNum = Math.max(1, parseInt(String(page), 10) || 1);
+        const limitNum = Math.min(200, Math.max(1, parseInt(String(limit), 10) || 50));
+        const offset = (pageNum - 1) * limitNum;
+        return res.json({
+          data: accessible.slice(offset, offset + limitNum),
+          pagination: {
+            page: pageNum,
+            limit: limitNum,
+            total: accessible.length,
+            totalPages: Math.ceil(accessible.length / limitNum)
+          }
+        });
+      }
+
+      res.json(accessible);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/tasks/:id', requirePermission('tasks.view'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const row = db.prepare(`SELECT data FROM tasks WHERE id = ?`).get(req.params.id) as { data: string } | undefined;
+      if (!row) return res.status(404).json({ error: 'Opération introuvable' });
+      const task = JSON.parse(row.data);
+      const policy = getRbacPolicy(db);
+      if (!canAccessTask(policy, req.user!, task)) {
+        recordSecurityAudit(db, {
+          eventType: 'ACCESS_DENIED',
+          severity: 'warning',
+          status: 'denied',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'task',
+          targetId: req.params.id,
+          details: { method: 'GET', taskSiteId: task.siteId }
+        });
+        return res.status(403).json({ error: 'Opération hors de votre périmètre' });
+      }
+      res.json(task);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/tasks', requirePermission('tasks.create'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const parsed = taskSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Données d’opération invalides' });
+      }
+      const data = parsed.data;
+      const policy = getRbacPolicy(db);
+      if (!canAccessTask(policy, req.user!, data)) {
+        recordSecurityAudit(db, {
+          eventType: 'ACCESS_DENIED',
+          severity: 'warning',
+          status: 'denied',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'task',
+          targetId: data.id,
+          details: { method: 'POST', taskSiteId: data.siteId }
+        });
+        return res.status(403).json({ error: 'Impossible de créer une opération hors de votre périmètre' });
+      }
+
+      db.prepare(
+        `INSERT INTO tasks (id, title, siteId, department, assigneeId, priority, status, type, healthStatus, riskLevel, startDate, dueDate, createdAt, data)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        data.id,
+        data.title,
+        data.siteId,
+        data.department,
+        data.assigneeId,
+        data.priority,
+        data.status,
+        data.type,
+        data.healthStatus,
+        data.riskLevel,
+        data.startDate,
+        data.dueDate,
+        data.createdAt,
+        JSON.stringify(data)
+      );
+
+      sse.broadcastTaskEvent(db, 'TASKS_CREATED', data);
+      handleTaskCreatedNotifications(db, sse, data, req.user!.id, req.user!.name, req.user!.email);
+      triggerQueueFlushAsync();
+      res.status(201).json(data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.put('/api/tasks/:id', requirePermission('tasks.edit'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const oldRow = db.prepare(`SELECT data FROM tasks WHERE id = ?`).get(req.params.id) as { data: string } | undefined;
+      if (!oldRow) return res.status(404).json({ error: 'Opération introuvable' });
+      const oldTask = JSON.parse(oldRow.data);
+
+      const policy = getRbacPolicy(db);
+      if (!canAccessTask(policy, req.user!, oldTask)) {
+        recordSecurityAudit(db, {
+          eventType: 'ACCESS_DENIED',
+          severity: 'warning',
+          status: 'denied',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'task',
+          targetId: req.params.id,
+          details: { method: 'PUT', taskSiteId: oldTask.siteId }
+        });
+        return res.status(403).json({ error: 'Opération hors de votre périmètre' });
+      }
+
+      const parsed = taskSchema.safeParse({ ...req.body, id: req.params.id });
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Données d’opération invalides' });
+      }
+      const data = parsed.data;
+      if (!canAccessTask(policy, req.user!, data)) {
+        recordSecurityAudit(db, {
+          eventType: 'ACCESS_DENIED',
+          severity: 'warning',
+          status: 'denied',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'task',
+          targetId: req.params.id,
+          details: { method: 'PUT', targetSiteId: data.siteId }
+        });
+        return res.status(403).json({ error: 'Impossible de déplacer l’opération hors de votre périmètre' });
+      }
+
+      db.prepare(
+        `UPDATE tasks SET title = ?, siteId = ?, department = ?, assigneeId = ?, priority = ?, status = ?, type = ?, healthStatus = ?, riskLevel = ?, startDate = ?, dueDate = ?, createdAt = ?, data = ? WHERE id = ?`
+      ).run(
+        data.title,
+        data.siteId,
+        data.department,
+        data.assigneeId,
+        data.priority,
+        data.status,
+        data.type,
+        data.healthStatus,
+        data.riskLevel,
+        data.startDate,
+        data.dueDate,
+        data.createdAt,
+        JSON.stringify(data),
+        req.params.id
+      );
+
+      sse.broadcastTaskEvent(db, 'TASKS_UPDATED', data);
+      handleTaskUpdatedNotifications(db, sse, oldTask, data, req.user!.id, req.user!.name, req.user!.email);
+      triggerQueueFlushAsync();
+      res.json(data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete('/api/tasks/:id', requirePermission('tasks.delete'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const oldRow = db.prepare(`SELECT data FROM tasks WHERE id = ?`).get(req.params.id) as { data: string } | undefined;
+      if (!oldRow) return res.status(404).json({ error: 'Opération introuvable' });
+      const oldTask = JSON.parse(oldRow.data);
+
+      const policy = getRbacPolicy(db);
+      if (!canAccessTask(policy, req.user!, oldTask)) {
+        recordSecurityAudit(db, {
+          eventType: 'ACCESS_DENIED',
+          severity: 'warning',
+          status: 'denied',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'task',
+          targetId: req.params.id,
+          details: { method: 'DELETE', taskSiteId: oldTask.siteId }
+        });
+        return res.status(403).json({ error: 'Opération hors de votre périmètre' });
+      }
+
+      db.prepare(`DELETE FROM tasks WHERE id = ?`).run(req.params.id);
+      recordSecurityAudit(db, {
+        eventType: 'TASK_DELETED',
+        severity: 'warning',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'task',
+        targetId: req.params.id,
+        details: { title: oldTask.title, siteId: oldTask.siteId }
+      });
+      sse.broadcastTaskEvent(db, 'TASKS_DELETED', oldTask, { id: req.params.id });
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // --- NOTIFICATIONS ROUTES (N2) ---
+  app.post('/api/notifications', (_req: AuthenticatedRequest, res: Response) => {
+    return res.status(403).json({ error: 'La création directe de notifications est interdite (générées côté serveur uniquement)' });
+  });
+
+  app.get('/api/notifications', (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const rows = db
+        .prepare(`SELECT data FROM notifications WHERE userId = ? ORDER BY rowid DESC`)
+        .all(req.user!.id) as Array<{ data: string }>;
+      res.json(rows.map((r) => JSON.parse(r.data)));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/notifications/:id', (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const row = db
+        .prepare(`SELECT userId, data FROM notifications WHERE id = ?`)
+        .get(req.params.id) as { userId: string; data: string } | undefined;
+      if (!row) return res.status(404).json({ error: 'Notification introuvable' });
+      if (row.userId !== req.user!.id) {
+        return res.status(403).json({ error: 'Accès interdit à la notification d’un autre utilisateur' });
+      }
+      res.json(JSON.parse(row.data));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/notifications/mark-all-read', (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const rows = db
+        .prepare(`SELECT id, data FROM notifications WHERE userId = ?`)
+        .all(req.user!.id) as Array<{ id: string; data: string }>;
+      const updateStmt = db.prepare(`UPDATE notifications SET data = ? WHERE id = ? AND userId = ?`);
+      const tx = db.transaction(() => {
+        for (const r of rows) {
+          const parsed = JSON.parse(r.data);
+          if (!parsed.isRead) {
+            parsed.isRead = true;
+            updateStmt.run(JSON.stringify(parsed), r.id, req.user!.id);
+          }
+        }
+      });
+      tx();
+      res.json({ success: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  const handleNotificationReadUpdate = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const row = db
+        .prepare(`SELECT userId, data FROM notifications WHERE id = ?`)
+        .get(req.params.id) as { userId: string; data: string } | undefined;
+      if (!row) return res.status(404).json({ error: 'Notification introuvable' });
+      if (row.userId !== req.user!.id) {
+        return res.status(403).json({ error: 'Modification interdite sur la notification d’un autre utilisateur' });
+      }
+
+      const parsed = notificationUpdateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Seul le champ isRead (booléen) peut être modifié' });
+      }
+
+      const existing = JSON.parse(row.data);
+      const updated = { ...existing, isRead: parsed.data.isRead };
+      db.prepare(`UPDATE notifications SET data = ? WHERE id = ? AND userId = ?`).run(
+        JSON.stringify(updated),
+        req.params.id,
+        req.user!.id
+      );
+      res.json(updated);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  app.put('/api/notifications/:id', handleNotificationReadUpdate);
+  app.patch('/api/notifications/:id/read', handleNotificationReadUpdate);
+
+  app.delete('/api/notifications/:id', (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const row = db
+        .prepare(`SELECT userId FROM notifications WHERE id = ?`)
+        .get(req.params.id) as { userId: string } | undefined;
+      if (!row) return res.status(404).json({ error: 'Notification introuvable' });
+      if (row.userId !== req.user!.id) {
+        return res.status(403).json({ error: 'Suppression interdite sur la notification d’un autre utilisateur' });
+      }
+
+      db.prepare(`DELETE FROM notifications WHERE id = ? AND userId = ?`).run(req.params.id, req.user!.id);
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // --- WORKFLOW TEMPLATES & TASK CONFIGURATIONS ---
+  app.get('/api/workflow_templates', (_req, res, next) => {
+    try {
+      const rows = db.prepare(`SELECT data FROM workflow_templates`).all() as Array<{ data: string }>;
+      res.json(rows.map((r) => JSON.parse(r.data)));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/workflow_templates', requirePermission('workflows.edit'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const parsed = workflowTemplateSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: 'Modèle de workflow invalide' });
+      db.prepare(`INSERT INTO workflow_templates (id, data) VALUES (?, ?)`).run(parsed.data.id, JSON.stringify(parsed.data));
+      sse.broadcastAuthenticated(db, 'WORKFLOW_TEMPLATES_CREATED', parsed.data);
+      res.status(201).json(parsed.data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.put('/api/workflow_templates/:id', requirePermission('workflows.edit'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const parsed = workflowTemplateSchema.safeParse({ ...req.body, id: req.params.id });
+      if (!parsed.success) return res.status(400).json({ error: 'Modèle de workflow invalide' });
+      const result = db
+        .prepare(`UPDATE workflow_templates SET data = ? WHERE id = ?`)
+        .run(JSON.stringify(parsed.data), req.params.id);
+      if (result.changes === 0) return res.status(404).json({ error: 'Modèle introuvable' });
+      sse.broadcastAuthenticated(db, 'WORKFLOW_TEMPLATES_UPDATED', parsed.data);
+      res.json(parsed.data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete('/api/workflow_templates/:id', requirePermission('workflows.edit'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const result = db.prepare(`DELETE FROM workflow_templates WHERE id = ?`).run(req.params.id);
+      if (result.changes === 0) return res.status(404).json({ error: 'Modèle introuvable' });
+      recordSecurityAudit(db, {
+        eventType: 'WORKFLOW_DELETED',
+        severity: 'warning',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'workflow_template',
+        targetId: req.params.id
+      });
+      sse.broadcastAuthenticated(db, 'WORKFLOW_TEMPLATES_DELETED', { id: req.params.id });
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/task_configurations', (_req, res, next) => {
+    try {
+      const rows = db.prepare(`SELECT data FROM task_configurations`).all() as Array<{ data: string }>;
+      res.json(rows.map((r) => JSON.parse(r.data)));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/task_configurations', requireAdmin, (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const parsed = taskConfigurationSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: 'Configuration de tâche invalide' });
+      db.prepare(`INSERT INTO task_configurations (id, data) VALUES (?, ?)`).run(parsed.data.id, JSON.stringify(parsed.data));
+      res.status(201).json(parsed.data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.put('/api/task_configurations/:id', requireAdmin, (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const parsed = taskConfigurationSchema.safeParse({ ...req.body, id: req.params.id });
+      if (!parsed.success) return res.status(400).json({ error: 'Configuration de tâche invalide' });
+      const result = db
+        .prepare(`UPDATE task_configurations SET data = ? WHERE id = ?`)
+        .run(JSON.stringify(parsed.data), req.params.id);
+      if (result.changes === 0) return res.status(404).json({ error: 'Configuration introuvable' });
+      res.json(parsed.data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete('/api/task_configurations/:id', requireAdmin, (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const result = db.prepare(`DELETE FROM task_configurations WHERE id = ?`).run(req.params.id);
+      if (result.changes === 0) return res.status(404).json({ error: 'Configuration introuvable' });
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // --- COMPARISON MATRICES ---
+  app.get('/api/comparison_matrices', requirePermission('modules.analysis'), (_req, res, next) => {
+    try {
+      const rows = db.prepare(`SELECT data FROM comparison_matrices`).all() as Array<{ data: string }>;
+      res.json(rows.map((r) => JSON.parse(r.data)));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/comparison_matrices', requirePermission('modules.analysis'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const parsed = comparisonMatrixSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: 'Matrice de comparaison invalide' });
+      db.prepare(`INSERT INTO comparison_matrices (id, data) VALUES (?, ?)`).run(parsed.data.id, JSON.stringify(parsed.data));
+      res.status(201).json(parsed.data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.put('/api/comparison_matrices/:id', requirePermission('modules.analysis'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const parsed = comparisonMatrixSchema.safeParse({ ...req.body, id: req.params.id });
+      if (!parsed.success) return res.status(400).json({ error: 'Matrice de comparaison invalide' });
+      const result = db
+        .prepare(`UPDATE comparison_matrices SET data = ? WHERE id = ?`)
+        .run(JSON.stringify(parsed.data), req.params.id);
+      if (result.changes === 0) return res.status(404).json({ error: 'Matrice introuvable' });
+      res.json(parsed.data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete('/api/comparison_matrices/:id', requirePermission('modules.analysis'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const result = db.prepare(`DELETE FROM comparison_matrices WHERE id = ?`).run(req.params.id);
+      if (result.changes === 0) return res.status(404).json({ error: 'Matrice introuvable' });
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // --- SETTINGS ROUTES (N7) ---
+  app.get('/api/settings', requireAdmin, (_req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const rows = db
+        .prepare(`SELECT id, data FROM settings WHERE id IN ('company_info', 'global_rules', 'report_config', 'analysis_settings', 'dashboard_widget_order')`)
+        .all() as Array<{ id: string; data: string }>;
+      res.json(rows.map((r) => ({ id: r.id, ...JSON.parse(r.data) })));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/settings/:id', (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const settingId = req.params.id;
+      // Never expose ldap_config or smtp_config through generic /api/settings (they have dedicated Admin routes without secrets)
+      if (settingId === 'ldap_config' || settingId === 'smtp_config' || settingId === 'rbac_policy') {
+        return res.status(403).json({ error: 'Utilisez la route d’administration dédiée pour ce paramètre' });
+      }
+      if (!PUBLIC_SETTINGS_KEYS.has(settingId) && req.user!.role !== 'Admin') {
+        return res.status(403).json({ error: 'Paramètre réservé aux administrateurs' });
+      }
+      const row = db.prepare(`SELECT data FROM settings WHERE id = ?`).get(settingId) as { data: string } | undefined;
+      if (!row) return res.status(404).json({ error: 'Paramètre introuvable' });
+      res.json(JSON.parse(row.data));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.put('/api/settings/:id', requireAdmin, (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const settingId = req.params.id;
+      const schema = SETTINGS_SCHEMAS[settingId];
+      if (!schema) {
+        return res.status(400).json({ error: 'Clé de paramètre non autorisée' });
+      }
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Valeur de paramètre invalide' });
+      }
+      db.prepare(`INSERT OR REPLACE INTO settings (id, data) VALUES (?, ?)`).run(settingId, JSON.stringify(parsed.data));
+      sse.broadcastAuthenticated(db, 'SETTINGS_UPDATED', { id: settingId, data: parsed.data });
+      res.json(parsed.data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'Endpoint API introuvable' });
+  });
+
+  if (distPath && fs.existsSync(distPath)) {
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  // C20: Centralized error handler with correlationId
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.too.large') {
+      return res.status(413).json({ error: 'Charge utile trop volumineuse (limite 100 Ko)' });
+    }
+    if (err instanceof SyntaxError && 'status' in err && (err as { status?: number }).status === 400) {
+      return res.status(400).json({ error: 'JSON malformé' });
+    }
+    const correlationId = crypto.randomUUID();
+    console.error(`[ERROR][${correlationId}]`, err);
+    return res.status(500).json({
+      error: 'Erreur interne du serveur',
+      correlationId
+    });
+  });
+
+  return { app, sse };
+}

@@ -1,0 +1,30 @@
+# Dependencies & builds
+node_modules/
+build/
+dist/
+dist-server/
+coverage/
+
+# OS & logs
+.DS_Store
+*.log
+
+# Secrets & environment files (C22)
+.env*
+!.env.example
+certs/*.key
+certs/*.pem
+certs/*.crt
+
+# Local SQLite databases & backups (C22)
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+database/
+backups/
+
+# Temporary scratch & internal audit docs (C22)
+scratch/
+AUDIT.md
+IDENTIFIANTS.md

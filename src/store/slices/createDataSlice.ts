@@ -1,0 +1,408 @@
+import { StateCreator } from 'zustand';
+import { User, Site, WorkflowTemplate, TaskConfiguration, FunctionalBlock, GlobalRules, ReportConfig } from '../../types';
+import { api } from '../../lib/api';
+
+export interface CompanyInfo {
+  name: string;
+  sector: string;
+  logo: string | null;
+}
+
+export interface SelfProfilePatch {
+  phone?: string;
+  position?: string;
+  themePreference?: 'light' | 'dark' | 'system';
+  avatar?: string;
+  notificationPreferences?: User['notificationPreferences'];
+  dashboardWidgetOrder?: string[];
+}
+
+export interface DataSlice {
+  users: User[];
+  sites: Site[];
+  workflowTemplates: WorkflowTemplate[];
+  taskConfigurations: TaskConfiguration[];
+  functionalBlocks: FunctionalBlock[];
+  globalRules: GlobalRules;
+  reportConfig: ReportConfig;
+  companyInfo: CompanyInfo;
+  searchQuery: string;
+  isLearningMode: boolean;
+  dashboardWidgetOrder: string[];
+
+  setSearchQuery: (query: string) => void;
+  toggleLearningMode: () => void;
+  setDashboardWidgetOrder: (order: string[]) => Promise<void>;
+
+  addUser: (user: User & { password: string }) => Promise<{ ok: boolean; error?: string }>;
+  updateUser: (user: User) => Promise<{ ok: boolean; error?: string }>;
+  updateSelfProfile: (patch: SelfProfilePatch) => Promise<{ ok: boolean; error?: string }>;
+  resetUserPassword: (userId: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
+  deleteUser: (userId: string) => Promise<{ ok: boolean; error?: string }>;
+
+  addSite: (site: Site) => Promise<void>;
+  updateSite: (site: Site) => Promise<void>;
+  deleteSite: (siteId: string) => Promise<void>;
+  restoreSite: (siteId: string) => Promise<void>;
+
+  addWorkflowTemplate: (template: WorkflowTemplate) => Promise<void>;
+  updateWorkflowTemplate: (template: WorkflowTemplate) => Promise<void>;
+  deleteWorkflowTemplate: (templateId: string) => Promise<void>;
+
+  addTaskConfiguration: (config: TaskConfiguration) => Promise<void>;
+  updateTaskConfiguration: (config: TaskConfiguration) => Promise<void>;
+  deleteTaskConfiguration: (configId: string) => Promise<void>;
+
+  updateGlobalRules: (rules: GlobalRules) => Promise<void>;
+  updateReportConfig: (config: ReportConfig) => Promise<void>;
+  updateCompanyInfo: (info: CompanyInfo) => Promise<void>;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const createDataSlice: StateCreator<DataSlice & any, [], [], DataSlice> = (set) => ({
+  users: [],
+  sites: [],
+  workflowTemplates: [],
+  taskConfigurations: [],
+  functionalBlocks: [
+    {
+      id: 'fb_analyse',
+      name: 'Analyse besoin',
+      description: 'Analyse de la demande et spécifications',
+      icon: 'Search',
+      type: 'Analyse',
+      suggestedSlaHours: 24,
+      defaultTasks: [
+        { title: 'Définir spécifications techniques', isMandatory: true, slaHours: 8 },
+        { title: 'Vérifier budget disponible', isMandatory: true, slaHours: 4 },
+        { title: 'Valider éligibilité fournisseur', isMandatory: false, slaHours: 12 }
+      ]
+    },
+    {
+      id: 'fb_consultation',
+      name: 'Consultation fournisseurs',
+      description: "Demande de devis et appels d'offres",
+      icon: 'Send',
+      type: 'Consultation',
+      suggestedSlaHours: 72,
+      defaultTasks: [
+        { title: 'Identifier fournisseurs potentiels', isMandatory: true, slaHours: 8 },
+        { title: 'Envoyer demandes de prix (RFQ)', isMandatory: true, slaHours: 4 },
+        { title: 'Relancer fournisseurs', isMandatory: false, slaHours: 48 },
+        { title: 'Recevoir offres', isMandatory: true, slaHours: 12 }
+      ]
+    },
+    {
+      id: 'fb_analyse_offres',
+      name: 'Analyse offres',
+      description: 'Comparaison technique et commerciale',
+      icon: 'BarChart2',
+      type: 'Analyse',
+      suggestedSlaHours: 48,
+      defaultTasks: [
+        { title: 'Tableau comparatif des offres', isMandatory: true, slaHours: 12 },
+        { title: 'Vérification conformité technique', isMandatory: true, slaHours: 24 }
+      ]
+    },
+    {
+      id: 'fb_nego',
+      name: 'Négociation',
+      description: 'Discussion commerciale et conditions',
+      icon: 'MessageSquare',
+      type: 'Négociation',
+      suggestedSlaHours: 48,
+      defaultTasks: [
+        { title: 'Négociation prix et délais', isMandatory: true, slaHours: 24 },
+        { title: 'Définition conditions de paiement', isMandatory: true, slaHours: 8 }
+      ]
+    },
+    {
+      id: 'fb_validation',
+      name: 'Validation',
+      description: 'Approbation hiérarchique et budgétaire',
+      icon: 'CheckCircle',
+      type: 'Validation',
+      suggestedSlaHours: 24,
+      defaultTasks: [
+        { title: 'Validation direction département', isMandatory: true, slaHours: 12, isValidationRequired: true },
+        { title: 'Validation contrôle de gestion', isMandatory: true, slaHours: 12, isValidationRequired: true }
+      ]
+    },
+    {
+      id: 'fb_commande',
+      name: 'Commande',
+      description: 'Création et suivi bon de commande',
+      icon: 'FileText',
+      type: 'Administratif',
+      suggestedSlaHours: 12,
+      defaultTasks: [
+        { title: 'Émission Bon de Commande (BC)', isMandatory: true, slaHours: 4 },
+        { title: 'Confirmation commande fournisseur', isMandatory: true, slaHours: 8 }
+      ]
+    },
+    {
+      id: 'fb_livraison',
+      name: 'Livraison',
+      description: 'Suivi logistique et transport',
+      icon: 'Truck',
+      type: 'Logistique',
+      suggestedSlaHours: 168,
+      defaultTasks: [
+        { title: 'Suivi expédition', isMandatory: true, slaHours: 24 },
+        { title: 'Contrôle documents douaniers', isMandatory: false, slaHours: 48 }
+      ]
+    },
+    {
+      id: 'fb_reception',
+      name: 'Réception',
+      description: 'Contrôle physique et conformité',
+      icon: 'Package',
+      type: 'Contrôle',
+      suggestedSlaHours: 24,
+      defaultTasks: [
+        { title: 'Contrôle quantitatif', isMandatory: true, slaHours: 4 },
+        { title: 'Contrôle qualitatif / PV', isMandatory: true, slaHours: 12 }
+      ]
+    },
+    {
+      id: 'fb_douane',
+      name: 'Douane & Documents',
+      description: 'Gestion des formalités import/export',
+      icon: 'ShieldCheck',
+      type: 'Logistique',
+      suggestedSlaHours: 72,
+      defaultTasks: [
+        { title: 'Vérification documents douaniers', isMandatory: true, slaHours: 24 },
+        { title: 'Paiement taxes et droits', isMandatory: true, slaHours: 12 }
+      ]
+    },
+    {
+      id: 'fb_dsi',
+      name: 'Validation IT / DSI',
+      description: 'Conformité technique et sécurité IT',
+      icon: 'ShieldAlert',
+      type: 'Validation',
+      suggestedSlaHours: 48,
+      defaultTasks: [
+        { title: 'Analyse compatibilité infra', isMandatory: true, slaHours: 24 },
+        { title: 'Approbation sécurité DSI', isMandatory: true, slaHours: 24, isValidationRequired: true }
+      ]
+    },
+    {
+      id: 'fb_maintenance',
+      name: 'Intervention Technique',
+      description: 'Montage, réparation ou maintenance',
+      icon: 'Settings',
+      type: 'Contrôle',
+      suggestedSlaHours: 48,
+      defaultTasks: [
+        { title: 'Installation équipement', isMandatory: true, slaHours: 24 },
+        { title: 'Test de remise en service', isMandatory: true, slaHours: 8 }
+      ]
+    },
+    {
+      id: 'fb_contrat',
+      name: 'Signature Contrat',
+      description: 'Formalisation juridique et signature',
+      icon: 'PenTool',
+      type: 'Administratif',
+      suggestedSlaHours: 120,
+      defaultTasks: [
+        { title: 'Revue juridique contrat', isMandatory: true, slaHours: 48 },
+        { title: 'Signature parties prenantes', isMandatory: true, slaHours: 72, isValidationRequired: true }
+      ]
+    },
+    {
+      id: 'fb_stock',
+      name: 'Vérification Stock',
+      description: 'Disponibilité en magasin interne',
+      icon: 'Database',
+      type: 'Contrôle',
+      suggestedSlaHours: 8,
+      defaultTasks: [
+        { title: 'Inventaire physique rapide', isMandatory: true, slaHours: 4 },
+        { title: 'Vérification ERP stock', isMandatory: true, slaHours: 2 }
+      ]
+    }
+  ],
+  globalRules: {
+    id: 'global_rules',
+    validationThresholdDZD: 500000,
+    slaMatrix: {
+      Analyse: 24,
+      Consultation: 48,
+      Validation: 24,
+      Négociation: 24,
+      Administratif: 24,
+      Logistique: 168,
+      Contrôle: 24,
+      Autre: 24
+    },
+    urgentModeSlaHours: 4
+  },
+  reportConfig: {
+    id: 'report_config',
+    primaryColor: '#E10600',
+    secondaryColor: '#000000',
+    fontFamily: 'helvetica',
+    showHeader: true,
+    showFooter: true,
+    footerText: ''
+  },
+  companyInfo: {
+    name: 'PUMA',
+    sector: 'Plateforme de gestion des tâches et tickets pour les services Achat et COMEX.',
+    logo: '/logo.png'
+  },
+  searchQuery: '',
+  isLearningMode: false,
+  dashboardWidgetOrder: ['healthRate', 'inProgress', 'critical', 'completed'],
+
+  setSearchQuery: (query) => set({ searchQuery: query }),
+  toggleLearningMode: () => set((state) => ({ isLearningMode: !state.isLearningMode })),
+
+  setDashboardWidgetOrder: async (order) => {
+    set({ dashboardWidgetOrder: order });
+    await api.put('/me/profile', { dashboardWidgetOrder: order }).catch(console.error);
+  },
+
+  addUser: async (user) => {
+    try {
+      const created = await api.post<User>('/users', user);
+      set((state) => ({ users: [...state.users, created] }));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Erreur création utilisateur' };
+    }
+  },
+
+  updateUser: async (user) => {
+    try {
+      const updated = await api.put<User>(`/users/${user.id}`, user);
+      set((state) => ({
+        users: state.users.map((u: User) => (u.id === updated.id ? updated : u)),
+        currentUser: state.currentUser?.id === updated.id ? updated : state.currentUser
+      }));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Erreur mise à jour utilisateur' };
+    }
+  },
+
+  updateSelfProfile: async (patch) => {
+    try {
+      const updated = await api.put<User>('/me/profile', patch);
+      set((state) => ({
+        currentUser: updated,
+        users: state.users.map((u: User) => (u.id === updated.id ? updated : u))
+      }));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Erreur mise à jour profil' };
+    }
+  },
+
+  resetUserPassword: async (userId, newPassword) => {
+    try {
+      await api.post(`/users/${userId}/reset-password`, { newPassword });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Erreur réinitialisation mot de passe' };
+    }
+  },
+
+  deleteUser: async (userId) => {
+    try {
+      await api.delete(`/users/${userId}`);
+      set((state) => ({
+        users: state.users.map((u: User) => (u.id === userId ? { ...u, isActive: false } : u))
+      }));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Erreur désactivation utilisateur' };
+    }
+  },
+
+  addSite: async (site) => {
+    const created = await api.post<Site>('/sites', site);
+    set((state) => ({ sites: [...state.sites, created] }));
+  },
+
+  updateSite: async (site) => {
+    const updated = await api.put<Site>(`/sites/${site.id}`, site);
+    set((state) => ({
+      sites: state.sites.map((s: Site) => (s.id === updated.id ? updated : s))
+    }));
+  },
+
+  deleteSite: async (siteId) => {
+    const archived = await api.delete<Site>(`/sites/${siteId}`);
+    set((state) => ({
+      sites: state.sites.map((s: Site) => (s.id === siteId ? { ...s, ...archived, isArchived: true } : s))
+    }));
+  },
+
+  restoreSite: async (siteId) => {
+    const restored = await api.post<Site>(`/sites/${siteId}/restore`, {});
+    set((state) => ({
+      sites: state.sites.map((s: Site) => (s.id === siteId ? { ...s, ...restored, isArchived: false } : s))
+    }));
+  },
+
+  addWorkflowTemplate: async (template) => {
+    set((state) => ({
+      workflowTemplates: [...state.workflowTemplates, template]
+    }));
+    await api.post('/workflow_templates', template).catch(console.error);
+  },
+
+  updateWorkflowTemplate: async (template) => {
+    set((state) => ({
+      workflowTemplates: state.workflowTemplates.map((t: WorkflowTemplate) => (t.id === template.id ? template : t))
+    }));
+    await api.put(`/workflow_templates/${template.id}`, template).catch(console.error);
+  },
+
+  deleteWorkflowTemplate: async (templateId) => {
+    set((state) => ({
+      workflowTemplates: state.workflowTemplates.filter((t: WorkflowTemplate) => t.id !== templateId)
+    }));
+    await api.delete(`/workflow_templates/${templateId}`).catch(console.error);
+  },
+
+  addTaskConfiguration: async (config) => {
+    set((state) => ({
+      taskConfigurations: [...state.taskConfigurations, config]
+    }));
+    await api.post('/task_configurations', config).catch(console.error);
+  },
+
+  updateTaskConfiguration: async (config) => {
+    set((state) => ({
+      taskConfigurations: state.taskConfigurations.map((c: TaskConfiguration) => (c.id === config.id ? config : c))
+    }));
+    await api.put(`/task_configurations/${config.id}`, config).catch(console.error);
+  },
+
+  deleteTaskConfiguration: async (configId) => {
+    set((state) => ({
+      taskConfigurations: state.taskConfigurations.filter((c: TaskConfiguration) => c.id !== configId)
+    }));
+    await api.delete(`/task_configurations/${configId}`).catch(console.error);
+  },
+
+  updateGlobalRules: async (rules) => {
+    set({ globalRules: rules });
+    await api.put('/settings/global_rules', rules).catch(console.error);
+  },
+
+  updateReportConfig: async (config) => {
+    set({ reportConfig: config });
+    await api.put('/settings/report_config', config).catch(console.error);
+  },
+
+  updateCompanyInfo: async (info) => {
+    set({ companyInfo: info });
+    await api.put('/settings/company_info', info).catch(console.error);
+  }
+});
