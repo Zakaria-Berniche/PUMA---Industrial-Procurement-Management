@@ -3,6 +3,7 @@ import { api } from '../../lib/api';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Mail, Save, RefreshCw, Send, CheckCircle2, AlertCircle, ShieldCheck, History } from 'lucide-react';
 
 interface SmtpPublicConfig {
@@ -40,6 +41,7 @@ export function SmtpSettings() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   useEffect(() => {
@@ -134,7 +136,7 @@ export function SmtpSettings() {
             {testing ? <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Send className="h-3.5 w-3.5" aria-hidden="true" />}
             E-mail de test
           </Button>
-          <Button type="button" size="sm" onClick={handleSave} disabled={saving}>
+          <Button type="button" size="sm" onClick={() => setConfirmSaveOpen(true)} disabled={saving}>
             {saving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Save className="h-3.5 w-3.5" aria-hidden="true" />}
             Enregistrer
           </Button>
@@ -373,6 +375,17 @@ export function SmtpSettings() {
           </div>
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        isOpen={confirmSaveOpen}
+        onClose={() => setConfirmSaveOpen(false)}
+        onConfirm={handleSave}
+        isLoading={saving}
+        title="Enregistrer les paramètres du relais SMTP central ?"
+        description="Tous les e-mails de notification (retards SLA, validations, assignations) utiliseront immédiatement ce serveur relais chiffré."
+        variant="warning"
+        confirmLabel="Appliquer la configuration SMTP"
+      />
     </div>
   );
 }

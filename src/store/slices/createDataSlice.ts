@@ -238,16 +238,35 @@ export const createDataSlice: StateCreator<DataSlice & any, [], [], DataSlice> =
       Contrôle: 24,
       Autre: 24
     },
-    urgentModeSlaHours: 4
+    urgentModeSlaHours: 4,
+    defaultCurrency: 'DZD',
+    departments: ['Achat', 'Production', 'Maintenance', 'Logistique', 'Qualité', 'Direction', 'IT / DSI'],
+    undoDurationSec: 6.5,
+    slaHealthyThresholdPct: 80,
+    riskWarningThreshold: 40,
+    riskCriticalThreshold: 70,
+    workdayStartHour: 8,
+    workdayEndHour: 19,
+    autoEscalateOverdue: true,
+    requireBlockingComment: true
   },
   reportConfig: {
     id: 'report_config',
-    primaryColor: '#E10600',
-    secondaryColor: '#000000',
+    primaryColor: '#10B981',
+    secondaryColor: '#0F172A',
     fontFamily: 'helvetica',
     showHeader: true,
     showFooter: true,
-    footerText: ''
+    footerText: '',
+    openMode: 'new_tab',
+    pageSize: 'a4',
+    orientation: 'portrait',
+    comexOrientation: 'landscape',
+    includeRiskAnalysis: true,
+    includeWorkflowTable: true,
+    includeAuditTrail: true,
+    includeAttachments: true,
+    includeFinancials: true
   },
   companyInfo: {
     name: 'PUMA',

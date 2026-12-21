@@ -27,6 +27,7 @@ export interface HelpGuide {
 }
 
 export const KEYBOARD_SHORTCUTS = [
+  { keys: 'Ctrl + B', label: 'Replier ou déplier la barre latérale (Mode Focus)' },
   { keys: 'Ctrl + K', label: 'Ouvrir la recherche rapide (pages, opérations, membres)' },
   { keys: 'Shift + ?', label: 'Ouvrir le menu Aide & didacticiels' },
   { keys: 'Échap', label: 'Fermer un tiroir, une modale ou quitter la visite guidée' },
@@ -43,8 +44,8 @@ export const PAGE_TOURS: Record<string, PageTourConfig> = {
       {
         id: 'dash-nav',
         selector: '[data-tour="sidebar-nav"]',
-        title: 'Navigation centrale',
-        description: 'Accédez à tous vos modules autorisés : Tableau de bord, Opérations, Flux Kanban, Calendrier et Analyses.',
+        title: 'Barre latérale rétractable',
+        description: 'Accédez à tous vos modules autorisés et repliez la barre en mode icônes (Ctrl + B) pour profiter de 100 % de la largeur.',
         tip: 'Les modules affichés s’adaptent automatiquement à votre rôle et à votre périmètre de sites.'
       },
       {
@@ -86,9 +87,9 @@ export const PAGE_TOURS: Record<string, PageTourConfig> = {
       {
         id: 'tasks-new',
         selector: '[data-tour="tasks-new"]',
-        title: 'Créer une opération',
-        description: 'Lancez le tiroir de création pour sélectionner une procédure métier (workflow) et assigner un site et un porteur.',
-        tip: 'Le workflow associé génère automatiquement toutes les étapes et délais SLA correspondants.'
+        title: 'Créer une opération (Workflow Builder)',
+        description: 'Ouvre le studio plein écran « Nouvelle opération industrielle » pour renseigner la fiche et ajuster chaque bloc et délai SLA en temps réel.',
+        tip: 'Vous pouvez choisir un modèle de workflow ou ajouter/réordonner des blocs avant de lancer.'
       },
       {
         id: 'tasks-filters',
@@ -137,9 +138,9 @@ export const PAGE_TOURS: Record<string, PageTourConfig> = {
       {
         id: 'cal-rail',
         selector: '[data-tour="calendar-rail"]',
-        title: 'Priorités du jour & jalons critiques',
-        description: 'Ce panneau latéral regroupe les opérations arrivant à échéance aujourd’hui et vos prochaines urgences.',
-        tip: 'Cliquez sur n’importe quel élément pour ouvrir sa fiche complète.'
+        title: 'Mini-calendrier & priorités à la demande',
+        description: 'La grille occupe 100 % de la largeur par défaut. Cliquez ici pour déplier le mini-calendrier, les opérations du jour et vos urgences.',
+        tip: 'Le badge chiffré indique le nombre d’échéances prioritaires en attente.'
       },
       {
         id: 'cal-grid',
@@ -181,9 +182,9 @@ export const PAGE_TOURS: Record<string, PageTourConfig> = {
       {
         id: 'set-nav',
         selector: '[data-tour="settings-nav"]',
-        title: 'Sections d’administration',
-        description: 'Les réglages sont regroupés en 3 familles : Plateforme, Organisation et Sécurité & Connecteurs.',
-        tip: 'Les sections AD/LDAP, SMTP et RBAC sont réservées aux administrateurs.',
+        title: 'Onglets horizontaux & recherche',
+        description: 'Naviguez par catégorie (Général & PDF, Organisation & Flux, Intégrations, Sécurité) ou utilisez la recherche interne pour trouver un réglage.',
+        tip: 'Les actions critiques (RBAC, LDAP, SMTP, suppressions) demandent une confirmation explicite.',
         adminOnly: true
       },
       {

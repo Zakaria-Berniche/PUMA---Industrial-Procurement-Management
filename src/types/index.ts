@@ -186,6 +186,16 @@ export interface GlobalRules {
   validationThresholdDZD: number;
   slaMatrix: Record<OperationalUnitType, number>;
   urgentModeSlaHours: number;
+  defaultCurrency?: 'DZD' | 'EUR' | 'USD';
+  departments?: string[];
+  undoDurationSec?: number;
+  slaHealthyThresholdPct?: number;
+  riskWarningThreshold?: number;
+  riskCriticalThreshold?: number;
+  workdayStartHour?: number;
+  workdayEndHour?: number;
+  autoEscalateOverdue?: boolean;
+  requireBlockingComment?: boolean;
 }
 
 export interface ReportConfig {
@@ -196,6 +206,15 @@ export interface ReportConfig {
   showHeader: boolean;
   showFooter: boolean;
   footerText: string;
+  openMode?: 'new_tab' | 'download';
+  pageSize?: 'a4' | 'letter';
+  orientation?: 'portrait' | 'landscape';
+  comexOrientation?: 'landscape' | 'portrait';
+  includeRiskAnalysis?: boolean;
+  includeWorkflowTable?: boolean;
+  includeAuditTrail?: boolean;
+  includeAttachments?: boolean;
+  includeFinancials?: boolean;
 }
 
 // Motif de Blocage Industriel

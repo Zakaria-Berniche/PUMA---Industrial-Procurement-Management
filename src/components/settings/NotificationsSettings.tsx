@@ -5,7 +5,7 @@ import { Check, Bell } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 
 export function NotificationsSettings() {
-  const { currentUser, updateSelfProfile } = useStore();
+  const { currentUser, updateSelfProfile, showToast } = useStore();
 
   const [notificationPrefs, setNotificationPrefs] = useState({
     email: currentUser?.notificationPreferences?.email ?? true,
@@ -28,17 +28,18 @@ export function NotificationsSettings() {
     setIsSavingPrefs(false);
     if (res.ok) {
       setSavePrefsSuccess(true);
+      showToast({ message: 'Préférences de notifications enregistrées', type: 'success' });
       setTimeout(() => setSavePrefsSuccess(false), 3000);
     }
   };
 
-  const eventRows: Array<{ key: keyof typeof notificationPrefs; label: string }> = [
-    { key: 'taskAssigned', label: 'Nouvelle opération assignée' },
-    { key: 'workflowStepCompleted', label: 'Étape de workflow terminée' },
-    { key: 'validationRequired', label: 'Validation hiérarchique requise' },
-    { key: 'taskOverdue', label: 'Opération en retard (alerte SLA)' },
-    { key: 'newComment', label: 'Nouveau commentaire' },
-    { key: 'taskCompleted', label: 'Opération clôturée' }
+  const eventRows: Array<{ key: keyof typeof notificationPrefs; label: string; desc: string }> = [
+    { key: 'taskAssigned', label: 'Nouvelle opération assignée', desc: 'Alerte immédiate lorsqu’un dossier vous est confié' },
+    { key: 'workflowStepCompleted', label: 'Étape de workflow terminée', desc: 'Progression d’un jalon sur une opération que vous suivez' },
+    { key: 'validationRequired', label: 'Validation hiérarchique requise', desc: 'Demande d’approbation bloquante en attente de votre visa' },
+    { key: 'taskOverdue', label: 'Opération en retard (alerte SLA)', desc: 'Notification prioritaire dès franchissement de l’échéance' },
+    { key: 'newComment', label: 'Nouveau commentaire', desc: 'Mention ou observation ajoutée sur le fil d’une fiche' },
+    { key: 'taskCompleted', label: 'Opération clôturée', desc: 'Confirmation finale lorsqu’une opération atteint Terminé' }
   ];
 
   return (
@@ -87,19 +88,64 @@ export function NotificationsSettings() {
         </div>
 
         <div className="space-y-2 border-t border-[var(--surface-hairline)] pt-5">
-          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">Événements déclencheurs</h3>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Événements déclencheurs</h3>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2.5 text-[11px]"
+                onClick={() =>
+                  setNotificationPrefs((p) => ({
+                    ...p,
+                    taskAssigned: true,
+                    workflowStepCompleted: true,
+                    validationRequired: true,
+                    taskOverdue: true,
+                    newComment: true,
+                    taskCompleted: true
+                  }))
+                }
+              >
+                Tout activer
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2.5 text-[11px]"
+                onClick={() =>
+                  setNotificationPrefs((p) => ({
+                    ...p,
+                    taskAssigned: true,
+                    workflowStepCompleted: false,
+                    validationRequired: true,
+                    taskOverdue: true,
+                    newComment: false,
+                    taskCompleted: false
+                  }))
+                }
+              >
+                Essentiel SLA
+              </Button>
+            </div>
+          </div>
           <div className="divide-y divide-[var(--surface-hairline)] overflow-hidden rounded-2xl border border-[var(--surface-hairline)] bg-[var(--surface-subtle)]">
             {eventRows.map((row) => (
               <label
                 key={row.key}
-                className="flex cursor-pointer items-center justify-between px-4 py-3.5 transition-colors hover:bg-[var(--surface-glass)]"
+                className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-[var(--surface-glass)]"
               >
-                <span className="text-sm text-slate-200">{row.label}</span>
+                <div>
+                  <span className="block text-sm font-medium text-slate-100">{row.label}</span>
+                  <span className="text-xs text-slate-400">{row.desc}</span>
+                </div>
                 <input
                   type="checkbox"
                   checked={notificationPrefs[row.key]}
                   onChange={(e) => setNotificationPrefs({ ...notificationPrefs, [row.key]: e.target.checked })}
-                  className="h-4 w-4 accent-emerald-600"
+                  className="h-4 w-4 shrink-0 accent-emerald-600"
                 />
               </label>
             ))}

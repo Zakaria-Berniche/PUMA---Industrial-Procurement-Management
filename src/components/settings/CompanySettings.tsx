@@ -3,8 +3,23 @@ import { useStore } from '../../store/useStore';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Button } from '../ui/button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
-import { Building2, Save, RefreshCw, Scale, Clock, AlertTriangle, RotateCcw } from 'lucide-react';
+import {
+  Building2,
+  Save,
+  RefreshCw,
+  Scale,
+  Clock,
+  AlertTriangle,
+  RotateCcw,
+  Plus,
+  X,
+  SlidersHorizontal,
+  Upload,
+  CalendarClock
+} from 'lucide-react';
 import { GlobalRules } from '../../types';
+
+const DEFAULT_DEPARTMENTS = ['Achat', 'Production', 'Maintenance', 'Logistique', 'Qualité', 'Direction', 'IT / DSI'];
 
 export const CompanySettings: React.FC = () => {
   const {
@@ -18,14 +33,34 @@ export const CompanySettings: React.FC = () => {
     showToast
   } = useStore();
 
+  const normalizedInitialRules = useMemo<GlobalRules>(
+    () => ({
+      ...globalRules,
+      defaultCurrency: globalRules.defaultCurrency || 'DZD',
+      departments: globalRules.departments?.length ? globalRules.departments : DEFAULT_DEPARTMENTS,
+      undoDurationSec: globalRules.undoDurationSec ?? 6.5,
+      slaHealthyThresholdPct: globalRules.slaHealthyThresholdPct ?? 80,
+      riskWarningThreshold: globalRules.riskWarningThreshold ?? 40,
+      riskCriticalThreshold: globalRules.riskCriticalThreshold ?? 70,
+      workdayStartHour: globalRules.workdayStartHour ?? 8,
+      workdayEndHour: globalRules.workdayEndHour ?? 19,
+      autoEscalateOverdue: globalRules.autoEscalateOverdue ?? true,
+      requireBlockingComment: globalRules.requireBlockingComment ?? true
+    }),
+    [globalRules]
+  );
+
   const [localInfo, setLocalInfo] = useState(companyInfo);
-  const [localRules, setLocalRules] = useState<GlobalRules>(globalRules);
+  const [localRules, setLocalRules] = useState<GlobalRules>(normalizedInitialRules);
+  const [newDept, setNewDept] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
 
   const isDirty = useMemo(
-    () => JSON.stringify(localInfo) !== JSON.stringify(companyInfo) || JSON.stringify(localRules) !== JSON.stringify(globalRules),
-    [localInfo, companyInfo, localRules, globalRules]
+    () =>
+      JSON.stringify(localInfo) !== JSON.stringify(companyInfo) ||
+      JSON.stringify(localRules) !== JSON.stringify(normalizedInitialRules),
+    [localInfo, companyInfo, localRules, normalizedInitialRules]
   );
 
   const handleSave = async () => {
@@ -33,17 +68,50 @@ export const CompanySettings: React.FC = () => {
     await updateCompanyInfo(localInfo);
     await updateGlobalRules(localRules);
     setIsSaving(false);
-    showToast({ message: 'Paramètres généraux et règles SLA enregistrés', type: 'success' });
+    showToast({ message: 'Paramètres généraux, règles SLA et gouvernance enregistrés', type: 'success' });
   };
 
   const handleDiscard = () => {
     setLocalInfo(companyInfo);
-    setLocalRules(globalRules);
+    setLocalRules(normalizedInitialRules);
     showToast({ message: 'Modifications annulées', type: 'info' });
+  };
+
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 40 * 1024) {
+      showToast({ message: 'Le logo doit faire moins de 40 Ko (PNG, SVG ou WebP).', type: 'error' });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setLocalInfo((prev) => ({ ...prev, logo: reader.result as string }));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const addDepartment = () => {
+    const trimmed = newDept.trim();
+    if (!trimmed) return;
+    const current = localRules.departments || [];
+    if (current.some((d) => d.toLowerCase() === trimmed.toLowerCase())) return;
+    setLocalRules({ ...localRules, departments: [...current, trimmed] });
+    setNewDept('');
+  };
+
+  const removeDepartment = (dept: string) => {
+    setLocalRules({
+      ...localRules,
+      departments: (localRules.departments || []).filter((d) => d !== dept)
+    });
   };
 
   return (
     <div className="space-y-6">
+      {/* 1. Identité & Branding */}
       <Card>
         <CardHeader>
           <div className="flex items-center gap-3">
@@ -51,8 +119,8 @@ export const CompanySettings: React.FC = () => {
               <Building2 className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <CardTitle className="text-lg">Informations entreprise</CardTitle>
-              <CardDescription>Identité affichée dans la navigation, le fil d’Ariane et les exports PDF</CardDescription>
+              <CardTitle className="text-lg">Identité de l’organisation</CardTitle>
+              <CardDescription>Nom, secteur et logo affichés dans la barre latérale, le fil d’Ariane et les PDF</CardDescription>
             </div>
           </div>
         </CardHeader>
@@ -70,9 +138,10 @@ export const CompanySettings: React.FC = () => {
               className="liquid-input min-h-[42px] w-full rounded-xl px-3.5 text-sm placeholder:text-slate-400"
             />
           </div>
+
           <div className="space-y-1.5">
             <label htmlFor="company-sector" className="text-xs font-semibold text-slate-300">
-              Secteur d’activité
+              Secteur d’activité / slogan
             </label>
             <input
               id="company-sector"
@@ -83,9 +152,45 @@ export const CompanySettings: React.FC = () => {
               className="liquid-input min-h-[42px] w-full rounded-xl px-3.5 text-sm placeholder:text-slate-400"
             />
           </div>
+
+          <div className="liquid-surface flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4">
+            <div className="flex items-center gap-3.5">
+              {localInfo.logo ? (
+                <img
+                  src={localInfo.logo}
+                  alt={localInfo.name}
+                  className="h-12 w-12 rounded-xl border border-[var(--surface-hairline)] bg-[var(--surface-glass)] object-contain p-1"
+                />
+              ) : (
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-600 text-base font-bold text-white">
+                  {(localInfo.name || 'P').charAt(0).toUpperCase()}
+                </div>
+              )}
+              <div>
+                <p className="text-sm font-semibold text-slate-50">Logo de la plateforme</p>
+                <p className="text-xs text-slate-400">PNG, SVG ou WebP (&lt; 40 Ko) ou chemin relatif (/logo.png)</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="liquid-glass inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-slate-100 hover:bg-[var(--surface-subtle)]">
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                Importer
+                <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={handleLogoUpload} className="hidden" />
+              </label>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setLocalInfo({ ...localInfo, logo: '/logo.png' })}
+              >
+                Défaut
+              </Button>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
+      {/* 2. Règles métier, Finance & Seuils SLA */}
       <Card>
         <CardHeader>
           <div className="flex items-center gap-3">
@@ -93,30 +198,72 @@ export const CompanySettings: React.FC = () => {
               <Scale className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <CardTitle className="text-lg">Règles métier & seuils SLA</CardTitle>
-              <CardDescription>Détermine automatiquement les alertes critiques et les validations requises</CardDescription>
+              <CardTitle className="text-lg">Règles métier, finance & seuils SLA</CardTitle>
+              <CardDescription>Pilote automatiquement les validations Direction, délais cibles et alertes de risque</CardDescription>
             </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="liquid-surface flex items-center justify-between gap-3 rounded-2xl p-4">
+              <div>
+                <h4 className="text-sm font-semibold text-slate-50">Devise par défaut</h4>
+                <p className="mt-0.5 text-xs text-slate-400">Pré-sélectionnée dans les devis et rapports COMEX</p>
+              </div>
+              <select
+                aria-label="Devise par défaut"
+                value={localRules.defaultCurrency || 'DZD'}
+                onChange={(e) =>
+                  setLocalRules({ ...localRules, defaultCurrency: e.target.value as 'DZD' | 'EUR' | 'USD' })
+                }
+                className="liquid-input h-10 w-24 cursor-pointer rounded-xl px-3 text-xs font-semibold"
+              >
+                <option value="DZD">DZD</option>
+                <option value="EUR">EUR</option>
+                <option value="USD">USD</option>
+              </select>
+            </div>
+
+            <div className="liquid-surface flex items-center justify-between gap-3 rounded-2xl p-4">
+              <div>
+                <h4 className="text-sm font-semibold text-slate-50">SLA mode urgence</h4>
+                <p className="mt-0.5 text-xs text-slate-400">Délai cible par étape si priorité Urgente</p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  title="SLA Mode Urgence (heures)"
+                  type="number"
+                  min={1}
+                  value={localRules.urgentModeSlaHours}
+                  onChange={(e) =>
+                    setLocalRules({ ...localRules, urgentModeSlaHours: parseInt(e.target.value, 10) || 1 })
+                  }
+                  className="liquid-input h-10 w-20 rounded-xl px-2.5 text-right text-sm font-semibold text-red-500 tabular-nums"
+                />
+                <span className="text-xs text-slate-400">h</span>
+              </div>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-4">
             <div>
               <h4 className="text-sm font-semibold text-slate-50">Seuil de validation Direction</h4>
               <p className="mt-0.5 text-xs text-slate-400">
-                Montant au-delà duquel une approbation Direction devient obligatoire
+                Insère automatiquement une étape d’approbation Direction au-delà de ce montant
               </p>
             </div>
             <div className="flex items-center gap-2">
               <input
-                title="Seuil de validation en DZD"
+                title="Seuil de validation"
                 type="number"
+                min={0}
                 value={localRules.validationThresholdDZD}
                 onChange={(e) =>
                   setLocalRules({ ...localRules, validationThresholdDZD: parseInt(e.target.value, 10) || 0 })
                 }
                 className="liquid-input min-h-[40px] w-36 rounded-xl px-3 text-right text-sm font-semibold text-amber-600 tabular-nums dark:text-amber-400"
               />
-              <span className="text-xs font-semibold text-slate-400">DZD</span>
+              <span className="text-xs font-semibold text-slate-400">{localRules.defaultCurrency || 'DZD'}</span>
             </div>
           </div>
 
@@ -132,6 +279,7 @@ export const CompanySettings: React.FC = () => {
                     <input
                       title={`Heures SLA pour ${unit}`}
                       type="number"
+                      min={0}
                       value={hours}
                       onChange={(e) =>
                         setLocalRules({
@@ -148,28 +296,233 @@ export const CompanySettings: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--surface-hairline)] pt-5">
-            <div>
-              <h4 className="text-sm font-semibold text-slate-50">SLA mode urgence</h4>
-              <p className="mt-0.5 text-xs text-slate-400">Délai cible par étape lorsque la priorité est Urgente</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                title="SLA Mode Urgence (heures)"
-                type="number"
-                value={localRules.urgentModeSlaHours}
-                onChange={(e) =>
-                  setLocalRules({ ...localRules, urgentModeSlaHours: parseInt(e.target.value, 10) || 0 })
-                }
-                className="liquid-input h-10 w-20 rounded-xl px-3 text-right text-sm font-semibold text-red-500 tabular-nums"
-              />
-              <span className="text-xs font-medium text-slate-400">heures</span>
+          {/* Seuils Santé & Risque Smart Watcher */}
+          <div className="space-y-3 border-t border-[var(--surface-hairline)] pt-5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Seuils d’alerte santé & risque (Smart Watcher)
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="liquid-surface rounded-xl p-3.5">
+                <label htmlFor="sla-green" className="block text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                  Objectif santé verte
+                </label>
+                <p className="mt-0.5 text-[11px] text-slate-400">Seuil KPI vert sur Dashboard</p>
+                <div className="mt-2 flex items-center gap-1.5">
+                  <input
+                    id="sla-green"
+                    type="number"
+                    min={10}
+                    max={100}
+                    value={localRules.slaHealthyThresholdPct ?? 80}
+                    onChange={(e) =>
+                      setLocalRules({ ...localRules, slaHealthyThresholdPct: parseInt(e.target.value, 10) || 80 })
+                    }
+                    className="liquid-input h-9 w-full rounded-lg px-2.5 text-right text-xs font-semibold tabular-nums"
+                  />
+                  <span className="text-xs text-slate-400">%</span>
+                </div>
+              </div>
+
+              <div className="liquid-surface rounded-xl p-3.5">
+                <label htmlFor="risk-warn" className="block text-xs font-semibold text-amber-500">
+                  Seuil risque Attention
+                </label>
+                <p className="mt-0.5 text-[11px] text-slate-400">Score de risque orange</p>
+                <div className="mt-2 flex items-center gap-1.5">
+                  <input
+                    id="risk-warn"
+                    type="number"
+                    min={5}
+                    max={95}
+                    value={localRules.riskWarningThreshold ?? 40}
+                    onChange={(e) =>
+                      setLocalRules({ ...localRules, riskWarningThreshold: parseInt(e.target.value, 10) || 40 })
+                    }
+                    className="liquid-input h-9 w-full rounded-lg px-2.5 text-right text-xs font-semibold tabular-nums"
+                  />
+                  <span className="text-xs text-slate-400">pts</span>
+                </div>
+              </div>
+
+              <div className="liquid-surface rounded-xl p-3.5">
+                <label htmlFor="risk-crit" className="block text-xs font-semibold text-red-500">
+                  Seuil risque Critique
+                </label>
+                <p className="mt-0.5 text-[11px] text-slate-400">Score d’alerte rouge</p>
+                <div className="mt-2 flex items-center gap-1.5">
+                  <input
+                    id="risk-crit"
+                    type="number"
+                    min={10}
+                    max={100}
+                    value={localRules.riskCriticalThreshold ?? 70}
+                    onChange={(e) =>
+                      setLocalRules({ ...localRules, riskCriticalThreshold: parseInt(e.target.value, 10) || 70 })
+                    }
+                    className="liquid-input h-9 w-full rounded-lg px-2.5 text-right text-xs font-semibold tabular-nums"
+                  />
+                  <span className="text-xs text-slate-400">pts</span>
+                </div>
+              </div>
             </div>
           </div>
         </CardContent>
       </Card>
 
-      {/* Isolated Danger Zone */}
+      {/* 3. Ergonomie, Calendrier, Départements & Automatisations */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600 dark:text-blue-400">
+              <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <CardTitle className="text-lg">Exploitation, horaires & départements</CardTitle>
+              <CardDescription>Contrôle fin du calendrier, du délai d’annulation Undo et des services disponibles</CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          {/* Horaires Calendrier + Durée Undo */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="liquid-surface space-y-2 rounded-2xl p-4">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
+                <CalendarClock className="h-4 w-4 text-blue-500" aria-hidden="true" /> Plage horaire Calendrier
+              </div>
+              <p className="text-[11px] text-slate-400">Heures affichées dans les vues Jour et Semaine</p>
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  type="number"
+                  min={0}
+                  max={22}
+                  aria-label="Heure de début"
+                  value={localRules.workdayStartHour ?? 8}
+                  onChange={(e) =>
+                    setLocalRules({ ...localRules, workdayStartHour: Math.max(0, Math.min(22, parseInt(e.target.value, 10) || 8)) })
+                  }
+                  className="liquid-input h-9 w-20 rounded-lg px-2.5 text-right text-xs font-semibold tabular-nums"
+                />
+                <span className="text-xs text-slate-400">h à</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={23}
+                  aria-label="Heure de fin"
+                  value={localRules.workdayEndHour ?? 19}
+                  onChange={(e) =>
+                    setLocalRules({ ...localRules, workdayEndHour: Math.max(1, Math.min(23, parseInt(e.target.value, 10) || 19)) })
+                  }
+                  className="liquid-input h-9 w-20 rounded-lg px-2.5 text-right text-xs font-semibold tabular-nums"
+                />
+                <span className="text-xs text-slate-400">h</span>
+              </div>
+            </div>
+
+            <div className="liquid-surface space-y-2 rounded-2xl p-4">
+              <div className="text-xs font-semibold text-slate-100">Délai d’annulation (Undo)</div>
+              <p className="text-[11px] text-slate-400">Temps d’affichage du bouton Annuler après une action</p>
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  type="number"
+                  min={3}
+                  max={15}
+                  step={0.5}
+                  aria-label="Durée Undo en secondes"
+                  value={localRules.undoDurationSec ?? 6.5}
+                  onChange={(e) =>
+                    setLocalRules({
+                      ...localRules,
+                      undoDurationSec: Math.max(3, Math.min(15, parseFloat(e.target.value) || 6.5))
+                    })
+                  }
+                  className="liquid-input h-9 w-24 rounded-lg px-2.5 text-right text-xs font-semibold tabular-nums"
+                />
+                <span className="text-xs text-slate-400">secondes (3–15 s)</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Automatisations */}
+          <div className="divide-y divide-[var(--surface-hairline)] overflow-hidden rounded-2xl border border-[var(--surface-hairline)] bg-[var(--surface-subtle)]">
+            <label className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3.5">
+              <div>
+                <p className="text-sm font-medium text-slate-50">Escalade automatique en retard SLA</p>
+                <p className="text-xs text-slate-400">
+                  Bascule automatiquement une opération active en statut En retard / Critique dès dépassement du SLA
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={localRules.autoEscalateOverdue ?? true}
+                onChange={(e) => setLocalRules({ ...localRules, autoEscalateOverdue: e.target.checked })}
+                className="h-4 w-4 shrink-0 accent-emerald-600"
+              />
+            </label>
+            <label className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3.5">
+              <div>
+                <p className="text-sm font-medium text-slate-50">Exiger un motif lors d’un blocage</p>
+                <p className="text-xs text-slate-400">
+                  Impose une justification documentée avant de passer une étape ou opération à Bloqué
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={localRules.requireBlockingComment ?? true}
+                onChange={(e) => setLocalRules({ ...localRules, requireBlockingComment: e.target.checked })}
+                className="h-4 w-4 shrink-0 accent-emerald-600"
+              />
+            </label>
+          </div>
+
+          {/* Liste des départements paramétrable */}
+          <div className="space-y-2.5">
+            <div>
+              <p className="text-xs font-semibold text-slate-200">Départements & services de l’entreprise</p>
+              <p className="text-[11px] text-slate-400">
+                Liste utilisée lors de la création d’opérations et de la gestion des comptes
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(localRules.departments || []).map((dept) => (
+                <span
+                  key={dept}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] px-3 py-1 text-xs font-medium text-slate-100"
+                >
+                  {dept}
+                  <button
+                    type="button"
+                    onClick={() => removeDepartment(dept)}
+                    aria-label={`Retirer le département ${dept}`}
+                    className="cursor-pointer rounded-full text-slate-400 hover:text-red-500"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={newDept}
+                onChange={(e) => setNewDept(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addDepartment();
+                  }
+                }}
+                placeholder="Ajouter un département (ex. HSE, Commercial…)"
+                className="liquid-input h-9 flex-1 rounded-xl px-3 text-xs placeholder:text-slate-400"
+              />
+              <Button type="button" variant="outline" size="sm" onClick={addDepartment}>
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Ajouter
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* 4. Isolated Danger Zone */}
       <Card className="border-red-500/30 bg-red-500/[0.03]">
         <CardHeader>
           <div className="flex items-center gap-3">
@@ -178,7 +531,7 @@ export const CompanySettings: React.FC = () => {
             </div>
             <div>
               <CardTitle className="text-base text-red-600 dark:text-red-400">Zone de danger</CardTitle>
-              <CardDescription>Actions sensibles nécessitant une confirmation explicite</CardDescription>
+              <CardDescription>Actions sensibles isolées nécessitant une confirmation explicite</CardDescription>
             </div>
           </div>
         </CardHeader>
@@ -203,7 +556,7 @@ export const CompanySettings: React.FC = () => {
         <div
           role="region"
           aria-label="Modifications non enregistrées"
-          className="liquid-glass-strong fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-2xl border border-emerald-500/35 px-5 py-3 animate-in fade-in slide-in-from-bottom-4 duration-200"
+          className="liquid-glass-strong fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-2xl border border-emerald-500/35 px-5 py-3 shadow-xl animate-in fade-in slide-in-from-bottom-4 duration-200"
         >
           <span className="text-xs font-semibold text-slate-100">Modifications non enregistrées</span>
           <div className="flex items-center gap-2">
@@ -234,6 +587,7 @@ export const CompanySettings: React.FC = () => {
         title="Réinitialiser l’interface locale ?"
         description="Tous les filtres mémorisés et l'état des visites guidées seront remis à zéro. Vos opérations, utilisateurs et réglages serveur restent intacts."
         variant="destructive"
+        requireCheckboxLabel="Je confirme vouloir réinitialiser mes préférences locales d’interface."
         confirmLabel="Confirmer la réinitialisation"
       />
     </div>

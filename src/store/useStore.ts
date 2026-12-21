@@ -61,6 +61,10 @@ export function mergePersistedState(persistedState: unknown, currentState: AppSt
     seenTours: Array.isArray(persisted.seenTours)
       ? persisted.seenTours.filter((item): item is string => typeof item === 'string')
       : currentState.seenTours,
+    sidebarCollapsed:
+      typeof persisted.sidebarCollapsed === 'boolean'
+        ? persisted.sidebarCollapsed
+        : currentState.sidebarCollapsed,
     objectives: Array.isArray(persisted.objectives) ? persisted.objectives : [],
     users: Array.isArray(persisted.users) ? persisted.users : [],
     sites: Array.isArray(persisted.sites) ? persisted.sites : [],
@@ -156,7 +160,8 @@ export const useStore = create<AppState>()(
         kanbanFilters: state.kanbanFilters,
         dashboardPeriod: state.dashboardPeriod,
         dashboardWidgetOrder: state.dashboardWidgetOrder,
-        seenTours: state.seenTours
+        seenTours: state.seenTours,
+        sidebarCollapsed: state.sidebarCollapsed
       })
     }
   )

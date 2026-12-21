@@ -2,17 +2,33 @@ import React, { useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
-import { Edit2, Trash2, Plus, Zap, Layout, Clock, Library } from 'lucide-react';
+import { Edit2, Trash2, Plus, Zap, Layout, Clock, Library, Copy } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { WorkflowTemplate, TaskConfiguration } from '../../types';
 import { VisualWorkflowBuilder } from '../VisualWorkflowBuilder';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 
+function buildDuplicatedTemplate(tpl: WorkflowTemplate): WorkflowTemplate {
+  return {
+    ...tpl,
+    id: `wt_${Date.now()}`,
+    name: `${tpl.name} (copie)`,
+    updatedAt: new Date().toISOString(),
+    version: 1
+  };
+}
+
 export function WorkflowSettings() {
-  const { workflowTemplates, deleteWorkflowTemplate, taskConfigurations } = useStore();
+  const { workflowTemplates, addWorkflowTemplate, deleteWorkflowTemplate, taskConfigurations, showToast } = useStore();
   const [isWorkflowModalOpen, setIsWorkflowModalOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<WorkflowTemplate | null>(null);
   const [templateToDelete, setTemplateToDelete] = useState<WorkflowTemplate | null>(null);
+
+  const handleDuplicate = async (tpl: WorkflowTemplate) => {
+    const copy = buildDuplicatedTemplate(tpl);
+    await addWorkflowTemplate(copy);
+    showToast({ message: `Modèle « ${copy.name} » créé`, type: 'success' });
+  };
 
   return (
     <div className="space-y-6">
@@ -83,6 +99,15 @@ export function WorkflowSettings() {
                     className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-emerald-500/12 hover:text-emerald-600 dark:hover:text-emerald-400"
                   >
                     <Edit2 className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Dupliquer ${template.name}`}
+                    title="Dupliquer le workflow"
+                    onClick={() => handleDuplicate(template)}
+                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-blue-500/12 hover:text-blue-500"
+                  >
+                    <Copy className="h-4 w-4" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
@@ -159,12 +184,16 @@ export function WorkflowSettings() {
         isOpen={!!templateToDelete}
         onClose={() => setTemplateToDelete(null)}
         onConfirm={() => {
-          if (templateToDelete) deleteWorkflowTemplate(templateToDelete.id);
+          if (templateToDelete) {
+            deleteWorkflowTemplate(templateToDelete.id);
+            showToast({ message: `Workflow « ${templateToDelete.name} » supprimé`, type: 'info' });
+          }
         }}
         title={templateToDelete ? `Supprimer le workflow « ${templateToDelete.name} » ?` : 'Supprimer ce workflow ?'}
-        description="Les opérations déjà en cours conservent leur propre séquence d’étapes."
+        description="Ce modèle sera supprimé définitivement. Les opérations déjà en cours conservent leur propre séquence d’étapes."
         variant="destructive"
-        confirmLabel="Supprimer"
+        confirmTextMatch={templateToDelete?.name}
+        confirmLabel="Supprimer définitivement"
       />
     </div>
   );

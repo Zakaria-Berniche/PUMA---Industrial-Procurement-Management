@@ -5,12 +5,15 @@ import { Badge } from '../ui/badge';
 import { Edit2, Trash2, Plus, Clock, ListChecks, Search } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { TaskConfiguration, OperationalUnitType } from '../../types';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 export function OperationalUnitsSettings() {
-  const { taskConfigurations, addTaskConfiguration, updateTaskConfiguration, deleteTaskConfiguration } = useStore();
+  const { taskConfigurations, addTaskConfiguration, updateTaskConfiguration, deleteTaskConfiguration, showToast } =
+    useStore();
   const [isEditing, setIsEditing] = useState<string | null>(null);
   const [formData, setFormData] = useState<Partial<TaskConfiguration>>({});
   const [searchTerm, setSearchTerm] = useState('');
+  const [configToDelete, setConfigToDelete] = useState<TaskConfiguration | null>(null);
 
   const handleSave = () => {
     if (!formData.title || !formData.type) return;
@@ -21,13 +24,16 @@ export function OperationalUnitsSettings() {
         title: formData.title,
         category: formData.category || 'ANALYSE BESOIN',
         type: formData.type as OperationalUnitType,
+        customType: formData.customType?.trim() || undefined,
         defaultSlaHours: formData.defaultSlaHours || 24,
         requireNote: formData.requireNote || false,
         requirePhoto: formData.requirePhoto || false,
         defaultMicroSteps: formData.defaultMicroSteps || []
       } as TaskConfiguration);
+      showToast({ message: `Unité « ${formData.title} » ajoutée au référentiel`, type: 'success' });
     } else {
       updateTaskConfiguration(formData as TaskConfiguration);
+      showToast({ message: `Unité « ${formData.title} » mise à jour`, type: 'success' });
     }
     setIsEditing(null);
     setFormData({});
@@ -146,10 +152,21 @@ export function OperationalUnitsSettings() {
                   <label className="text-xs font-semibold text-slate-300">SLA par défaut (heures)</label>
                   <input
                     type="number"
+                    min={0}
                     title="SLA en heures"
                     value={formData.defaultSlaHours || 0}
                     onChange={(e) => setFormData({ ...formData, defaultSlaHours: parseInt(e.target.value, 10) || 0 })}
                     className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-sm tabular-nums"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-300">Domaine / sous-type personnalisé (optionnel)</label>
+                  <input
+                    type="text"
+                    value={formData.customType || ''}
+                    onChange={(e) => setFormData({ ...formData, customType: e.target.value })}
+                    placeholder="Ex. QHSE, Douane, Maintenance préventive…"
+                    className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-sm placeholder:text-slate-400"
                   />
                 </div>
                 <div className="flex items-center gap-6 pt-1">
@@ -253,7 +270,7 @@ export function OperationalUnitsSettings() {
                         type="button"
                         aria-label={`Supprimer ${config.title}`}
                         title="Supprimer"
-                        onClick={() => deleteTaskConfiguration(config.id)}
+                        onClick={() => setConfigToDelete(config)}
                         className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-red-500/12 hover:text-red-500"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -272,6 +289,22 @@ export function OperationalUnitsSettings() {
           )}
         </div>
       </CardContent>
+
+      <ConfirmDialog
+        isOpen={!!configToDelete}
+        onClose={() => setConfigToDelete(null)}
+        onConfirm={() => {
+          if (configToDelete) {
+            deleteTaskConfiguration(configToDelete.id);
+            showToast({ message: `Unité « ${configToDelete.title} » supprimée`, type: 'info' });
+          }
+        }}
+        title={configToDelete ? `Supprimer l’unité « ${configToDelete.title} » ?` : 'Supprimer cette unité ?'}
+        description="Cette étape ne sera plus proposée dans les nouveaux workflows générés automatiquement."
+        variant="destructive"
+        requireCheckboxLabel="Je confirme la suppression définitive de cette unité opérationnelle."
+        confirmLabel="Supprimer définitivement"
+      />
     </Card>
   );
 }

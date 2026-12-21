@@ -47,7 +47,7 @@ export function Layout() {
         )}
 
         <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-6 lg:px-8 lg:py-6 custom-scrollbar">
-          <div className="mx-auto flex h-full w-full max-w-[1440px] flex-col">
+          <div className="mx-auto flex h-full w-full flex-col">
             <Outlet />
           </div>
         </main>

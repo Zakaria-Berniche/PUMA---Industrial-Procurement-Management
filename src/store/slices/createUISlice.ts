@@ -32,6 +32,7 @@ export interface UISlice {
   dashboardPeriod: DashboardPeriod;
   privacyMode: boolean;
   mobileMenuOpen: boolean;
+  sidebarCollapsed: boolean;
   activeTourPage: string | null;
   activeTourStepIndex: number;
   helpDrawerOpen: boolean;
@@ -44,6 +45,8 @@ export interface UISlice {
   setDashboardPeriod: (period: DashboardPeriod) => void;
   togglePrivacyMode: () => void;
   setMobileMenuOpen: (open: boolean) => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
+  toggleSidebarCollapsed: () => void;
   startTour: (pageKey: string) => void;
   nextTourStep: (totalSteps: number) => void;
   prevTourStep: () => void;
@@ -75,6 +78,7 @@ export const createUISlice: StateCreator<UISlice> = (set) => ({
   dashboardPeriod: '30d',
   privacyMode: false,
   mobileMenuOpen: false,
+  sidebarCollapsed: false,
   activeTourPage: null,
   activeTourStepIndex: 0,
   helpDrawerOpen: false,
@@ -100,6 +104,10 @@ export const createUISlice: StateCreator<UISlice> = (set) => ({
   togglePrivacyMode: () => set((state) => ({ privacyMode: !state.privacyMode })),
 
   setMobileMenuOpen: (open) => set({ mobileMenuOpen: open }),
+
+  setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
+
+  toggleSidebarCollapsed: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
 
   startTour: (pageKey) => set({ activeTourPage: pageKey, activeTourStepIndex: 0 }),
 

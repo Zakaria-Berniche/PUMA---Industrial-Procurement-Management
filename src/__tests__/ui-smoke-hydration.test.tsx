@@ -1,11 +1,16 @@
 import React from 'react';
 import { describe, it, expect, beforeAll, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { render, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useStore, mergePersistedState } from '../store/useStore';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { Header } from '../components/layout/Header';
+import { Sidebar } from '../components/layout/Sidebar';
 import { SpotlightTour } from '../components/tutorial/SpotlightTour';
+import { NewTaskModal } from '../components/NewTaskModal';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { presentPdf } from '../lib/pdfUtils';
+import type jsPDF from 'jspdf';
 import { Dashboard } from '../pages/Dashboard';
 import { Tasks } from '../pages/Tasks';
 import { Kanban } from '../pages/Kanban';
@@ -203,5 +208,76 @@ describe('Store hydration & 6-module UI smoke tests', () => {
       expect(queryByText(/Une erreur inattendue est survenue/i), `ErrorBoundary triggered on ${path}`).toBeNull();
       unmount();
     }
+  });
+
+  it('toggles Collapsible Sidebar, renders Fullscreen Workflow Builder, guards ConfirmDialog, and opens PDF in new tab', () => {
+    seedAuthenticatedStore();
+
+    // 1. Collapsible Sidebar
+    useStore.setState({ sidebarCollapsed: false });
+    const { getByLabelText, unmount: unmountSidebar } = render(
+      <MemoryRouter>
+        <Sidebar />
+      </MemoryRouter>
+    );
+    fireEvent.click(getByLabelText(/Réduire la barre latérale/i));
+    expect(useStore.getState().sidebarCollapsed).toBe(true);
+    unmountSidebar();
+
+    // 2. Fullscreen Workflow Builder Modal ("Nouvelle opération industrielle")
+    const { getByText, unmount: unmountBuilder } = render(
+      <MemoryRouter>
+        <NewTaskModal isOpen onClose={vi.fn()} />
+      </MemoryRouter>
+    );
+    expect(getByText('Nouvelle opération industrielle')).toBeInTheDocument();
+    expect(getByText('Pipeline de workflow')).toBeInTheDocument();
+    unmountBuilder();
+
+    // 3. Critical ConfirmDialog with confirmTextMatch & checkbox guard
+    const onConfirm = vi.fn();
+    const { getByPlaceholderText, getByRole, unmount: unmountConfirm } = render(
+      <ConfirmDialog
+        isOpen
+        onClose={vi.fn()}
+        onConfirm={onConfirm}
+        title="Suppression critique"
+        variant="destructive"
+        confirmTextMatch="SUPPRIMER"
+        requireCheckboxLabel="Je confirme"
+        confirmLabel="Confirmer la suppression"
+      />
+    );
+    const submitBtn = getByRole('button', { name: /Confirmer la suppression/i });
+    expect(submitBtn).toBeDisabled();
+    fireEvent.change(getByPlaceholderText('SUPPRIMER'), { target: { value: 'SUPPRIMER' } });
+    expect(submitBtn).toBeDisabled();
+    fireEvent.click(getByRole('checkbox'));
+    expect(submitBtn).not.toBeDisabled();
+    unmountConfirm();
+
+    // 4. presentPdf opens in a new tab (target="_blank") rather than calling doc.save()
+    const saveSpy = vi.fn();
+    const setPropsSpy = vi.fn();
+    const fakeDoc = {
+      setProperties: setPropsSpy,
+      output: () => new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
+      save: saveSpy
+    } as unknown as jsPDF;
+
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:http://localhost:3001/fake-pdf');
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    presentPdf(fakeDoc, 'test-report.pdf', 'new_tab');
+    expect(setPropsSpy).toHaveBeenCalledWith({ title: 'test-report' });
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+
+    clickSpy.mockRestore();
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
   });
 });

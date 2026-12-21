@@ -479,7 +479,17 @@ export const globalRulesSchema = z
     id: z.literal('global_rules').optional(),
     validationThresholdDZD: z.number().min(0),
     slaMatrix: z.record(z.enum(VALID_OPERATIONAL_UNITS), z.number().min(0).max(100_000)),
-    urgentModeSlaHours: z.number().min(0).max(10_000)
+    urgentModeSlaHours: z.number().min(0).max(10_000),
+    defaultCurrency: z.enum(['DZD', 'EUR', 'USD']).optional(),
+    departments: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
+    undoDurationSec: z.number().min(3).max(15).optional(),
+    slaHealthyThresholdPct: z.number().min(10).max(100).optional(),
+    riskWarningThreshold: z.number().min(5).max(95).optional(),
+    riskCriticalThreshold: z.number().min(10).max(100).optional(),
+    workdayStartHour: z.number().int().min(0).max(22).optional(),
+    workdayEndHour: z.number().int().min(1).max(23).optional(),
+    autoEscalateOverdue: z.boolean().optional(),
+    requireBlockingComment: z.boolean().optional()
   })
   .strict();
 
@@ -491,7 +501,16 @@ export const reportConfigSchema = z
     fontFamily: z.enum(['helvetica', 'times', 'courier']),
     showHeader: z.boolean(),
     showFooter: z.boolean(),
-    footerText: z.string().max(300)
+    footerText: z.string().max(300),
+    openMode: z.enum(['new_tab', 'download']).optional(),
+    pageSize: z.enum(['a4', 'letter']).optional(),
+    orientation: z.enum(['portrait', 'landscape']).optional(),
+    comexOrientation: z.enum(['landscape', 'portrait']).optional(),
+    includeRiskAnalysis: z.boolean().optional(),
+    includeWorkflowTable: z.boolean().optional(),
+    includeAuditTrail: z.boolean().optional(),
+    includeAttachments: z.boolean().optional(),
+    includeFinancials: z.boolean().optional()
   })
   .strict();
 
@@ -511,7 +530,9 @@ export const analysisSettingsSchema = z
           })
           .strict()
       )
-      .max(50)
+      .max(50),
+    defaultCompareWindow: z.enum(['7d', '30d', '90d']).optional(),
+    autoRecommendThreshold: z.number().min(10).max(100).optional()
   })
   .strict();
 

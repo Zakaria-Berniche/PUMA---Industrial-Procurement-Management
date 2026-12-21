@@ -778,6 +778,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
         title="Annuler cette opération ?"
         description="Le statut passera à Annulé et les intervenants seront notifiés."
         variant="warning"
+        requireCheckboxLabel="Je confirme l’annulation de cette opération."
         confirmLabel="Confirmer l'annulation"
       />
       <ConfirmDialog
@@ -790,6 +791,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
         title="Supprimer définitivement cette opération ?"
         description="Cette action est irréversible et sera enregistrée dans le journal d'audit sécurité."
         variant="destructive"
+        confirmTextMatch={objective.title}
         confirmLabel="Supprimer définitivement"
       />
       <ConfirmDialog

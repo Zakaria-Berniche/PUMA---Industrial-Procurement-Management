@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Search, Menu, Eye, EyeOff, ChevronRight } from 'lucide-react';
+import { Search, Menu, Eye, EyeOff, ChevronRight, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { ThemeToggle } from '../ThemeToggle';
 import { NotificationsDropdown } from './NotificationsDropdown';
@@ -18,8 +18,17 @@ const ROUTE_BREADCRUMBS: Array<{ prefix: string; label: string }> = [
 export function Header() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { currentUser, companyInfo, searchQuery, setSearchQuery, privacyMode, togglePrivacyMode, setMobileMenuOpen } =
-    useStore();
+  const {
+    currentUser,
+    companyInfo,
+    searchQuery,
+    setSearchQuery,
+    privacyMode,
+    togglePrivacyMode,
+    setMobileMenuOpen,
+    sidebarCollapsed,
+    toggleSidebarCollapsed
+  } = useStore();
   const [localQuery, setLocalQuery] = useState(searchQuery);
 
   useEffect(() => {
@@ -57,6 +66,20 @@ export function Header() {
           title="Menu principal"
         >
           <Menu className="h-5 w-5" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleSidebarCollapsed}
+          className="hidden h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50 lg:flex"
+          aria-label={sidebarCollapsed ? 'Déplier le menu latéral (Ctrl+B)' : 'Réduire le menu latéral (Ctrl+B)'}
+          title={sidebarCollapsed ? 'Déplier le menu latéral (Ctrl+B)' : 'Réduire le menu latéral (Ctrl+B)'}
+        >
+          {sidebarCollapsed ? (
+            <PanelLeftOpen className="h-[18px] w-[18px]" aria-hidden="true" />
+          ) : (
+            <PanelLeftClose className="h-[18px] w-[18px]" aria-hidden="true" />
+          )}
         </button>
 
         {/* Clear persistent Breadcrumb */}

@@ -4,10 +4,11 @@ import { ComparisonMatrix, ComparisonOption } from '../../types';
 import { useStore } from '../../store/useStore';
 import { Plus, Trash2, Download, CheckCircle2, BarChart3, Save, Info, Lightbulb, X } from 'lucide-react';
 import { jsPDF } from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
+import { presentPdf } from '../../lib/pdfUtils';
 
 interface ComparisonMatrixProps {
   taskId?: string;
@@ -20,7 +21,7 @@ function snapPct(v: number): number {
 }
 
 export function ComparisonMatrixModule({ taskId: initialTaskId, initialMatrix, onClose }: ComparisonMatrixProps) {
-  const { addComparisonMatrix, updateComparisonMatrix, objectives, analysisSettings } = useStore();
+  const { addComparisonMatrix, updateComparisonMatrix, objectives, analysisSettings, reportConfig } = useStore();
   const [searchParams] = useSearchParams();
   const taskId = initialTaskId || searchParams.get('taskId');
 
@@ -117,9 +118,8 @@ export function ComparisonMatrixModule({ taskId: initialTaskId, initialMatrix, o
   };
 
   const exportPDF = () => {
-    const doc = new jsPDF();
+    const doc = new jsPDF('p', 'mm', reportConfig?.pageSize || 'a4');
     const docWithAutoTable = doc as jsPDF & {
-      autoTable: (options: unknown) => void;
       lastAutoTable?: { finalY: number };
     };
 
@@ -141,7 +141,7 @@ export function ComparisonMatrixModule({ taskId: initialTaskId, initialMatrix, o
     ]);
     body.push(['SCORE FINAL (%)', ...matrixWithScores.options.map((o) => `${o.score}%`)]);
 
-    docWithAutoTable.autoTable({
+    autoTable(doc, {
       startY: 50,
       head,
       body,
@@ -163,7 +163,7 @@ export function ComparisonMatrixModule({ taskId: initialTaskId, initialMatrix, o
       doc.text(`Score pondéré : ${winner.score}%`, 20, currentY + 28);
     }
 
-    doc.save(`Comparaison_${taskId || matrix.id}.pdf`);
+    presentPdf(doc, `Comparaison_${taskId || matrix.id}.pdf`, reportConfig?.openMode ?? 'new_tab');
   };
 
   return (

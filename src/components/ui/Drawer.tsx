@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -26,7 +26,7 @@ const SIZE_CLASSES: Record<NonNullable<DrawerProps['size']>, string> = {
 /**
  * Apple Liquid Glass Slide-Over Drawer:
  * Keeps primary context visible behind a subtle translucent scrim,
- * supports Escape key dismissal, independent internal scrolling, and >= 44px close target.
+ * supports keyboard focus trap, Escape key dismissal, independent internal scrolling, and >= 44px close target.
  */
 export function Drawer({
   isOpen,
@@ -41,15 +41,37 @@ export function Drawer({
   bodyClassName,
   children
 }: DrawerProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (!isOpen) return;
+    const prevFocused = document.activeElement as HTMLElement | null;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
+        return;
+      }
+      if (e.key === 'Tab' && panelRef.current) {
+        const nodes = panelRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (nodes.length === 0) return;
+        const first = nodes[0];
+        const last = nodes[nodes.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      prevFocused?.focus?.();
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -62,6 +84,7 @@ export function Drawer({
       onClick={onClose}
     >
       <div
+        ref={panelRef}
         onClick={(e) => e.stopPropagation()}
         className={cn(
           'liquid-drawer relative flex h-full w-full flex-col overflow-hidden animate-in slide-in-from-right duration-300',

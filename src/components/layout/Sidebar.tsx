@@ -8,7 +8,9 @@ import {
   LogOut,
   Calendar as CalendarIcon,
   BarChart3,
-  X
+  X,
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useStore } from '../../store/useStore';
@@ -28,20 +30,37 @@ const navItems: NavItem[] = [
   { icon: KanbanSquare, label: 'Flux Kanban', path: '/kanban', permission: 'modules.kanban', group: 'workspace' },
   { icon: CalendarIcon, label: 'Calendrier', path: '/calendar', permission: 'modules.calendar', group: 'workspace' },
   { icon: BarChart3, label: 'Analyses', path: '/analysis', permission: 'modules.analysis', group: 'workspace' },
-  { icon: Settings, label: 'Paramètres', path: '/settings', permission: 'modules.admin', group: 'admin' }
+  { icon: Settings, label: 'Réglages', path: '/settings', permission: 'modules.admin', group: 'admin' }
 ];
 
 export function Sidebar() {
-  const { currentUser, companyInfo, logout, hasPermission, mobileMenuOpen, setMobileMenuOpen } = useStore();
+  const {
+    currentUser,
+    companyInfo,
+    logout,
+    hasPermission,
+    mobileMenuOpen,
+    setMobileMenuOpen,
+    sidebarCollapsed,
+    toggleSidebarCollapsed
+  } = useStore();
 
+  // Keyboard shortcuts: Escape closes mobile drawer, Ctrl+B / Cmd+B toggles desktop collapse
   useEffect(() => {
-    if (!mobileMenuOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileMenuOpen(false);
+      if (e.key === 'Escape' && mobileMenuOpen) {
+        setMobileMenuOpen(false);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+          e.preventDefault();
+          toggleSidebarCollapsed();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mobileMenuOpen, setMobileMenuOpen]);
+  }, [mobileMenuOpen, setMobileMenuOpen, toggleSidebarCollapsed]);
 
   const workspaceItems = navItems.filter((item) => item.group === 'workspace' && hasPermission(currentUser, item.permission));
   const adminItems = navItems.filter((item) => item.group === 'admin' && hasPermission(currentUser, item.permission));
@@ -53,17 +72,20 @@ export function Sidebar() {
     .join('')
     .toUpperCase();
 
-  const renderNavLink = (item: NavItem) => (
+  const renderNavLink = (item: NavItem, collapsed: boolean) => (
     <NavLink
       key={item.path}
       to={item.path}
       end={item.path === '/'}
       onClick={() => setMobileMenuOpen(false)}
+      title={collapsed ? item.label : undefined}
+      aria-label={collapsed ? item.label : undefined}
       className={({ isActive }) =>
         cn(
-          'flex min-h-[44px] items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150',
+          'flex min-h-[44px] items-center rounded-xl text-sm font-medium transition-all duration-150',
+          collapsed ? 'justify-center px-0' : 'gap-3 px-3.5 py-2.5',
           isActive
-            ? 'bg-emerald-500/14 text-emerald-700 dark:text-emerald-300 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.22)]'
+            ? 'bg-emerald-500/14 text-emerald-700 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.22)] dark:text-emerald-300'
             : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50'
         )
       }
@@ -71,23 +93,32 @@ export function Sidebar() {
       {({ isActive }) => (
         <>
           <item.icon
-            className={cn('h-[18px] w-[18px] shrink-0 transition-colors', isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400')}
+            className={cn(
+              'h-[18px] w-[18px] shrink-0 transition-colors',
+              isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+            )}
             aria-hidden="true"
           />
-          <span className="truncate">{item.label}</span>
+          {!collapsed && <span className="truncate">{item.label}</span>}
         </>
       )}
     </NavLink>
   );
 
-  const sidebarContent = (
+  const renderSidebarBody = (collapsed: boolean, isMobileDrawer = false) => (
     <div className="flex h-full flex-col bg-[var(--sidebar)] backdrop-blur-2xl">
-      {/* Brand header */}
-      <div className="flex h-16 shrink-0 items-center justify-between border-b border-[var(--sidebar-border)] px-5">
+      {/* Brand header + Collapse toggle */}
+      <div
+        className={cn(
+          'flex h-16 shrink-0 items-center border-b border-[var(--sidebar-border)]',
+          collapsed ? 'justify-center px-2' : 'justify-between px-4'
+        )}
+      >
         <NavLink
           to="/"
           onClick={() => setMobileMenuOpen(false)}
-          className="flex min-w-0 items-center gap-3 rounded-xl py-1"
+          title={collapsed ? `${companyInfo.name} — Tableau de bord` : undefined}
+          className={cn('flex min-w-0 items-center rounded-xl py-1', collapsed ? 'justify-center' : 'gap-3')}
         >
           {companyInfo.logo ? (
             <img src={companyInfo.logo} alt={companyInfo.name} className="h-9 w-9 shrink-0 rounded-xl object-contain" />
@@ -96,48 +127,89 @@ export function Sidebar() {
               {companyInfo.name.charAt(0).toUpperCase()}
             </div>
           )}
-          <div className="min-w-0">
-            <span className="block truncate text-base font-semibold tracking-tight text-slate-50">{companyInfo.name}</span>
-            <span className="block truncate text-[11px] text-slate-400">Pilotage industriel</span>
-          </div>
+          {!collapsed && (
+            <div className="min-w-0">
+              <span className="block truncate text-base font-semibold tracking-tight text-slate-50">{companyInfo.name}</span>
+              <span className="block truncate text-[11px] text-slate-400">Pilotage industriel</span>
+            </div>
+          )}
         </NavLink>
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen(false)}
-          aria-label="Fermer le menu"
-          className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50 lg:hidden"
-        >
-          <X className="h-5 w-5" aria-hidden="true" />
-        </button>
+
+        {isMobileDrawer ? (
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Fermer le menu"
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50 lg:hidden"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        ) : (
+          !collapsed && (
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              aria-label="Réduire la barre latérale (Ctrl+B)"
+              title="Réduire la barre latérale (Ctrl+B)"
+              className="hidden h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50 lg:flex"
+            >
+              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )
+        )}
       </div>
+
+      {/* Expand button when collapsed */}
+      {!isMobileDrawer && collapsed && (
+        <div className="flex justify-center border-b border-[var(--sidebar-border)] py-2">
+          <button
+            type="button"
+            onClick={toggleSidebarCollapsed}
+            aria-label="Déplier la barre latérale (Ctrl+B)"
+            title="Déplier la barre latérale (Ctrl+B)"
+            className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50"
+          >
+            <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {/* Navigation */}
       <nav
         aria-label="Navigation principale"
         data-tour="sidebar-nav"
-        className="flex-1 space-y-6 overflow-y-auto px-3.5 py-5 custom-scrollbar"
+        className={cn(
+          'flex-1 space-y-5 overflow-y-auto py-4 custom-scrollbar',
+          collapsed ? 'px-2.5' : 'px-3.5'
+        )}
       >
         <div className="space-y-1">
-          <p className="px-3 pb-1.5 text-[11px] font-medium tracking-wide text-slate-400">Espace de pilotage</p>
-          {workspaceItems.map(renderNavLink)}
+          {!collapsed && (
+            <p className="px-3 pb-1.5 text-[11px] font-medium tracking-wide text-slate-400">Espace de pilotage</p>
+          )}
+          {workspaceItems.map((item) => renderNavLink(item, collapsed))}
         </div>
 
         {adminItems.length > 0 && (
-          <div className="space-y-1 border-t border-[var(--sidebar-border)] pt-5">
-            <p className="px-3 pb-1.5 text-[11px] font-medium tracking-wide text-slate-400">Administration</p>
-            {adminItems.map(renderNavLink)}
+          <div className="space-y-1 border-t border-[var(--sidebar-border)] pt-4">
+            {!collapsed && (
+              <p className="px-3 pb-1.5 text-[11px] font-medium tracking-wide text-slate-400">Administration</p>
+            )}
+            {adminItems.map((item) => renderNavLink(item, collapsed))}
           </div>
         )}
       </nav>
 
       {/* Account footer */}
-      <div className="shrink-0 space-y-2 border-t border-[var(--sidebar-border)] p-3.5">
+      <div className={cn('shrink-0 space-y-2 border-t border-[var(--sidebar-border)]', collapsed ? 'p-2.5' : 'p-3.5')}>
         <NavLink
           to="/profile"
           onClick={() => setMobileMenuOpen(false)}
+          title={collapsed ? `${currentUser?.name || 'Mon profil'} (${currentUser?.role || ''})` : undefined}
           className={({ isActive }) =>
             cn(
-              'flex min-h-[48px] items-center gap-3 rounded-xl px-2.5 py-2 transition-colors',
+              'flex min-h-[46px] items-center rounded-xl transition-colors',
+              collapsed ? 'justify-center p-1' : 'gap-3 px-2.5 py-2',
               isActive
                 ? 'bg-emerald-500/12 ring-1 ring-emerald-500/25'
                 : 'hover:bg-[var(--surface-subtle)]'
@@ -155,10 +227,12 @@ export function Sidebar() {
               {initials}
             </div>
           )}
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-slate-50">{currentUser?.name}</p>
-            <p className="truncate text-xs text-slate-400">{currentUser?.role}</p>
-          </div>
+          {!collapsed && (
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-slate-50">{currentUser?.name}</p>
+              <p className="truncate text-xs text-slate-400">{currentUser?.role}</p>
+            </div>
+          )}
         </NavLink>
 
         <button
@@ -167,10 +241,15 @@ export function Sidebar() {
             setMobileMenuOpen(false);
             logout();
           }}
-          className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-400 transition-colors hover:bg-red-500/10 hover:text-red-500"
+          title={collapsed ? 'Déconnexion' : undefined}
+          aria-label="Déconnexion"
+          className={cn(
+            'flex min-h-[42px] w-full cursor-pointer items-center rounded-xl text-sm font-medium text-slate-400 transition-colors hover:bg-red-500/10 hover:text-red-500',
+            collapsed ? 'justify-center px-0' : 'gap-2.5 px-3 py-2'
+          )}
         >
           <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
-          Déconnexion
+          {!collapsed && <span>Déconnexion</span>}
         </button>
       </div>
     </div>
@@ -178,9 +257,15 @@ export function Sidebar() {
 
   return (
     <>
-      {/* Desktop rail */}
-      <aside className="hidden h-dvh w-[252px] shrink-0 border-r border-[var(--sidebar-border)] lg:block">
-        {sidebarContent}
+      {/* Desktop collapsible sidebar */}
+      <aside
+        aria-label="Barre latérale"
+        className={cn(
+          'hidden h-dvh shrink-0 border-r border-[var(--sidebar-border)] transition-[width] duration-200 ease-out lg:block',
+          sidebarCollapsed ? 'w-[72px]' : 'w-[244px]'
+        )}
+      >
+        {renderSidebarBody(sidebarCollapsed, false)}
       </aside>
 
       {/* Mobile slide-over navigation */}
@@ -196,7 +281,7 @@ export function Sidebar() {
             onClick={(e) => e.stopPropagation()}
             className="h-full w-72 max-w-[82vw] border-r border-[var(--sidebar-border)] shadow-2xl animate-in slide-in-from-left duration-250"
           >
-            {sidebarContent}
+            {renderSidebarBody(false, true)}
           </aside>
         </div>
       )}

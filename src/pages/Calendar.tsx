@@ -44,8 +44,6 @@ import type { Objective } from '../types';
 
 type CalendarScale = 'day' | 'week' | 'month' | 'agenda';
 
-const WORK_HOURS = Array.from({ length: 12 }, (_, i) => i + 8); // 08h -> 19h
-
 function safeParseDate(iso?: string): Date | null {
   if (!iso) return null;
   const parsed = parseISO(iso);
@@ -74,6 +72,7 @@ export function CalendarView() {
     getScope,
     hasPermission,
     updateObjective,
+    globalRules,
     showToast
   } = useStore();
 
@@ -81,9 +80,15 @@ export function CalendarView() {
   const canCreate = hasPermission(currentUser, 'tasks.create');
   const canEdit = hasPermission(currentUser, 'tasks.edit');
 
+  const workHours = useMemo(() => {
+    const start = Math.max(0, Math.min(22, globalRules?.workdayStartHour ?? 8));
+    const end = Math.max(start + 1, Math.min(23, globalRules?.workdayEndHour ?? 19));
+    return Array.from({ length: end - start + 1 }, (_, i) => start + i);
+  }, [globalRules?.workdayStartHour, globalRules?.workdayEndHour]);
+
   const [scale, setScale] = useState<CalendarScale>('month');
   const [currentDate, setCurrentDate] = useState(new Date());
-  const [sideOpen, setSideOpen] = useState(true);
+  const [sideOpen, setSideOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [previewTask, setPreviewTask] = useState<Objective | null>(null);
   const [createDueDate, setCreateDueDate] = useState<string | null>(null);
@@ -242,12 +247,23 @@ export function CalendarView() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            data-tour="calendar-rail"
             onClick={() => setSideOpen((o) => !o)}
-            aria-label={sideOpen ? 'Masquer le panneau latéral' : 'Afficher le panneau latéral'}
-            title={sideOpen ? 'Réduire le panneau latéral' : 'Afficher le mini-calendrier'}
-            className="liquid-glass flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-slate-300 transition-colors hover:text-slate-50"
+            aria-label={sideOpen ? 'Masquer le panneau priorités & mini-calendrier' : 'Afficher le mini-calendrier & priorités'}
+            title={sideOpen ? 'Masquer le volet mini-calendrier' : 'Ouvrir mini-calendrier & échéances du jour'}
+            className="liquid-glass inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl px-3 text-xs font-medium text-slate-200 transition-colors hover:text-slate-50"
           >
-            {sideOpen ? <PanelLeftClose className="h-4 w-4" aria-hidden="true" /> : <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />}
+            {sideOpen ? (
+              <PanelLeftClose className="h-4 w-4 text-emerald-500" aria-hidden="true" />
+            ) : (
+              <PanelLeftOpen className="h-4 w-4 text-emerald-500" aria-hidden="true" />
+            )}
+            <span className="hidden sm:inline">Mini-calendrier</span>
+            {importantDeadlines.length > 0 && (
+              <Badge variant="warning" className="px-1.5 py-0 text-[10px] tabular-nums">
+                {importantDeadlines.length}
+              </Badge>
+            )}
           </button>
 
           {/* Scale Switcher: Jour / Semaine / Mois / Planning */}
@@ -291,10 +307,7 @@ export function CalendarView() {
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Retractable Side Panel: Mini-Calendar + Today & Priority Deadlines */}
         {sideOpen && (
-          <div
-            data-tour="calendar-rail"
-            className="flex min-h-0 flex-col gap-4 overflow-y-auto custom-scrollbar lg:col-span-3"
-          >
+          <div className="flex min-h-0 flex-col gap-4 overflow-y-auto custom-scrollbar lg:col-span-3">
             {/* Interactive Mini-Calendar */}
             <Card>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
@@ -609,7 +622,7 @@ export function CalendarView() {
 
                 {/* Hourly grid with live real-time indicator bar */}
                 <div className="divide-y divide-[var(--surface-hairline)]">
-                  {WORK_HOURS.map((hour) => {
+                  {workHours.map((hour) => {
                     const isCurrentHour = hour === nowHour;
                     return (
                       <div key={hour} className="relative grid h-12 grid-cols-8">
@@ -678,7 +691,7 @@ export function CalendarView() {
                 </div>
 
                 <div className="divide-y divide-[var(--surface-hairline)] overflow-hidden rounded-2xl border border-[var(--surface-hairline)]">
-                  {WORK_HOURS.map((hour) => {
+                  {workHours.map((hour) => {
                     const isCurrentHour = isToday(currentDate) && hour === nowHour;
                     return (
                       <div

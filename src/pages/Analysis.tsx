@@ -26,8 +26,9 @@ import { format, subDays } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { useSearchParams } from 'react-router-dom';
 import { jsPDF } from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 import { canViewObjective, getVisibleSites } from '../lib/scope';
+import { presentPdf } from '../lib/pdfUtils';
 import type { Objective } from '../types';
 
 type CompareWindow = '7d' | '30d' | '90d';
@@ -69,6 +70,9 @@ export default function Analysis() {
     currentUser,
     getScope,
     privacyMode,
+    reportConfig,
+    companyInfo,
+    analysisSettings,
     showToast
   } = useStore();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -81,7 +85,7 @@ export default function Analysis() {
   const [matrixToDelete, setMatrixToDelete] = useState<string | null>(null);
 
   // Persistent Analytical Filters
-  const [compareWindow, setCompareWindow] = useState<CompareWindow>('30d');
+  const [compareWindow, setCompareWindow] = useState<CompareWindow>(analysisSettings?.defaultCompareWindow || '30d');
   const [siteFilter, setSiteFilter] = useState('all');
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [visibleSeries, setVisibleSeries] = useState<Record<SeriesKey, boolean>>({
@@ -197,18 +201,21 @@ export default function Analysis() {
   };
 
   const handleExportPdf = () => {
-    const doc = new jsPDF();
-    const docWithAutoTable = doc as jsPDF & { autoTable: (options: unknown) => void };
-    doc.setFillColor(15, 23, 42);
-    doc.rect(0, 0, 210, 38, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(18);
-    doc.text('PUMA — Synthèse Analytique (N vs N-1)', 16, 20);
-    doc.setFontSize(9);
-    doc.text(`Fenêtre : ${daysSpan} jours · Généré le ${format(new Date(), 'dd/MM/yyyy HH:mm')}`, 16, 30);
+    const doc = new jsPDF('p', 'mm', reportConfig?.pageSize || 'a4');
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    if (reportConfig?.showHeader !== false) {
+      doc.setFillColor(15, 23, 42);
+      doc.rect(0, 0, pageWidth, 38, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(18);
+      doc.text(`${companyInfo?.name || 'PUMA'} — Synthèse Analytique (N vs N-1)`, 16, 20);
+      doc.setFontSize(9);
+      doc.text(`Fenêtre : ${daysSpan} jours · Généré le ${format(new Date(), 'dd/MM/yyyy HH:mm')}`, 16, 30);
+    }
 
-    docWithAutoTable.autoTable({
-      startY: 46,
+    autoTable(doc, {
+      startY: reportConfig?.showHeader !== false ? 46 : 20,
       head: [['Site', 'Volume N', 'Volume N-1', 'Écart', 'Clôture %', 'Santé SLA %']],
       body: siteSynthesis.map((r) => [
         r.name,
@@ -223,8 +230,18 @@ export default function Analysis() {
       styles: { fontSize: 9, cellPadding: 3.5 }
     });
 
-    doc.save(`puma-analyses-${compareWindow}-${new Date().toISOString().slice(0, 10)}.pdf`);
-    showToast({ message: 'Rapport analytique PDF généré', type: 'success' });
+    if (reportConfig?.showFooter !== false) {
+      doc.setFontSize(8);
+      doc.setTextColor(148, 163, 184);
+      doc.text(reportConfig?.footerText || `Document confidentiel — ${companyInfo?.name || 'PUMA'}`, 16, pageHeight - 10);
+    }
+
+    presentPdf(
+      doc,
+      `puma-analyses-${compareWindow}-${new Date().toISOString().slice(0, 10)}.pdf`,
+      reportConfig?.openMode ?? 'new_tab'
+    );
+    showToast({ message: 'Rapport analytique PDF ouvert dans un nouvel onglet', type: 'success' });
   };
 
   const filteredMatrices = useMemo(() => {
@@ -684,9 +701,10 @@ export default function Analysis() {
           }
         }}
         title="Supprimer cette matrice de comparaison ?"
-        description="Cette action supprime définitivement le tableau comparatif."
+        description="Cette action supprime définitivement le tableau comparatif, ses critères et ses scores."
         variant="destructive"
-        confirmLabel="Supprimer"
+        requireCheckboxLabel="Je comprends que cette suppression est irréversible."
+        confirmLabel="Supprimer définitivement"
       />
     </div>
   );

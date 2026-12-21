@@ -4,6 +4,7 @@ import { useStore } from '../../store/useStore';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import {
   Server,
   ShieldAlert,
@@ -65,6 +66,7 @@ export function LdapSettings() {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'warning'; message: string } | null>(null);
 
   useEffect(() => {
@@ -202,7 +204,7 @@ export function LdapSettings() {
             {testing ? <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />}
             Tester la connexion
           </Button>
-          <Button type="button" size="sm" onClick={handleSave} disabled={saving}>
+          <Button type="button" size="sm" onClick={() => setConfirmSaveOpen(true)} disabled={saving}>
             {saving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Save className="h-3.5 w-3.5" aria-hidden="true" />}
             Enregistrer
           </Button>
@@ -560,6 +562,22 @@ export function LdapSettings() {
           </div>
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        isOpen={confirmSaveOpen}
+        onClose={() => setConfirmSaveOpen(false)}
+        onConfirm={handleSave}
+        isLoading={saving}
+        title="Enregistrer la configuration Active Directory / LDAP ?"
+        description={
+          config.enabled
+            ? "L’authentification Active Directory sera active immédiatement. Vérifiez que le compte local de secours (break-glass) ou les groupes AD sont correctement renseignés."
+            : "La configuration LDAP sera sauvegardée en base chiffrée (AES-256-GCM) et l’authentification restera en mode local."
+        }
+        variant="warning"
+        requireCheckboxLabel="Je confirme l’enregistrement de ces paramètres d’authentification."
+        confirmLabel="Enregistrer LDAP / AD"
+      />
     </div>
   );
 }

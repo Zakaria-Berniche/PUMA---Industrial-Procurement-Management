@@ -4,6 +4,8 @@ import { api } from '../../lib/api';
 
 export interface AnalysisSettings {
   defaultCriteria: ComparisonCriteria[];
+  defaultCompareWindow?: '7d' | '30d' | '90d';
+  autoRecommendThreshold?: number;
 }
 
 export interface AnalysisSlice {

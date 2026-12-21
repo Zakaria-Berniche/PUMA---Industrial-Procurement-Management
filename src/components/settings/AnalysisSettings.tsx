@@ -1,19 +1,38 @@
 import React, { useState } from 'react';
 import { useStore } from '../../store/useStore';
-import { Plus, Trash2, Save, BarChart3, Info, Scale, Target, Ruler } from 'lucide-react';
+import { Plus, Trash2, Save, BarChart3, Info, Scale, Target, Ruler, RotateCcw } from 'lucide-react';
 import { ComparisonCriteria } from '../../types';
 import { Card, CardContent } from '../ui/card';
 import { Button } from '../ui/button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+
+const DEFAULT_STANDARD_CRITERIA: ComparisonCriteria[] = [
+  { id: 'c1', label: 'Prix Final', weight: 5, type: 'numeric', unit: 'DZD', betterDirection: 'lower' },
+  { id: 'c2', label: 'Délai Livraison', weight: 4, type: 'numeric', unit: 'Jours', betterDirection: 'lower' },
+  { id: 'c3', label: 'Qualité Technique', weight: 4, type: 'numeric', unit: '/10', betterDirection: 'higher' }
+];
 
 export function AnalysisSettingsComponent() {
-  const { analysisSettings, updateAnalysisSettings } = useStore();
+  const { analysisSettings, updateAnalysisSettings, showToast } = useStore();
   const [criteria, setCriteria] = useState<ComparisonCriteria[]>(analysisSettings.defaultCriteria);
+  const [defaultCompareWindow, setDefaultCompareWindow] = useState<'7d' | '30d' | '90d'>(
+    analysisSettings.defaultCompareWindow || '30d'
+  );
+  const [autoRecommendThreshold, setAutoRecommendThreshold] = useState<number>(
+    analysisSettings.autoRecommendThreshold ?? 70
+  );
   const [isSaving, setIsSaving] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
   const handleSave = async () => {
     setIsSaving(true);
-    await updateAnalysisSettings({ defaultCriteria: criteria });
+    await updateAnalysisSettings({
+      defaultCriteria: criteria,
+      defaultCompareWindow,
+      autoRecommendThreshold
+    });
     setIsSaving(false);
+    showToast({ message: 'Standards analytiques et critères de scoring enregistrés', type: 'success' });
   };
 
   const addCriteria = () => {
@@ -48,7 +67,9 @@ export function AnalysisSettingsComponent() {
             </div>
             <div>
               <h3 className="text-lg font-semibold text-slate-50">Standardisation des analyses</h3>
-              <p className="text-xs text-slate-400">Configuration des critères et coefficients du moteur de décision</p>
+              <p className="text-xs text-slate-400">
+                Critères pondérés, fenêtre comparative N vs N-1 par défaut et seuil de recommandation
+              </p>
             </div>
           </div>
 
@@ -66,32 +87,81 @@ export function AnalysisSettingsComponent() {
         </CardContent>
       </Card>
 
+      {/* Default Analytics Exploration Parameters */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Card>
+          <CardContent className="flex items-center justify-between gap-4 p-4">
+            <div>
+              <p className="text-sm font-semibold text-slate-50">Fenêtre comparative N vs N-1</p>
+              <p className="text-xs text-slate-400">Période sélectionnée par défaut dans le module Analyses</p>
+            </div>
+            <select
+              aria-label="Fenêtre comparative par défaut"
+              value={defaultCompareWindow}
+              onChange={(e) => setDefaultCompareWindow(e.target.value as '7d' | '30d' | '90d')}
+              className="liquid-input h-10 w-32 cursor-pointer rounded-xl px-3 text-xs font-semibold"
+            >
+              <option value="7d">7 jours</option>
+              <option value="30d">30 jours</option>
+              <option value="90d">90 jours</option>
+            </select>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="flex items-center justify-between gap-4 p-4">
+            <div>
+              <p className="text-sm font-semibold text-slate-50">Seuil de recommandation</p>
+              <p className="text-xs text-slate-400">Score pondéré minimal pour recommander une offre</p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="number"
+                min={10}
+                max={100}
+                aria-label="Seuil de recommandation en pourcentage"
+                value={autoRecommendThreshold}
+                onChange={(e) =>
+                  setAutoRecommendThreshold(Math.max(10, Math.min(100, parseInt(e.target.value, 10) || 70)))
+                }
+                className="liquid-input h-10 w-20 rounded-xl px-2.5 text-right text-sm font-semibold text-emerald-500 tabular-nums"
+              />
+              <span className="text-xs text-slate-400">%</span>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Weighted Criteria Table */}
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse">
             <thead>
               <tr className="border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)]">
-                <th className="px-5 py-3.5 text-left">
+                <th className="px-4 py-3.5 text-left">
                   <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
                     <Target className="h-3.5 w-3.5" aria-hidden="true" /> Libellé
                   </span>
                 </th>
-                <th className="w-44 px-5 py-3.5 text-left">
+                <th className="w-36 px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Type
+                </th>
+                <th className="w-40 px-4 py-3.5 text-left">
                   <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
                     <Scale className="h-3.5 w-3.5" aria-hidden="true" /> Coefficient
                   </span>
                 </th>
-                <th className="w-56 px-5 py-3.5 text-left">
+                <th className="w-48 px-4 py-3.5 text-left">
                   <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
                     <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" /> Performance
                   </span>
                 </th>
-                <th className="w-36 px-5 py-3.5 text-left">
+                <th className="w-32 px-4 py-3.5 text-left">
                   <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
                     <Ruler className="h-3.5 w-3.5" aria-hidden="true" /> Unité
                   </span>
                 </th>
-                <th className="w-16 px-5 py-3.5 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <th className="w-16 px-4 py-3.5 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">
                   Action
                 </th>
               </tr>
@@ -99,7 +169,7 @@ export function AnalysisSettingsComponent() {
             <tbody className="divide-y divide-[var(--surface-hairline)]">
               {criteria.map((crit) => (
                 <tr key={crit.id} className="group transition-colors hover:bg-[var(--surface-subtle)]">
-                  <td className="px-5 py-3">
+                  <td className="px-4 py-3">
                     <input
                       value={crit.label}
                       onChange={(e) => updateCriteria(crit.id, { label: e.target.value })}
@@ -107,7 +177,19 @@ export function AnalysisSettingsComponent() {
                       placeholder="Ex. Prix unitaire, délai…"
                     />
                   </td>
-                  <td className="px-5 py-3">
+                  <td className="px-4 py-3">
+                    <select
+                      value={crit.type}
+                      title="Type de valeur du critère"
+                      onChange={(e) => updateCriteria(crit.id, { type: e.target.value as ComparisonCriteria['type'] })}
+                      className="liquid-input min-h-[38px] w-full cursor-pointer rounded-xl px-2.5 text-xs font-medium"
+                    >
+                      <option value="numeric">Numérique</option>
+                      <option value="boolean">Oui / Non</option>
+                      <option value="text">Texte</option>
+                    </select>
+                  </td>
+                  <td className="px-4 py-3">
                     <select
                       value={crit.weight}
                       title="Importance relative de ce critère"
@@ -121,12 +203,13 @@ export function AnalysisSettingsComponent() {
                       <option value={1}>×1 (Mineur)</option>
                     </select>
                   </td>
-                  <td className="px-5 py-3">
+                  <td className="px-4 py-3">
                     <select
-                      value={crit.betterDirection}
+                      value={crit.betterDirection || 'lower'}
                       title="Sens de la performance attendue"
+                      disabled={crit.type !== 'numeric'}
                       onChange={(e) => updateCriteria(crit.id, { betterDirection: e.target.value as 'higher' | 'lower' })}
-                      className={`liquid-input min-h-[38px] w-full cursor-pointer rounded-xl px-3 text-xs font-semibold ${
+                      className={`liquid-input min-h-[38px] w-full cursor-pointer rounded-xl px-3 text-xs font-semibold disabled:opacity-45 ${
                         crit.betterDirection === 'lower'
                           ? 'text-amber-600 dark:text-amber-400'
                           : 'text-blue-600 dark:text-blue-400'
@@ -136,7 +219,7 @@ export function AnalysisSettingsComponent() {
                       <option value="higher">Plus haut = meilleur</option>
                     </select>
                   </td>
-                  <td className="px-5 py-3">
+                  <td className="px-4 py-3">
                     <input
                       value={crit.unit || ''}
                       onChange={(e) => updateCriteria(crit.id, { unit: e.target.value })}
@@ -144,7 +227,7 @@ export function AnalysisSettingsComponent() {
                       placeholder="DZD, j…"
                     />
                   </td>
-                  <td className="px-5 py-3 text-right">
+                  <td className="px-4 py-3 text-right">
                     <button
                       type="button"
                       onClick={() => removeCriteria(crit.id)}
@@ -162,9 +245,14 @@ export function AnalysisSettingsComponent() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--surface-hairline)] bg-[var(--surface-subtle)] p-4">
-          <Button type="button" variant="outline" size="sm" onClick={addCriteria}>
-            <Plus className="h-4 w-4 text-blue-500" aria-hidden="true" /> Ajouter un critère
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={addCriteria}>
+              <Plus className="h-4 w-4 text-blue-500" aria-hidden="true" /> Ajouter un critère
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmResetOpen(true)}>
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Standards par défaut
+            </Button>
+          </div>
           <Button type="button" onClick={handleSave} disabled={isSaving}>
             <Save className="h-4 w-4" aria-hidden="true" /> {isSaving ? 'Enregistrement…' : 'Valider les standards'}
           </Button>
@@ -185,6 +273,21 @@ export function AnalysisSettingsComponent() {
           </p>
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={confirmResetOpen}
+        onClose={() => setConfirmResetOpen(false)}
+        onConfirm={() => {
+          setCriteria(DEFAULT_STANDARD_CRITERIA);
+          setDefaultCompareWindow('30d');
+          setAutoRecommendThreshold(70);
+          showToast({ message: 'Critères standards restaurés (pensez à enregistrer)', type: 'info' });
+        }}
+        title="Rétablir les critères d’analyse standards ?"
+        description="Votre liste actuelle de critères sera remplacée par le jeu par défaut (Prix, Délai, Qualité)."
+        variant="warning"
+        confirmLabel="Rétablir les standards"
+      />
     </div>
   );
 }

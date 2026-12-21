@@ -1,15 +1,18 @@
 import { StateCreator } from 'zustand';
-import { 
-  Objective, 
-  ObjectiveStatus, 
-  AuditLogEntry, 
-  ObjectiveAttachment, 
-  StepStatus, 
-  BlockingReason, 
+import {
+  Objective,
+  ObjectiveStatus,
+  AuditLogEntry,
+  ObjectiveAttachment,
+  StepStatus,
+  BlockingReason,
   WorkflowStep,
   WorkflowBlock,
   BlockStatus,
-  OperationalUnitType
+  OperationalUnitType,
+  GlobalRules,
+  TaskConfiguration,
+  WorkflowTemplate
 } from '../../types';
 import { api } from '../../lib/api';
 import { NotificationSlice } from './createNotificationSlice';
@@ -73,36 +76,38 @@ const calculateObjectiveRisk = (objective: Objective): { score: number; level: '
   return { score: Math.round(score), level };
 };
 
-const createBlock = (title: string, type: OperationalUnitType, tasks: string[], state: CombinedState): WorkflowBlock => {
-  const rules = state.globalRules;
+const createBlockFromRules = (
+  title: string,
+  type: OperationalUnitType,
+  tasks: string[],
+  rules: GlobalRules,
+  taskConfigurations: TaskConfiguration[]
+): WorkflowBlock => {
   const defaultSla = rules.slaMatrix[type] || 24;
-
-  // Chercher si le bloc lui-même a une configuration pour hériter de customType au niveau du bloc
-  const blockConfig = state.taskConfigurations.find(c => c.category === title || c.title === title);
+  const blockConfig = taskConfigurations.find((c) => c.category === title || c.title === title);
 
   return {
-    id: `block_${Math.random().toString(36).substr(2, 9)}`,
+    id: `block_${Math.random().toString(36).slice(2, 11)}`,
     title,
     type,
     customType: blockConfig?.customType,
     status: 'Locked',
     order: 0,
     tasks: tasks.map((t, idx) => {
-      // Rechercher la config de tâche si elle existe pour hériter des SLA/Micro-étapes par défaut
-      const config = state.taskConfigurations.find(c => c.title === t);
+      const config = taskConfigurations.find((c) => c.title === t);
       return {
-        id: `task_${Math.random().toString(36).substr(2, 9)}`,
+        id: `task_${Math.random().toString(36).slice(2, 11)}`,
         title: t,
         type: config?.type || type,
-        customType: config?.customType || blockConfig?.customType, // Hérite du domaine sémantique
+        customType: config?.customType || blockConfig?.customType,
         status: 'Non démarré',
         isValidationRequired: (config?.type || type) === 'Validation',
         isMandatory: true,
         requireNote: config?.requireNote || false,
         requirePhoto: config?.requirePhoto || false,
         slaHours: config?.defaultSlaHours || defaultSla,
-        microSteps: (config?.defaultMicroSteps || []).map(msTitle => ({
-          id: `ms_${Math.random().toString(36).substr(2, 6)}`,
+        microSteps: (config?.defaultMicroSteps || []).map((msTitle) => ({
+          id: `ms_${Math.random().toString(36).slice(2, 8)}`,
           title: msTitle,
           isCompleted: false
         })),
@@ -112,70 +117,224 @@ const createBlock = (title: string, type: OperationalUnitType, tasks: string[], 
   };
 };
 
+export function generateDefaultWorkflowBlocks(
+  params: {
+    type: string;
+    priority: string;
+    quoteAmount?: number;
+    workflowTemplateId?: string;
+  },
+  rules: GlobalRules,
+  taskConfigurations: TaskConfiguration[],
+  workflowTemplates: WorkflowTemplate[] = []
+): WorkflowBlock[] {
+  // 1. If a specific template is chosen, convert its steps into grouped workflow blocks
+  if (params.workflowTemplateId) {
+    const tpl = workflowTemplates.find((w) => w.id === params.workflowTemplateId);
+    if (tpl && tpl.steps.length > 0) {
+      const grouped: WorkflowBlock[] = [];
+      tpl.steps
+        .slice()
+        .sort((a, b) => a.order - b.order)
+        .forEach((step, idx) => {
+          const prev = grouped[grouped.length - 1];
+          const mappedTask: WorkflowStep = {
+            id: `task_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+            title: step.title,
+            description: step.description,
+            type: step.type,
+            customType: step.customType,
+            role: step.role,
+            raciRole: step.raciRole,
+            status: 'Non démarré',
+            isValidationRequired: step.isValidationRequired,
+            isMandatory: step.isMandatory ?? true,
+            requireNote: step.requireNote ?? false,
+            requirePhoto: step.requirePhoto ?? false,
+            slaHours: step.slaHours || rules.slaMatrix[step.type] || 24,
+            microSteps: (step.microSteps || []).map((msTitle, mIdx) => ({
+              id: `ms_${Date.now()}_${idx}_${mIdx}`,
+              title: msTitle,
+              isCompleted: false
+            })),
+            order: prev && prev.type === step.type ? prev.tasks.length : 0
+          };
+
+          if (prev && prev.type === step.type) {
+            prev.tasks.push(mappedTask);
+          } else {
+            grouped.push({
+              id: `block_${Date.now()}_${grouped.length}_${Math.random().toString(36).slice(2, 6)}`,
+              title: step.type.toUpperCase(),
+              type: step.type,
+              customType: step.customType,
+              status: grouped.length === 0 ? 'Active' : 'Locked',
+              order: grouped.length,
+              tasks: [mappedTask]
+            });
+          }
+        });
+      return grouped;
+    }
+  }
+
+  const isUrgent = params.priority === 'Urgent' || params.type.includes('Urgence') || params.type === 'Achat Urgent';
+  const blocks: WorkflowBlock[] = [];
+  const getTasksByCategory = (category: string) =>
+    taskConfigurations.filter((tc) => tc.category === category).map((tc) => tc.title);
+
+  if (isUrgent) {
+    blocks.push(
+      createBlockFromRules('ANALYSE ÉCLAIR', 'Analyse', ['Vérifier demande critique', 'Confirmer disponibilité stock immédiat'], rules, taskConfigurations)
+    );
+    blocks.push(
+      createBlockFromRules('CONSULTATION DIRECTE', 'Consultation', ['Contacter fournisseur historique', 'Valider prix flash'], rules, taskConfigurations)
+    );
+    blocks.push(
+      createBlockFromRules('VALIDATION ACCÉLÉRÉE', 'Validation', ['Validation Manager (Priorité Haute)'], rules, taskConfigurations)
+    );
+    blocks.push(
+      createBlockFromRules('EXÉCUTION IMMÉDIATE', 'Administratif', ['Émettre BC Urgent', 'Confirmer ramassage/livraison express'], rules, taskConfigurations)
+    );
+    blocks.push(createBlockFromRules('CLÔTURE', 'Administratif', ['Archiver documents'], rules, taskConfigurations));
+  } else {
+    blocks.push(
+      createBlockFromRules(
+        'ANALYSE BESOIN',
+        'Analyse',
+        getTasksByCategory('ANALYSE BESOIN').length > 0
+          ? getTasksByCategory('ANALYSE BESOIN')
+          : ['Qualifier le besoin opérationnel', 'Vérifier budget et stock'],
+        rules,
+        taskConfigurations
+      )
+    );
+
+    if (params.type === 'Consultation Fournisseur' || params.type.includes('Achat')) {
+      blocks.push(
+        createBlockFromRules(
+          'CONSULTATION FOURNISSEURS',
+          'Consultation',
+          getTasksByCategory('CONSULTATION FOURNISSEURS').length > 0
+            ? getTasksByCategory('CONSULTATION FOURNISSEURS')
+            : ['Solliciter devis fournisseurs', 'Collecter offres techniques'],
+          rules,
+          taskConfigurations
+        )
+      );
+      blocks.push(
+        createBlockFromRules(
+          'ANALYSE OFFRES',
+          'Analyse',
+          getTasksByCategory('ANALYSE & COMPARAISON').length > 0
+            ? getTasksByCategory('ANALYSE & COMPARAISON')
+            : ['Comparer les offres (matrice)'],
+          rules,
+          taskConfigurations
+        )
+      );
+    }
+
+    if (params.type === 'Achat Stratégique' || params.type === 'Achat Projet') {
+      blocks.push(
+        createBlockFromRules(
+          'NÉGOCIATION',
+          'Négociation',
+          getTasksByCategory('NÉGOCIATION').length > 0
+            ? getTasksByCategory('NÉGOCIATION')
+            : ['Négocier tarifs et délais'],
+          rules,
+          taskConfigurations
+        )
+      );
+    }
+
+    const validationTasks = ['Préparer dossier achat', 'Envoyer validation manager', 'Attendre approbation'];
+    if (params.quoteAmount && params.quoteAmount > rules.validationThresholdDZD) {
+      validationTasks.push(`Envoyer validation direction (> ${Math.round(rules.validationThresholdDZD / 1000)}k)`);
+    }
+    blocks.push(createBlockFromRules('VALIDATION', 'Validation', validationTasks, rules, taskConfigurations));
+
+    blocks.push(
+      createBlockFromRules(
+        'COMMANDE',
+        'Administratif',
+        getTasksByCategory('COMMANDE').length > 0 ? getTasksByCategory('COMMANDE') : ['Émettre bon de commande'],
+        rules,
+        taskConfigurations
+      )
+    );
+    blocks.push(
+      createBlockFromRules(
+        'LIVRAISON',
+        'Logistique',
+        getTasksByCategory('SUIVI LIVRAISON').length > 0 ? getTasksByCategory('SUIVI LIVRAISON') : ['Suivre acheminement'],
+        rules,
+        taskConfigurations
+      )
+    );
+    blocks.push(
+      createBlockFromRules(
+        'RÉCEPTION',
+        'Contrôle',
+        getTasksByCategory('RÉCEPTION').length > 0 ? getTasksByCategory('RÉCEPTION') : ['Contrôle quantitatif & qualitatif'],
+        rules,
+        taskConfigurations
+      )
+    );
+    blocks.push(
+      createBlockFromRules(
+        'CLÔTURE',
+        'Administratif',
+        getTasksByCategory('CLÔTURE').length > 0 ? getTasksByCategory('CLÔTURE') : ['Archiver dossier'],
+        rules,
+        taskConfigurations
+      )
+    );
+  }
+
+  return blocks.map((b, idx) => ({
+    ...b,
+    order: idx,
+    status: (idx === 0 ? 'Active' : 'Locked') as BlockStatus
+  }));
+}
+
 export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice> = (set, get) => ({
   objectives: [],
 
   addObjective: async (objective) => {
     const state = get();
-    const rules = state.globalRules;
-    const isUrgent = objective.priority === 'Urgent' || objective.type.includes('Urgence');
-    
-    // MOTEUR D'ASSEMBLAGE DE BLOCS DYNAMIQUE
-    const blocks: WorkflowBlock[] = [];
-    
-    // Helper pour récupérer les titres de tâches par catégorie
-    const getTasksByCategory = (category: string) => 
-      state.taskConfigurations
-        .filter(tc => tc.category === category)
-        .map(tc => tc.title);
+    const hasCustomBlocks = Array.isArray(objective.blocks) && objective.blocks.length > 0;
+    const finalizedBlocks: WorkflowBlock[] = hasCustomBlocks
+      ? objective.blocks.map((b, idx) => ({
+          ...b,
+          order: idx,
+          status: (idx === 0 ? 'Active' : 'Locked') as BlockStatus,
+          tasks: (b.tasks || []).map((t, tIdx) => ({ ...t, order: tIdx }))
+        }))
+      : generateDefaultWorkflowBlocks(
+          {
+            type: objective.type,
+            priority: objective.priority,
+            quoteAmount: objective.quoteAmount,
+            workflowTemplateId: objective.workflowTemplateId
+          },
+          state.globalRules,
+          state.taskConfigurations,
+          state.workflowTemplates
+        );
 
-    if (isUrgent) {
-      // MODE URGENCE : Workflow Accéléré (Basé sur la catégorie GESTION BLOQUAGE/URGENCE si existe)
-      blocks.push(createBlock('ANALYSE ÉCLAIR', 'Analyse', ['Vérifier demande critique', 'Confirmer disponibilité stock immédiat'], state));
-      blocks.push(createBlock('CONSULTATION DIRECTE', 'Consultation', ['Contacter fournisseur historique', 'Valider prix flash'], state));
-      blocks.push(createBlock('VALIDATION ACCÉLÉRÉE', 'Validation', ['Validation Manager (Priorité Haute)'], state));
-      blocks.push(createBlock('EXÉCUTION IMMÉDIATE', 'Administratif', ['Émettre BC Urgent', 'Confirmer ramassage/livraison express'], state));
-      blocks.push(createBlock('CLÔTURE', 'Administratif', ['Archiver documents'], state));
-    } else {
-      // MODE STANDARD DYNAMIQUE
-      // 1. Bloc Analyse
-      blocks.push(createBlock('ANALYSE BESOIN', 'Analyse', getTasksByCategory('ANALYSE BESOIN'), state));
-
-      // 2. Blocs optionnels selon le type
-      if (objective.type === 'Consultation Fournisseur' || objective.type.includes('Achat')) {
-        blocks.push(createBlock('CONSULTATION FOURNISSEURS', 'Consultation', getTasksByCategory('CONSULTATION FOURNISSEURS'), state));
-        blocks.push(createBlock('ANALYSE OFFRES', 'Analyse', getTasksByCategory('ANALYSE & COMPARAISON'), state));
-      }
-
-      if (objective.type === 'Achat Stratégique' || objective.type === 'Achat Projet') {
-        blocks.push(createBlock('NÉGOCIATION', 'Négociation', getTasksByCategory('NÉGOCIATION'), state));
-      }
-
-      // 3. Bloc Validation (Dynamique selon seuil)
-      const validationTasks = ['Préparer dossier achat', 'Envoyer validation manager', 'Attendre approbation'];
-      if (objective.quoteAmount && objective.quoteAmount > rules.validationThresholdDZD) {
-        validationTasks.push(`Envoyer validation direction (> ${rules.validationThresholdDZD/1000}k)`);
-      }
-      blocks.push(createBlock('VALIDATION', 'Validation', validationTasks, state));
-
-      // 4. Blocs d'exécution
-      blocks.push(createBlock('COMMANDE', 'Administratif', getTasksByCategory('COMMANDE'), state));
-      blocks.push(createBlock('LIVRAISON', 'Logistique', getTasksByCategory('SUIVI LIVRAISON'), state));
-      blocks.push(createBlock('RÉCEPTION', 'Contrôle', getTasksByCategory('RÉCEPTION'), state));
-      blocks.push(createBlock('CLÔTURE', 'Administratif', getTasksByCategory('CLÔTURE'), state));
-    }
-
-    // Organisation des ordres et activation du premier bloc
-    const finalizedBlocks = blocks.map((b, idx) => ({
-      ...b,
-      order: idx,
-      status: (idx === 0 ? 'Active' : 'Locked') as BlockStatus
-    }));
+    const totalSlaHours = finalizedBlocks.reduce(
+      (sum, b) => sum + b.tasks.reduce((s, t) => s + (t.slaHours || 0), 0),
+      0
+    );
 
     const enrichedObjective = {
       ...objective,
       blocks: finalizedBlocks,
-      workflow: flattenWorkflow(finalizedBlocks)
+      workflow: flattenWorkflow(finalizedBlocks),
+      totalSlaHours
     };
 
     const risk = calculateObjectiveRisk(enrichedObjective as Objective);
@@ -192,7 +351,9 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
           userId: state.currentUser?.id || 'system',
           userName: state.currentUser?.name || 'Système',
           action: 'CRÉATION',
-          details: `Opération créée avec moteur de blocs industriels`
+          details: hasCustomBlocks
+            ? `Opération créée avec workflow personnalisé (${finalizedBlocks.length} blocs)`
+            : `Opération créée avec moteur de blocs industriels`
         }
       ]
     };

@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { Objective, User, Site, ReportConfig } from '../types';
 import { CompanyInfo } from '../store/slices/createDataSlice';
+import { presentPdf } from './pdfUtils';
 
 const hexToRgb = (hex: string): [number, number, number] => {
   const r = parseInt(hex.slice(1, 3), 16);
@@ -21,8 +22,10 @@ export function generateObjectivePDF(
   reportConfig: ReportConfig,
   companyInfo: CompanyInfo
 ) {
-  // 1. Initialize document
-  const doc = new jsPDF('p', 'mm', 'a4');
+  // 1. Initialize document honoring ReportConfig pageSize & orientation
+  const orientation = reportConfig.orientation === 'landscape' ? 'l' : 'p';
+  const pageSize = reportConfig.pageSize || 'a4';
+  const doc = new jsPDF(orientation, 'mm', pageSize);
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 15;
@@ -131,26 +134,28 @@ export function generateObjectivePDF(
   currentY += 30;
 
   // --- SMART WATCHER RISK ANALYSIS ---
-  checkPageBreak(40);
-  addTitle('SMART WATCHER : ANALYSE DE RISQUE');
-  currentY += 2;
-  
-  const riskColor = objective.riskScore > 70 ? dangerColor : objective.riskScore > 40 ? warningColor : primaryColor;
-  doc.setFillColor(riskColor[0], riskColor[1], riskColor[2]);
-  doc.rect(margin, currentY, (pageWidth - margin * 2) * (objective.riskScore / 100), 4, 'F');
-  currentY += 8;
-  
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(riskColor[0], riskColor[1], riskColor[2]);
-  doc.text(`SCORE: ${objective.riskScore}% - NIVEAU: ${objective.riskLevel?.toUpperCase() || 'NORMAL'}`, margin, currentY);
-  
-  doc.setFontSize(8);
-  doc.setFont('helvetica', 'italic');
-  doc.setTextColor(textColor[0], textColor[1], textColor[2]);
-  doc.text('Calculé automatiquement selon les bloqueurs, le respect des SLA et la complexité opérationnelle.', margin, currentY + 4);
-  
-  currentY += 15;
+  if (reportConfig.includeRiskAnalysis !== false) {
+    checkPageBreak(40);
+    addTitle('SMART WATCHER : ANALYSE DE RISQUE');
+    currentY += 2;
+    
+    const riskColor = objective.riskScore > 70 ? dangerColor : objective.riskScore > 40 ? warningColor : primaryColor;
+    doc.setFillColor(riskColor[0], riskColor[1], riskColor[2]);
+    doc.rect(margin, currentY, (pageWidth - margin * 2) * (objective.riskScore / 100), 4, 'F');
+    currentY += 8;
+    
+    doc.setFontSize(10);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(riskColor[0], riskColor[1], riskColor[2]);
+    doc.text(`SCORE: ${objective.riskScore}% - NIVEAU: ${objective.riskLevel?.toUpperCase() || 'NORMAL'}`, margin, currentY);
+    
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'italic');
+    doc.setTextColor(textColor[0], textColor[1], textColor[2]);
+    doc.text('Calculé automatiquement selon les bloqueurs, le respect des SLA et la complexité opérationnelle.', margin, currentY + 4);
+    
+    currentY += 15;
+  }
 
   // --- MISSION DESCRIPTION ---
   addTitle('1. DESCRIPTION DE L\'OPÉRATION');
@@ -193,7 +198,7 @@ export function generateObjectivePDF(
   currentY = Math.max(nextLeftY, nextRightY) + 10;
 
   // --- PLAN D'ACTION (WORKFLOW) ---
-  if (objective.workflow && objective.workflow.length > 0) {
+  if (reportConfig.includeWorkflowTable !== false && objective.workflow && objective.workflow.length > 0) {
     checkPageBreak(50);
     addTitle('3. PLAN D\'ACTION & AVANCEMENT');
     currentY += 2;
@@ -226,7 +231,7 @@ export function generateObjectivePDF(
   }
 
   // --- AUDIT TRAIL (HISTORY) ---
-  if (objective.auditLog && objective.auditLog.length > 0) {
+  if (reportConfig.includeAuditTrail !== false && objective.auditLog && objective.auditLog.length > 0) {
     checkPageBreak(50);
     addTitle('4. TRAÇABILITÉ & HISTORIQUE (AUDIT TRAIL)');
     currentY += 2;
@@ -259,7 +264,7 @@ export function generateObjectivePDF(
   }
 
   // --- BINDER SUMMARY (FILES) ---
-  if (objective.attachments && objective.attachments.length > 0) {
+  if (reportConfig.includeAttachments !== false && objective.attachments && objective.attachments.length > 0) {
     checkPageBreak(40);
     addTitle('5. CLASSEUR (PIÈCES JOINTES OPÉRATION)');
     currentY += 2;
@@ -285,13 +290,14 @@ export function generateObjectivePDF(
     }
   }
 
-  // Save the PDF
+  // Open the PDF in a new browser tab by default (configurable in ReportConfig)
   const filename = `PUMA_REPORT_${objective.id.toUpperCase()}_${format(new Date(), 'yyyyMMdd')}.pdf`;
-  doc.save(filename);
+  presentPdf(doc, filename, reportConfig.openMode ?? 'new_tab');
 }
 
-export function generateCOMEXReport(objectives: Objective[], sites: Site[], users: User[], reportConfig: ReportConfig, _companyInfo: CompanyInfo) {
-  const doc = new jsPDF('l', 'mm', 'a4'); // Paysage pour plus de place
+export function generateCOMEXReport(objectives: Objective[], sites: Site[], users: User[], reportConfig: ReportConfig, companyInfo: CompanyInfo) {
+  const comexOrientation = reportConfig.comexOrientation === 'portrait' ? 'p' : 'l';
+  const doc = new jsPDF(comexOrientation, 'mm', reportConfig.pageSize || 'a4');
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 15;
@@ -379,14 +385,72 @@ export function generateCOMEXReport(objectives: Objective[], sites: Site[], user
   });
 
   // Footer
-  const pageCount = doc.getNumberOfPages();
-  for (let i = 1; i <= pageCount; i++) {
-    doc.setPage(i);
-    doc.setFontSize(8);
-    doc.setTextColor(150, 150, 150);
-    doc.text('CONFIDENTIEL - DIRECTION PUMA', margin, pageHeight - 10);
-    doc.text(`Rapport Stratégique - Page ${i} / ${pageCount}`, pageWidth - margin, pageHeight - 10, { align: 'right' });
+  if (reportConfig.showFooter) {
+    const pageCount = doc.getNumberOfPages();
+    for (let i = 1; i <= pageCount; i++) {
+      doc.setPage(i);
+      doc.setFontSize(8);
+      doc.setTextColor(150, 150, 150);
+      doc.text(reportConfig.footerText || `CONFIDENTIEL - DIRECTION ${companyInfo.name || 'PUMA'}`, margin, pageHeight - 10);
+      doc.text(`Rapport Stratégique - Page ${i} / ${pageCount}`, pageWidth - margin, pageHeight - 10, { align: 'right' });
+    }
   }
 
-  doc.save(`PUMA_COMEX_REPORT_${format(new Date(), 'yyyyMMdd')}.pdf`);
+  presentPdf(doc, `PUMA_COMEX_REPORT_${format(new Date(), 'yyyyMMdd')}.pdf`, reportConfig.openMode ?? 'new_tab');
+}
+
+/**
+ * Generates a live PDF preview using the current ReportConfig and opens it in a new tab.
+ */
+export function generateSamplePreviewPDF(reportConfig: ReportConfig, companyInfo: CompanyInfo) {
+  const orientation = reportConfig.orientation === 'landscape' ? 'l' : 'p';
+  const doc = new jsPDF(orientation, 'mm', reportConfig.pageSize || 'a4');
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const primary = hexToRgb(reportConfig.primaryColor || '#10B981');
+  const secondary = hexToRgb(reportConfig.secondaryColor || '#0F172A');
+  const fontFamily = reportConfig.fontFamily || 'helvetica';
+
+  if (reportConfig.showHeader) {
+    doc.setFillColor(secondary[0], secondary[1], secondary[2]);
+    doc.rect(0, 0, pageWidth, 34, 'F');
+    doc.setFillColor(primary[0], primary[1], primary[2]);
+    doc.roundedRect(15, 9, 14, 14, 2, 2, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont(fontFamily, 'bold');
+    doc.setFontSize(16);
+    doc.text(`${companyInfo.name || 'PUMA'} — APERÇU DE RAPPORT PDF`, 34, 19);
+    doc.setFont(fontFamily, 'normal');
+    doc.setFontSize(8);
+    doc.text(`Généré le ${format(new Date(), 'dd/MM/yyyy HH:mm', { locale: fr })}`, pageWidth - 15, 19, { align: 'right' });
+  }
+
+  doc.setTextColor(30, 41, 59);
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(12);
+  doc.text('Sections configurées pour vos exports', 15, 48);
+
+  autoTable(doc, {
+    startY: 54,
+    head: [['Section PDF', 'Statut']],
+    body: [
+      ['Analyse de risque Smart Watcher', reportConfig.includeRiskAnalysis !== false ? 'Activée' : 'Masquée'],
+      ['Tableau plan d’action / Workflow', reportConfig.includeWorkflowTable !== false ? 'Activée' : 'Masquée'],
+      ['Traçabilité & Audit Trail', reportConfig.includeAuditTrail !== false ? 'Activée' : 'Masquée'],
+      ['Liste des pièces jointes', reportConfig.includeAttachments !== false ? 'Activée' : 'Masquée'],
+      ['Données financières / Devis', reportConfig.includeFinancials !== false ? 'Activée' : 'Masquée']
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: primary, textColor: 255, fontStyle: 'bold' },
+    styles: { fontSize: 9, font: fontFamily }
+  });
+
+  if (reportConfig.showFooter) {
+    doc.setFontSize(8);
+    doc.setTextColor(148, 163, 184);
+    doc.text(reportConfig.footerText || `Document confidentiel — ${companyInfo.name || 'PUMA'}`, 15, pageHeight - 10);
+    doc.text('Page 1 / 1', pageWidth - 15, pageHeight - 10, { align: 'right' });
+  }
+
+  presentPdf(doc, `PUMA_APERCU_RAPPORT.pdf`, 'new_tab');
 }

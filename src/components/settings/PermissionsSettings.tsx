@@ -6,6 +6,7 @@ import { Badge } from '../ui/badge';
 import { Shield, Save, CheckCircle2, History, XCircle, Search, RefreshCw, AlertTriangle, Download } from 'lucide-react';
 import { Role, PermissionAction, SiteScope } from '../../types';
 import { api, getAccessToken } from '../../lib/api';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 const PERMISSION_GROUPS: Record<string, { label: string; actions: { id: PermissionAction; label: string }[] }> = {
   tasks: {
@@ -53,12 +54,27 @@ const SCOPES: { id: SiteScope; label: string }[] = [
 ];
 
 export function PermissionsSettings() {
-  const { currentUser, permissions, scopes, updatePermission, updateScope, saveRbacPolicy } = useStore();
+  const { currentUser, permissions, scopes, updatePermission, updateScope, saveRbacPolicy, showToast } = useStore();
   const [activeTab, setActiveTab] = useState<'matrix' | 'audit'>('matrix');
   const [activeGroup, setActiveGroup] = useState<string>('all');
   const [isSaving, setIsSaving] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
+
+  const executeSaveRbac = async () => {
+    setIsSaving(true);
+    setSaveError('');
+    const res = await saveRbacPolicy();
+    setIsSaving(false);
+    if (!res.ok) {
+      setSaveError(res.error || 'Échec de la sauvegarde RBAC');
+      return;
+    }
+    setShowSuccess(true);
+    showToast({ message: 'Politique RBAC appliquée côté serveur', type: 'success' });
+    setTimeout(() => setShowSuccess(false), 3000);
+  };
 
   const handleToggle = (role: Role, action: PermissionAction, currentValue: boolean) => {
     if (!currentUser) return;
@@ -169,18 +185,7 @@ export function PermissionsSettings() {
 
             <Button
               type="button"
-              onClick={async () => {
-                setIsSaving(true);
-                setSaveError('');
-                const res = await saveRbacPolicy();
-                setIsSaving(false);
-                if (!res.ok) {
-                  setSaveError(res.error || 'Échec de la sauvegarde RBAC');
-                  return;
-                }
-                setShowSuccess(true);
-                setTimeout(() => setShowSuccess(false), 3000);
-              }}
+              onClick={() => setConfirmSaveOpen(true)}
               disabled={isSaving}
             >
               <Save className="h-4 w-4" aria-hidden="true" />
@@ -274,6 +279,18 @@ export function PermissionsSettings() {
       )}
 
       {activeTab === 'audit' && <AuditLogsViewer />}
+
+      <ConfirmDialog
+        isOpen={confirmSaveOpen}
+        onClose={() => setConfirmSaveOpen(false)}
+        onConfirm={executeSaveRbac}
+        isLoading={isSaving}
+        title="Appliquer la nouvelle matrice RBAC ?"
+        description="Les modifications de permissions et de périmètres (scopes) prennent effet immédiatement pour tous les utilisateurs connectés et sont journalisées dans l’audit sécurité."
+        variant="warning"
+        requireCheckboxLabel="Je confirme l’application immédiate de ces droits d’accès."
+        confirmLabel="Appliquer la matrice RBAC"
+      />
     </div>
   );
 }
