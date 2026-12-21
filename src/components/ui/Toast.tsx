@@ -11,30 +11,39 @@ interface ToastProps {
 
 export function Toast({ message, type, onClose }: ToastProps) {
   useEffect(() => {
-    const timer = setTimeout(onClose, 5000);
+    const timer = setTimeout(onClose, 4500);
     return () => clearTimeout(timer);
   }, [onClose]);
 
   const icons = {
-    success: <CheckCircle2 className="w-5 h-5 text-emerald-400" />,
-    error: <AlertCircle className="w-5 h-5 text-red-400" />,
-    info: <Info className="w-5 h-5 text-blue-400" />,
-    warning: <AlertCircle className="w-5 h-5 text-amber-400" />,
+    success: <CheckCircle2 className="h-4.5 w-4.5 text-emerald-500" aria-hidden="true" />,
+    error: <AlertCircle className="h-4.5 w-4.5 text-red-500" aria-hidden="true" />,
+    info: <Info className="h-4.5 w-4.5 text-blue-500" aria-hidden="true" />,
+    warning: <AlertCircle className="h-4.5 w-4.5 text-amber-500" aria-hidden="true" />
   };
 
-  const backgrounds = {
-    success: 'bg-emerald-500/10 border-emerald-500/20',
-    error: 'bg-red-500/10 border-red-500/20',
-    info: 'bg-blue-500/10 border-blue-500/20',
-    warning: 'bg-amber-500/10 border-amber-500/20',
+  const accents = {
+    success: 'border-emerald-500/25',
+    error: 'border-red-500/25',
+    info: 'border-blue-500/25',
+    warning: 'border-amber-500/25'
   };
 
   return (
-    <div className={`fixed bottom-6 right-6 z-[100] flex items-center gap-3 px-4 py-3 rounded-xl border backdrop-blur-xl animate-in slide-in-from-right-full duration-300 ${backgrounds[type]} shadow-2xl`}>
+    <div
+      role="status"
+      aria-live="polite"
+      className={`liquid-glass-strong fixed bottom-5 right-5 z-[100] flex max-w-md items-center gap-3 rounded-2xl border px-4 py-3 animate-in slide-in-from-bottom-4 fade-in duration-200 ${accents[type]}`}
+    >
       <div className="shrink-0">{icons[type]}</div>
-      <p className="text-sm font-medium text-slate-200">{message}</p>
-      <button onClick={onClose} className="p-1 hover:bg-slate-800 rounded-lg transition-colors" title="Fermer">
-        <X className="w-4 h-4 text-slate-500" />
+      <p className="text-sm font-medium text-slate-100">{message}</p>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Fermer la notification"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50"
+      >
+        <X className="h-4 w-4" aria-hidden="true" />
       </button>
     </div>
   );

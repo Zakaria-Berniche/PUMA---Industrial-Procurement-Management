@@ -5,12 +5,14 @@ import { Header } from './Header';
 
 export function Layout() {
   return (
-    <div className="flex h-screen bg-slate-950 text-slate-50 font-sans selection:bg-emerald-500/30 transition-colors duration-300">
+    <div className="liquid-canvas flex h-dvh w-full max-w-full overflow-hidden text-slate-50 font-sans selection:bg-emerald-500/25">
       <Sidebar />
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Header />
-        <main className="flex-1 overflow-y-auto p-6 lg:p-8">
-          <Outlet />
+        <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-6 lg:px-8 lg:py-6 custom-scrollbar">
+          <div className="mx-auto flex h-full w-full max-w-[1440px] flex-col">
+            <Outlet />
+          </div>
         </main>
       </div>
     </div>

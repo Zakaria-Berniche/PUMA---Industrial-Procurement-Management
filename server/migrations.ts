@@ -227,6 +227,13 @@ export const MIGRATIONS: Migration[] = [
         }
       }
     }
+  },
+  {
+    version: 4,
+    name: 'users_must_change_password_first_login',
+    up: (db) => {
+      addColumnIfMissing(db, 'users', 'mustChangePassword', 'INTEGER NOT NULL DEFAULT 0');
+    }
   }
 ];
 

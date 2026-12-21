@@ -174,15 +174,11 @@ export function NotificationsSettings() {
             variant="neon"
             onClick={handleSaveNotificationPrefs}
             disabled={isSavingPrefs}
-            className={
-              savePrefsSuccess
-                ? 'bg-emerald-500 hover:bg-emerald-600 text-slate-50 border-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.5)]'
-                : ''
-            }
+            className={savePrefsSuccess ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : ''}
           >
             {isSavingPrefs ? (
               <span className="flex items-center gap-2">
-                <div className="w-4 h-4 border-2 border-slate-50/30 border-t-slate-50 rounded-full animate-spin"></div>
+                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
                 Enregistrement...
               </span>
             ) : savePrefsSuccess ? (

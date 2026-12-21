@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { X } from 'lucide-react';
 import { Site } from '../types';
 import { useStore } from '../store/useStore';
 import { Button } from './ui/button';
+import { Drawer } from './ui/Drawer';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
@@ -67,17 +67,25 @@ export const SiteModal: React.FC<SiteModalProps> = ({ isOpen, onClose, site }) =
   };
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-xl w-full max-w-md shadow-2xl flex flex-col max-h-[90vh]">
-        <div className="flex items-center justify-between p-6 border-b border-slate-800">
-          <h2 className="text-xl font-semibold text-slate-50">{site ? 'Éditer le site' : 'Nouveau site'}</h2>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-200 transition-colors">
-            <X className="w-5 h-5" />
-          </button>
+    <Drawer
+      isOpen={isOpen}
+      onClose={onClose}
+      size="md"
+      title={site ? 'Éditer le site' : 'Nouveau site'}
+      subtitle="Configuration d'un site industriel ou logistique"
+      footer={
+        <div className="flex justify-end gap-3">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Annuler
+          </Button>
+          <Button type="submit" form="site-form">
+            {site ? 'Enregistrer' : 'Créer le site'}
+          </Button>
         </div>
-
-        <div className="p-6 overflow-y-auto">
-          <form id="site-form" onSubmit={handleSubmit} className="space-y-4">
+      }
+      bodyClassName="p-6"
+    >
+      <form id="site-form" onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="name">Nom du site</Label>
               <Input
@@ -149,18 +157,7 @@ export const SiteModal: React.FC<SiteModalProps> = ({ isOpen, onClose, site }) =
                 </SelectContent>
               </Select>
             </div>
-          </form>
-        </div>
-
-        <div className="p-6 border-t border-slate-800 flex justify-end gap-3 bg-slate-900/50">
-          <Button variant="ghost" onClick={onClose}>
-            Annuler
-          </Button>
-          <Button type="submit" form="site-form" variant="neon">
-            {site ? 'Enregistrer' : 'Créer le site'}
-          </Button>
-        </div>
-      </div>
-    </div>
+      </form>
+    </Drawer>
   );
 };

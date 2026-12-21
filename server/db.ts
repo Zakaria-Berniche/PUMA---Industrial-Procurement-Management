@@ -14,6 +14,7 @@ export interface UserDbRow {
   department: string | null;
   isActive: number;
   isLocal: number;
+  mustChangePassword?: number;
   passwordHash: string | null;
   objectGuid: string | null;
   data: string;
@@ -79,6 +80,7 @@ export function sanitizeUserRow(row: UserDbRow): SafeUser {
     lastLogin: typeof clean.lastLogin === 'string' ? clean.lastLogin : undefined,
     isActive: row.isActive !== 0,
     isLocal: row.isLocal !== 0,
+    mustChangePassword: row.isLocal !== 0 && row.mustChangePassword === 1,
     allowedModules,
     dashboardWidgetOrder: Array.isArray(clean.dashboardWidgetOrder)
       ? (clean.dashboardWidgetOrder as unknown[]).filter((w): w is string => typeof w === 'string')
@@ -419,14 +421,22 @@ export function ensureLocalAdmin(
   const rawPassword = envPassword || crypto.randomBytes(16).toString('base64url');
   const passwordHash = bcrypt.hashSync(rawPassword, rounds);
 
+  const mustChangeFlag = generated ? 1 : 0;
+
   if (existing) {
     const clean = sanitizeUserRow(existing);
     clean.role = 'Admin';
     clean.isActive = true;
     clean.isLocal = true;
+    clean.mustChangePassword = mustChangeFlag === 1;
     db.prepare(
-      `UPDATE users SET role = 'Admin', isActive = 1, isLocal = 1, passwordHash = ?, data = ? WHERE id = ?`
-    ).run(passwordHash, JSON.stringify(stripForbiddenUserFields(clean as unknown as Record<string, unknown>)), existing.id);
+      `UPDATE users SET role = 'Admin', isActive = 1, isLocal = 1, mustChangePassword = ?, passwordHash = ?, data = ? WHERE id = ?`
+    ).run(
+      mustChangeFlag,
+      passwordHash,
+      JSON.stringify(stripForbiddenUserFields(clean as unknown as Record<string, unknown>)),
+      existing.id
+    );
   } else {
     const now = new Date().toISOString();
     const adminUser = {
@@ -439,11 +449,12 @@ export function ensureLocalAdmin(
       themePreference: 'dark' as const,
       createdAt: now,
       isActive: true,
-      isLocal: true
+      isLocal: true,
+      mustChangePassword: mustChangeFlag === 1
     };
     db.prepare(
-      `INSERT INTO users (id, name, email, role, siteId, department, isActive, isLocal, passwordHash, data)
-       VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`
+      `INSERT INTO users (id, name, email, role, siteId, department, isActive, isLocal, mustChangePassword, passwordHash, data)
+       VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?)`
     ).run(
       adminUser.id,
       adminUser.name,
@@ -451,6 +462,7 @@ export function ensureLocalAdmin(
       adminUser.role,
       null,
       adminUser.department,
+      mustChangeFlag,
       passwordHash,
       JSON.stringify(adminUser)
     );

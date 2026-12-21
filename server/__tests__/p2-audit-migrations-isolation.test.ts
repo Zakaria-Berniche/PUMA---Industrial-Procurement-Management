@@ -252,7 +252,7 @@ describe('PUMA Security P2 — Audit Log (N6), Migrations (C18), Site Isolation 
 
         // Execute full migration pipeline
         const firstRun = runMigrations(legacyDb, { dbFilePath: tmpDbPath });
-        expect(firstRun.applied.map((m) => m.version)).toEqual([1, 2, 3]);
+        expect(firstRun.applied.map((m) => m.version)).toEqual(MIGRATIONS.map((m) => m.version));
         expect(firstRun.backupPath).toBeTruthy();
         expect(fs.existsSync(firstRun.backupPath!)).toBe(true);
         expect(fs.statSync(firstRun.backupPath!).size).toBeGreaterThan(0);

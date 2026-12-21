@@ -40,6 +40,17 @@ export class SSEBroker {
     return this.clients.size;
   }
 
+  closeAll(): void {
+    for (const client of this.clients) {
+      try {
+        client.res.end();
+      } catch {
+        // Ignore already-closed stream
+      }
+    }
+    this.clients.clear();
+  }
+
   private writeSafe(client: SSEClient, event: string, data: unknown): void {
     try {
       const payload = JSON.stringify({ event, data }, (key, value) =>

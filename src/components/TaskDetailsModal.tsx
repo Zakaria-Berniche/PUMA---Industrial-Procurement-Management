@@ -31,6 +31,9 @@ import { generateObjectivePDF } from '../lib/pdfGenerator';
 import { GanttChart } from './GanttChart';
 import { InfoTooltip } from './ui/InfoTooltip';
 import { getDomainColor } from '../lib/utils';
+import { Drawer } from './ui/Drawer';
+import { Button } from './ui/button';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 
 interface TaskDetailsModalProps {
   taskId: string | null;
@@ -59,6 +62,8 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
   const [activeTab, setActiveTab] = useState<TabType>('overview');
   const [uploadingStepId, setUploadingStepId] = useState<string | null>(null);
   const [lastActionedStepId, setLastActionedStepId] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'cancel' | 'delete' | null>(null);
+  const [notePromptStep, setNotePromptStep] = useState<{ stepId: string; clearLastActioned: boolean } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const objective = (objectives || []).find((o) => o.id === taskId);
@@ -105,96 +110,141 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md animate-in fade-in duration-300 p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-6xl h-[85vh] shadow-2xl flex flex-col animate-in zoom-in-95 duration-300 overflow-hidden">
-        {/* Header Section */}
-        <div className="shrink-0 p-6 border-b border-slate-800 flex items-center justify-between bg-slate-950/40">
-          <div className="flex items-center gap-6">
-            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center border-2 ${
-              objective.healthStatus === 'Critique' ? 'border-red-500/50 bg-red-500/10' :
-              objective.healthStatus === 'Attention' ? 'border-amber-500/50 bg-amber-500/10' : 'border-emerald-500/50 bg-emerald-500/10'
-            }`}>
-              <Activity className={`w-7 h-7 ${
-                objective.healthStatus === 'Critique' ? 'text-red-500' :
-                objective.healthStatus === 'Attention' ? 'text-amber-500' : 'text-emerald-500'
-              }`} />
-            </div>
-            <div>
-              <div className="flex items-center gap-3 mb-1">
-                <span className="text-xs font-mono text-slate-500 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">
-                  #{objective.id.toUpperCase()}
-                </span>
-                <Badge variant="outline" className="text-[10px] font-bold uppercase tracking-wider bg-slate-900 border-slate-800 text-slate-400">
-                  {objective.type}
-                </Badge>
-                <Badge variant={objective.status === 'Terminé' ? 'success' : objective.status === 'Bloqué' ? 'destructive' : 'default'}>
-                  {objective.status}
-                </Badge>
-                <Badge variant={getPriorityColor(objective.priority)} className="border-slate-700">
-                  {objective.priority}
-                </Badge>
-              </div>
-              <h2 className="text-xl font-bold text-slate-50">{objective.title}</h2>
-            </div>
-          </div>
-          
-          <div className="flex items-center gap-4">
-            <div className="hidden md:flex flex-col items-end mr-4">
-              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest flex items-center">
-                Score de Risque
-                <InfoTooltip 
-                  title="Probabilité de Retard"
-                  definition="Calculé par l'IA en fonction de l'historique et de la complexité."
-                  impact="Un score élevé nécessite une surveillance accrue du manager."
-                />
-              </span>
-              <div className="flex items-center gap-2">
-                <span className={`text-sm font-black ${
-                  objective.riskScore > 70 ? 'text-red-500' :
-                  objective.riskScore > 40 ? 'text-amber-500' : 'text-emerald-500'
-                }`}>{objective.riskScore}%</span>
-                <div className="w-16 h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                  <motion.div 
-                    className={`h-full transition-all ${
-                      objective.riskScore > 70 ? 'bg-red-500' :
-                      objective.riskScore > 40 ? 'bg-amber-500' : 'bg-emerald-500'
-                    }`}
-                    animate={{ width: `${objective.riskScore}%` }}
-                    transition={{ duration: 1 }}
-                  />
-                </div>
-              </div>
-            </div>
-            <button title="Fermer" onClick={onClose} className="text-slate-400 hover:text-slate-50 transition-colors p-2 hover:bg-slate-800 rounded-full">
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+    <Drawer
+      isOpen={isOpen}
+      onClose={onClose}
+      size="2xl"
+      headerLeft={
+        <div
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${
+            objective.healthStatus === 'Critique'
+              ? 'border-red-500/30 bg-red-500/12 text-red-500'
+              : objective.healthStatus === 'Attention'
+                ? 'border-amber-500/30 bg-amber-500/12 text-amber-500'
+                : 'border-emerald-500/30 bg-emerald-500/12 text-emerald-500'
+          }`}
+        >
+          <Activity className="h-5 w-5" aria-hidden="true" />
         </div>
-
-        {/* Tabs Navigation */}
-        <div className="flex bg-slate-950/20 px-6 border-b border-slate-800 shrink-0">
-          {[
-            { id: 'overview', label: "Plan d'Action", icon: LayoutGrid },
-            { id: 'audit', label: "Audit Trail", icon: History },
-            { id: 'binder', label: "Classeur (Binder)", icon: Paperclip },
-            { id: 'timeline', label: "Gantt", icon: Calendar }
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as TabType)}
-              className={`flex items-center gap-2 px-6 py-4 text-xs font-black uppercase tracking-widest transition-all relative ${
-                activeTab === tab.id ? 'text-emerald-500 bg-slate-900' : 'text-slate-500 hover:text-slate-300'
+      }
+      title={objective.title}
+      subtitle={
+        <span className="inline-flex flex-wrap items-center gap-1.5 pt-1">
+          <span className="font-mono text-[11px] text-slate-400">#{objective.id.toUpperCase()}</span>
+          <Badge variant="outline" className="text-[10px]">
+            {objective.type}
+          </Badge>
+          <Badge variant={objective.status === 'Terminé' ? 'success' : objective.status === 'Bloqué' ? 'destructive' : 'default'}>
+            {objective.status}
+          </Badge>
+          <Badge variant={getPriorityColor(objective.priority)}>{objective.priority}</Badge>
+        </span>
+      }
+      headerRight={
+        <div className="hidden sm:flex flex-col items-end mr-1">
+          <span className="text-[11px] font-medium text-slate-400 flex items-center">
+            Risque
+            <InfoTooltip
+              title="Probabilité de retard"
+              definition="Calculé automatiquement selon les délais SLA et la complexité."
+              impact="Un score élevé nécessite une surveillance accrue du responsable."
+            />
+          </span>
+          <div className="flex items-center gap-2">
+            <span
+              className={`text-sm font-semibold tabular-nums ${
+                objective.riskScore > 70
+                  ? 'text-red-500'
+                  : objective.riskScore > 40
+                    ? 'text-amber-500'
+                    : 'text-emerald-500'
               }`}
             >
-              <tab.icon className="w-4 h-4" />
-              {tab.label}
-              {activeTab === tab.id && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]" />}
-            </button>
-          ))}
+              {objective.riskScore}%
+            </span>
+            <div className="h-1.5 w-14 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
+              <motion.div
+                className={`h-full rounded-full ${
+                  objective.riskScore > 70
+                    ? 'bg-red-500'
+                    : objective.riskScore > 40
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-500'
+                }`}
+                animate={{ width: `${objective.riskScore}%` }}
+                transition={{ duration: 0.6 }}
+              />
+            </div>
+          </div>
         </div>
+      }
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => generateObjectivePDF(objective, site, assignee, manager, users, reportConfig, companyInfo)}
+            >
+              <FileText className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+              Rapport PDF
+            </Button>
 
-        {/* Content Area */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar bg-slate-900/20">
+            {isManager && objective.status !== 'Annulé' && objective.status !== 'Terminé' && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
+                onClick={() => setConfirmAction('cancel')}
+              >
+                Annuler l'opération
+              </Button>
+            )}
+
+            {isAdmin && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10"
+                onClick={() => setConfirmAction('delete')}
+              >
+                Supprimer
+              </Button>
+            )}
+          </div>
+
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            Fermer
+          </Button>
+        </div>
+      }
+      bodyClassName="flex flex-col p-0"
+    >
+      {/* Tabs Navigation */}
+      <div className="flex shrink-0 overflow-x-auto border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-4 sm:px-6">
+        {[
+          { id: 'overview', label: "Plan d'action", icon: LayoutGrid },
+          { id: 'audit', label: 'Journal', icon: History },
+          { id: 'binder', label: 'Pièces jointes', icon: Paperclip },
+          { id: 'timeline', label: 'Gantt', icon: Calendar }
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id as TabType)}
+            className={`relative flex min-h-[44px] items-center gap-2 whitespace-nowrap px-4 py-3 text-xs font-medium transition-colors ${
+              activeTab === tab.id ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 hover:text-slate-100'
+            }`}
+          >
+            <tab.icon className="h-4 w-4" aria-hidden="true" />
+            {tab.label}
+            {activeTab === tab.id && <span className="absolute bottom-0 left-3 right-3 h-0.5 rounded-full bg-emerald-500" />}
+          </button>
+        ))}
+      </div>
+
+      {/* Content Area */}
+      <div className="flex-1 overflow-y-auto custom-scrollbar">
           {activeTab === 'overview' && (
             <div className="grid grid-cols-1 lg:grid-cols-3 h-full divide-x divide-slate-800">
               {/* Vertical Timeline */}
@@ -394,12 +444,11 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                                                 {step.requireNote || step.requirePhoto ? 'Justificatifs Obligatoires' : 'Action enregistrée ! Ajouter un détail ?'}
                                               </p>
                                               <div className="flex gap-2">
-                                                <button 
-                                                  onClick={() => {
-                                                    const note = window.prompt("Note :");
-                                                    if (note) addComment(objective.id, note, step.id);
-                                                    if (!step.requirePhoto) setLastActionedStepId(null);
-                                                  }}
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    setNotePromptStep({ stepId: step.id, clearLastActioned: !step.requirePhoto })
+                                                  }
                                                   className={`text-[9px] font-black uppercase px-3 py-1.5 rounded-lg border transition-all ${
                                                     step.requireNote ? 'bg-blue-600 text-white border-blue-500 shadow-lg shadow-blue-500/20' : 'bg-blue-500/10 text-blue-400 border-blue-500/10 hover:bg-blue-500/20'
                                                   }`}
@@ -473,12 +522,10 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                                         {/* Footer Actions */}
                                         <div className="flex items-center justify-between mt-4 pt-4 border-t border-slate-800/30">
                                           <div className={`flex items-center gap-2 ${isTaskLocked ? 'pointer-events-none opacity-50' : ''}`}>
-                                            <button 
+                                            <button
+                                              type="button"
                                               disabled={isTaskLocked}
-                                              onClick={() => {
-                                                const note = window.prompt("Note :");
-                                                if (note) addComment(objective.id, note, step.id);
-                                              }}
+                                              onClick={() => setNotePromptStep({ stepId: step.id, clearLastActioned: false })}
                                               className="text-[9px] font-black uppercase tracking-widest text-slate-500 hover:text-blue-400 transition-colors disabled:cursor-not-allowed"
                                             >
                                               + Note
@@ -620,52 +667,46 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
               />
             </div>
           )}
-        </div>
-
-        {/* Modal Footer */}
-        <div className="p-4 border-t border-slate-800 flex justify-between items-center bg-slate-950/50 shrink-0">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => generateObjectivePDF(objective, site, assignee, manager, users, reportConfig, companyInfo)}
-              className="px-6 py-2 text-[10px] font-black text-emerald-500 border border-emerald-500/20 rounded-xl hover:bg-emerald-500/5 transition-all uppercase tracking-widest"
-            >
-              Générer Rapport PDF
-            </button>
-            
-            {isManager && objective.status !== 'Annulé' && objective.status !== 'Terminé' && (
-              <button
-                onClick={() => {
-                  if (window.confirm("Annuler cette opération ?")) {
-                    cancelObjective(objective.id);
-                    onClose();
-                  }
-                }}
-                className="px-6 py-2 text-[10px] font-black text-amber-500 border border-amber-500/20 rounded-xl hover:bg-amber-500/5 transition-all uppercase tracking-widest"
-              >
-                Annuler
-              </button>
-            )}
-
-            {isAdmin && (
-              <button
-                onClick={() => {
-                  if (window.confirm("Supprimer définitivement ?")) {
-                    deleteObjective(objective.id);
-                    onClose();
-                  }
-                }}
-                className="px-6 py-2 text-[10px] font-black text-red-500 border border-red-500/20 rounded-xl hover:bg-red-500/5 transition-all uppercase tracking-widest"
-              >
-                Supprimer
-              </button>
-            )}
-          </div>
-
-          <button onClick={onClose} className="px-6 py-2 text-[10px] font-black text-slate-500 hover:text-slate-300 uppercase tracking-widest transition-all">
-            Fermer
-          </button>
-        </div>
       </div>
-    </div>
+      <ConfirmDialog
+        isOpen={confirmAction === 'cancel'}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={() => {
+          cancelObjective(objective.id);
+          onClose();
+        }}
+        title="Annuler cette opération ?"
+        description="Le statut passera à Annulé et les intervenants seront notifiés."
+        variant="warning"
+        confirmLabel="Confirmer l'annulation"
+      />
+      <ConfirmDialog
+        isOpen={confirmAction === 'delete'}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={() => {
+          deleteObjective(objective.id);
+          onClose();
+        }}
+        title="Supprimer définitivement cette opération ?"
+        description="Cette action est irréversible et sera enregistrée dans le journal d'audit sécurité."
+        variant="destructive"
+        confirmLabel="Supprimer définitivement"
+      />
+      <ConfirmDialog
+        isOpen={!!notePromptStep}
+        onClose={() => setNotePromptStep(null)}
+        onConfirm={(note) => {
+          if (notePromptStep && note) {
+            addComment(objective.id, note, notePromptStep.stepId);
+            if (notePromptStep.clearLastActioned) setLastActionedStepId(null);
+          }
+        }}
+        title="Ajouter une note d'étape"
+        inputLabel="Commentaire"
+        inputPlaceholder="Saisissez votre observation..."
+        requireInput
+        confirmLabel="Enregistrer la note"
+      />
+    </Drawer>
   );
 }

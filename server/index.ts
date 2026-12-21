@@ -5,7 +5,7 @@ import { createDatabase, ensureLocalAdmin } from './db.js';
 import { createApp, validateJwtSecret } from './app.js';
 import { getLdapConfig, syncLdapUsers } from './ldapService.js';
 import { processEmailQueue } from './smtpService.js';
-import { purgeExpiredSecurityAuditLogs } from './auditLog.js';
+import { createScheduledBackup, gracefulCloseDatabase, runDatabaseMaintenance } from './maintenance.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -22,7 +22,8 @@ try {
 }
 
 const PORT = Number(process.env.PORT) || 3001;
-const db = createDatabase(process.env.DB_PATH);
+const dbPath = process.env.DB_PATH || path.resolve('puma_database.sqlite');
+const db = createDatabase(dbPath);
 
 const adminBootstrap = ensureLocalAdmin(db, {
   email: process.env.ADMIN_EMAIL || 'admin@grupopuma-dz.com',
@@ -34,7 +35,7 @@ if (adminBootstrap.createdOrReset) {
   console.log(` Compte Admin local initialisé : ${adminBootstrap.email}`);
   if (adminBootstrap.generatedPassword) {
     console.log(` Mot de passe temporaire généré : ${adminBootstrap.generatedPassword}`);
-    console.log(` IMPORTANT : changez ce mot de passe dès votre première connexion.`);
+    console.log(` IMPORTANT : changement obligatoire à la première connexion.`);
   } else {
     console.log(` Mot de passe initialisé depuis ADMIN_INITIAL_PASSWORD.`);
   }
@@ -73,20 +74,49 @@ const ldapSyncTimer = setInterval(() => {
 }, 60 * 60 * 1000);
 ldapSyncTimer.unref();
 
-// Background scheduler: daily audit retention cleanup (> 12 months only, enforced by SQLite trigger)
-purgeExpiredSecurityAuditLogs(db);
-const auditRetentionTimer = setInterval(() => {
+// Lot 1: Initial & daily database hygiene + atomic SQLite snapshot with 14-day rotation
+const retentionDays = Number(process.env.BACKUP_RETENTION_DAYS) || 14;
+runDatabaseMaintenance(db);
+const maintenanceTimer = setInterval(() => {
   try {
-    const purged = purgeExpiredSecurityAuditLogs(db);
-    if (purged > 0) {
-      console.log(`[AUDIT] Purge de rétention (> 12 mois) : ${purged} enregistrements archivés/supprimés.`);
-    }
+    const summary = runDatabaseMaintenance(db);
+    const backup = createScheduledBackup(db, dbPath, { retentionDays });
+    console.log('[DB] Maintenance quotidienne terminée :', { ...summary, backupPath: backup.backupPath, prunedBackups: backup.prunedCount });
   } catch (err) {
-    console.error('[AUDIT] Erreur purge de rétention :', err instanceof Error ? err.message : err);
+    console.error('[DB] Erreur maintenance quotidienne :', err instanceof Error ? err.message : err);
   }
 }, 24 * 60 * 60 * 1000);
-auditRetentionTimer.unref();
+maintenanceTimer.unref();
 
-appInstance.app.listen(PORT, () => {
+const httpServer = appInstance.app.listen(PORT, () => {
   console.log(`Puma Server listening on port ${PORT}`);
 });
+
+// Lot 1: Graceful shutdown on SIGTERM / SIGINT (closes SSE, HTTP server, checkpoints WAL & closes SQLite cleanly)
+let shuttingDown = false;
+const shutdown = (signal: string) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[SERVER] Signal ${signal} reçu — arrêt propre en cours...`);
+
+  clearInterval(emailTimer);
+  clearInterval(ldapSyncTimer);
+  clearInterval(maintenanceTimer);
+  appInstance.sse.closeAll();
+
+  const forceExitTimer = setTimeout(() => {
+    console.error('[SERVER] Délai d’arrêt dépassé — fermeture forcée.');
+    gracefulCloseDatabase(db);
+    process.exit(1);
+  }, 10_000);
+  forceExitTimer.unref();
+
+  httpServer.close(() => {
+    gracefulCloseDatabase(db);
+    console.log('[SERVER] Arrêt propre terminé (SQLite WAL checkpoint + fermeture OK).');
+    process.exit(0);
+  });
+};
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

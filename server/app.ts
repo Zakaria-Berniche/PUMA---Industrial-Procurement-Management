@@ -65,7 +65,7 @@ import {
   smtpConfigUpdateSchema,
   type SmtpTransporterFactory
 } from './smtpService.js';
-import { querySecurityAuditLogs, recordSecurityAudit } from './auditLog.js';
+import { formatSecurityAuditLogsCsv, querySecurityAuditLogs, recordSecurityAudit } from './auditLog.js';
 
 // Pre-computed dummy bcrypt hash for constant-time rejection of unknown emails (C16)
 const DUMMY_BCRYPT_HASH = bcrypt.hashSync('puma_dummy_constant_time_value_do_not_use', 12);
@@ -124,6 +124,14 @@ export interface CreateAppOptions {
     maxPerIp?: number;
     maxPerAccount?: number;
   };
+  refreshRateLimit?: {
+    windowMs?: number;
+    maxPerIp?: number;
+  };
+  apiRateLimit?: {
+    windowMs?: number;
+    maxPerIp?: number;
+  };
   cookieSecure?: boolean;
   skipStartupLdapCheck?: boolean;
 }
@@ -136,6 +144,8 @@ export function createApp({
   smtpTransporterFactory = defaultSmtpTransporterFactory,
   trustProxy,
   loginRateLimit,
+  refreshRateLimit,
+  apiRateLimit,
   cookieSecure,
   skipStartupLdapCheck = false
 }: CreateAppOptions) {
@@ -213,6 +223,25 @@ export function createApp({
     next();
   });
 
+  // Lot 2: Lightweight global API rate limit (protects against abuse/client loops without blocking normal usage)
+  const globalApiLimiter = rateLimit({
+    windowMs: apiRateLimit?.windowMs ?? 60 * 1000,
+    max: apiRateLimit?.maxPerIp ?? 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req) => req.path === '/health' || req.path === '/login',
+    message: { error: 'Trop de requêtes API. Veuillez patienter quelques instants.' }
+  });
+  app.use('/api', globalApiLimiter);
+
+  const refreshLimiter = rateLimit({
+    windowMs: refreshRateLimit?.windowMs ?? 15 * 60 * 1000,
+    max: refreshRateLimit?.maxPerIp ?? 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Trop de tentatives de rafraîchissement de session.' }
+  });
+
   // Helper: issue short-lived 15m access token + 8h rotating HttpOnly/SameSite=Strict refresh cookie (C7)
   const issueSessionTokens = (res: Response, user: SafeUser) => {
     const accessToken = jwt.sign(
@@ -258,9 +287,20 @@ export function createApp({
 
   // --- PUBLIC ROUTES ---
   app.get('/api/health', (_req, res) => {
+    let migrationsVersion = 0;
+    try {
+      const row = db.prepare(`SELECT MAX(version) as v FROM schema_migrations`).get() as { v: number | null } | undefined;
+      migrationsVersion = row?.v ?? 0;
+    } catch {
+      migrationsVersion = 0;
+    }
+    const { config: ldapCfg } = getLdapConfig(db);
     res.json({
       status: 'Puma Server Running',
-      database: db.open ? 'Connected' : 'Disconnected'
+      database: db.open ? 'Connected' : 'Disconnected',
+      uptimeSeconds: Math.floor(process.uptime()),
+      migrationsVersion,
+      authMode: ldapCfg.enabled ? 'ldap' : 'local'
     });
   });
 
@@ -434,8 +474,8 @@ export function createApp({
     }
   });
 
-  // C7: Refresh token rotation via HttpOnly; SameSite=Strict cookie
-  app.post('/api/auth/refresh', (req: Request, res: Response, next: NextFunction) => {
+  // C7: Refresh token rotation via HttpOnly; SameSite=Strict cookie (+ Lot 2 rate limiter)
+  app.post('/api/auth/refresh', refreshLimiter, (req: Request, res: Response, next: NextFunction) => {
     try {
       const rawRefresh = typeof req.cookies?.[REFRESH_COOKIE_NAME] === 'string' ? req.cookies[REFRESH_COOKIE_NAME] : '';
       if (!rawRefresh) {
@@ -739,8 +779,12 @@ export function createApp({
         return res.status(403).json({ error: 'Mot de passe actuel incorrect' });
       }
 
+      if (parsed.data.newPassword === parsed.data.currentPassword) {
+        return res.status(400).json({ error: 'Le nouveau mot de passe doit être différent de l’actuel' });
+      }
+
       const newHash = await bcrypt.hash(parsed.data.newPassword, 12);
-      db.prepare(`UPDATE users SET passwordHash = ? WHERE id = ?`).run(newHash, userRow.id);
+      db.prepare(`UPDATE users SET passwordHash = ?, mustChangePassword = 0 WHERE id = ?`).run(newHash, userRow.id);
       recordSecurityAudit(db, {
         eventType: 'PASSWORD_CHANGED',
         severity: 'info',
@@ -753,7 +797,7 @@ export function createApp({
         targetId: userRow.id
       });
 
-      res.json({ success: true, message: 'Mot de passe mis à jour avec succès' });
+      res.json({ success: true, mustChangePassword: false, message: 'Mot de passe mis à jour avec succès' });
     } catch (err) {
       next(err);
     }
@@ -813,10 +857,56 @@ export function createApp({
         severity,
         status,
         search,
-        limit: Number.isFinite(limit) ? limit : undefined,
+        limit: Number.isFinite(limit) ? Math.min(200, limit!) : 100,
         offset: Number.isFinite(offset) ? offset : undefined
       });
       res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Lot 2: Export filtered security audit logs as CSV (formula-safe) or JSON for compliance/ISO-27001
+  app.get('/api/admin/audit-logs/export', requireAdmin, (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const formatParam = req.query.format === 'json' ? 'json' : 'csv';
+      const eventType = typeof req.query.eventType === 'string' ? req.query.eventType : undefined;
+      const severity = typeof req.query.severity === 'string' ? req.query.severity : undefined;
+      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+      const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+
+      const result = querySecurityAuditLogs(db, {
+        eventType,
+        severity,
+        status,
+        search,
+        limit: 5000,
+        offset: 0
+      });
+
+      recordSecurityAudit(db, {
+        eventType: 'AUDIT_LOG_EXPORTED',
+        severity: 'info',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'security_audit_logs',
+        details: { format: formatParam, count: result.logs.length, eventType: eventType || 'all' }
+      });
+
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      if (formatParam === 'json') {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="puma-audit-logs-${dateStamp}.json"`);
+        return res.send(JSON.stringify({ exportedAt: new Date().toISOString(), total: result.total, logs: result.logs }, null, 2));
+      }
+
+      const csv = formatSecurityAuditLogsCsv(result.logs);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="puma-audit-logs-${dateStamp}.csv"`);
+      return res.send(csv);
     } catch (err) {
       next(err);
     }
@@ -1059,13 +1149,14 @@ export function createApp({
         allowedModules,
         createdAt: new Date().toISOString(),
         isActive: userInput.isActive ?? true,
-        isLocal: true
+        isLocal: true,
+        mustChangePassword: true
       };
 
       const cleanData = stripForbiddenUserFields(safeUser as unknown as Record<string, unknown>);
       db.prepare(
-        `INSERT INTO users (id, name, email, role, siteId, department, isActive, isLocal, passwordHash, data)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+        `INSERT INTO users (id, name, email, role, siteId, department, isActive, isLocal, mustChangePassword, passwordHash, data)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`
       ).run(
         safeUser.id,
         safeUser.name,
@@ -1286,7 +1377,7 @@ export function createApp({
       }
 
       const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
-      db.prepare(`UPDATE users SET passwordHash = ? WHERE id = ?`).run(passwordHash, req.params.id);
+      db.prepare(`UPDATE users SET passwordHash = ?, mustChangePassword = 1 WHERE id = ?`).run(passwordHash, req.params.id);
       recordSecurityAudit(db, {
         eventType: 'PASSWORD_RESET',
         severity: 'warning',
@@ -1298,7 +1389,7 @@ export function createApp({
         targetType: 'user',
         targetId: req.params.id
       });
-      res.json({ success: true });
+      res.json({ success: true, mustChangePassword: true });
     } catch (err) {
       next(err);
     }

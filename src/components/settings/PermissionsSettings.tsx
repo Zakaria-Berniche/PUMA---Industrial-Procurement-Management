@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useStore } from '../../store/useStore';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../ui/card';
-import { Shield, Save, CheckCircle2, History, XCircle, Search, RefreshCw, AlertTriangle } from 'lucide-react';
+import { Shield, Save, CheckCircle2, History, XCircle, Search, RefreshCw, AlertTriangle, Download } from 'lucide-react';
 import { Role, PermissionAction, SiteScope } from '../../types';
-import { api } from '../../lib/api';
+import { api, getAccessToken } from '../../lib/api';
 
 const PERMISSION_GROUPS: Record<string, { label: string; actions: { id: PermissionAction; label: string }[] }> = {
   tasks: {
@@ -73,28 +73,34 @@ export function PermissionsSettings() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h2 className="text-xl font-bold text-slate-50 flex items-center gap-2">
-            <Shield className="w-6 h-6 text-emerald-500" />
-            Gestion des rôles et permissions
+          <h2 className="text-xl font-semibold text-slate-50 flex items-center gap-2">
+            <Shield className="w-5 h-5 text-emerald-500" aria-hidden="true" />
+            Rôles, permissions & journal d'audit
           </h2>
-          <p className="text-sm text-slate-400 mt-1">Matrice de contrôle d'accès basée sur les rôles (RBAC)</p>
+          <p className="text-sm text-slate-400 mt-1">Matrice RBAC dynamique et traçabilité serveur protégée (N6)</p>
         </div>
-        <div className="flex gap-2 bg-slate-900/50 p-1 rounded-lg border border-slate-800">
+        <div className="liquid-pill inline-flex p-1 rounded-xl">
           <button
+            type="button"
             onClick={() => setActiveTab('matrix')}
-            className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${
-              activeTab === 'matrix' ? 'bg-slate-800 text-emerald-400' : 'text-slate-400 hover:text-slate-300'
+            className={`min-h-[36px] px-4 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+              activeTab === 'matrix'
+                ? 'bg-[var(--surface-glass-strong)] text-emerald-600 dark:text-emerald-400 shadow-sm'
+                : 'text-slate-400 hover:text-slate-100'
             }`}
           >
-            Matrice des Permissions
+            Matrice RBAC
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('audit')}
-            className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${
-              activeTab === 'audit' ? 'bg-slate-800 text-emerald-400' : 'text-slate-400 hover:text-slate-300'
+            className={`min-h-[36px] px-4 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+              activeTab === 'audit'
+                ? 'bg-[var(--surface-glass-strong)] text-emerald-600 dark:text-emerald-400 shadow-sm'
+                : 'text-slate-400 hover:text-slate-100'
             }`}
           >
-            Journal d'Audit
+            Journal d'audit
           </button>
         </div>
       </div>
@@ -161,6 +167,7 @@ export function PermissionsSettings() {
             </div>
 
             <button
+              type="button"
               onClick={async () => {
                 setIsSaving(true);
                 setSaveError('');
@@ -174,7 +181,7 @@ export function PermissionsSettings() {
                 setTimeout(() => setShowSuccess(false), 3000);
               }}
               disabled={isSaving}
-              className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-slate-50 px-4 py-2 rounded-md font-semibold transition-colors shadow-[0_0_15px_rgba(16,185,129,0.2)] whitespace-nowrap"
+              className="flex min-h-[40px] items-center gap-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors shadow-sm whitespace-nowrap"
             >
               {isSaving ? (
                 <span className="animate-pulse">Application...</span>
@@ -200,18 +207,18 @@ export function PermissionsSettings() {
           )}
 
           {/* The Matrix */}
-          <Card className="bg-slate-900/50 border-slate-800 overflow-hidden">
+          <Card className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr>
-                    <th className="p-4 bg-slate-50/80 border-b border-slate-800 text-sm font-semibold text-slate-300 w-1/3 min-w-[200px] sticky left-0 z-20">
+                  <tr className="bg-[var(--surface-subtle)] border-b border-[var(--surface-hairline)]">
+                    <th className="p-4 text-xs font-semibold text-slate-300 w-1/3 min-w-[200px] sticky left-0 z-20 bg-[var(--surface-glass-strong)]">
                       Permission / Action
                     </th>
                     {ROLES.map((role) => (
                       <th
                         key={`header-${role}`}
-                        className="p-4 bg-slate-50/80 border-b border-l border-slate-800 text-sm font-semibold text-slate-300 text-center min-w-[140px]"
+                        className="p-4 border-l border-[var(--surface-hairline)] text-xs font-semibold text-slate-300 text-center min-w-[140px]"
                       >
                         {role}
                       </th>
@@ -338,17 +345,23 @@ function AuditLogsViewer() {
   const [eventTypeFilter, setEventTypeFilter] = useState('all');
   const [severityFilter, setSeverityFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [exporting, setExporting] = useState<'csv' | 'json' | null>(null);
+
+  const buildFilterParams = useCallback(() => {
+    const params = new URLSearchParams();
+    if (eventTypeFilter !== 'all') params.set('eventType', eventTypeFilter);
+    if (severityFilter !== 'all') params.set('severity', severityFilter);
+    if (statusFilter !== 'all') params.set('status', statusFilter);
+    if (searchTerm.trim()) params.set('search', searchTerm.trim());
+    return params;
+  }, [eventTypeFilter, severityFilter, statusFilter, searchTerm]);
 
   const fetchLogs = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const params = new URLSearchParams();
+      const params = buildFilterParams();
       params.set('limit', '100');
-      if (eventTypeFilter !== 'all') params.set('eventType', eventTypeFilter);
-      if (severityFilter !== 'all') params.set('severity', severityFilter);
-      if (statusFilter !== 'all') params.set('status', statusFilter);
-      if (searchTerm.trim()) params.set('search', searchTerm.trim());
 
       const res = await api.get<{ total: number; logs: ServerAuditEntry[] }>(
         `/admin/audit-logs?${params.toString()}`
@@ -360,7 +373,38 @@ function AuditLogsViewer() {
     } finally {
       setLoading(false);
     }
-  }, [eventTypeFilter, severityFilter, statusFilter, searchTerm]);
+  }, [buildFilterParams]);
+
+  const handleExport = async (format: 'csv' | 'json') => {
+    setExporting(format);
+    setError('');
+    try {
+      const params = buildFilterParams();
+      params.set('format', format);
+      const token = getAccessToken();
+      const res = await fetch(`/api/admin/audit-logs/export?${params.toString()}`, {
+        credentials: 'include',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      if (!res.ok) {
+        throw new Error("Échec de l'export du journal d'audit");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `puma-audit-logs-${new Date().toISOString().slice(0, 10)}.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      fetchLogs();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erreur lors de l'export");
+    } finally {
+      setExporting(null);
+    }
+  };
 
   useEffect(() => {
     fetchLogs();
@@ -394,14 +438,35 @@ function AuditLogsViewer() {
               Journal horodaté en ajout seul (rétention 12 mois protégée en base) — {total} événement(s) correspondant(s)
             </CardDescription>
           </div>
-          <button
-            onClick={fetchLogs}
-            disabled={loading}
-            className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Actualiser
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleExport('csv')}
+              disabled={exporting !== null}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-[var(--surface-glass-strong)] disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              {exporting === 'csv' ? 'Export...' : 'CSV'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleExport('json')}
+              disabled={exporting !== null}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-[var(--surface-glass-strong)] disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              {exporting === 'json' ? 'Export...' : 'JSON'}
+            </button>
+            <button
+              type="button"
+              onClick={fetchLogs}
+              disabled={loading}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-[var(--surface-glass-strong)] disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              Actualiser
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

@@ -120,6 +120,7 @@ export const PROTECTED_USER_FIELDS = new Set([
   'allowedModules',
   'isActive',
   'isLocal',
+  'mustChangePassword',
   'password',
   'password_hash',
   'passwordHash',

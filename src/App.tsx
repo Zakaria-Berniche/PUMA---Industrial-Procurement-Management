@@ -10,6 +10,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { useStore } from './store/useStore';
 import { ShieldAlert } from 'lucide-react';
 import { PermissionAction } from './types';
+import { PageSkeleton } from './components/ui/Skeleton';
 
 // Lazy loaded pages
 const Dashboard = React.lazy(() => import('./pages/Dashboard').then((module) => ({ default: module.Dashboard })));
@@ -22,12 +23,7 @@ const Login = React.lazy(() => import('./pages/Login').then((module) => ({ defau
 const Analysis = React.lazy(() => import('./pages/Analysis'));
 
 // Loading Fallback Component
-const PageLoader = () => (
-  <div className="w-full h-full min-h-[50vh] flex flex-col items-center justify-center space-y-4">
-    <div className="w-10 h-10 border-4 border-emerald-500/20 border-t-emerald-500 rounded-full animate-spin"></div>
-    <p className="text-slate-400 text-sm font-medium animate-pulse">Chargement du module...</p>
-  </div>
-);
+const PageLoader = () => <PageSkeleton />;
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useStore((state) => state.isAuthenticated);
@@ -64,6 +60,7 @@ function ModuleRoute({ children, moduleName }: { children: React.ReactNode; modu
 
 import { Toast, ToastType } from './components/ui/Toast';
 import { GlobalSearch } from './components/GlobalSearch';
+import { ForcePasswordChangeModal } from './components/ForcePasswordChangeModal';
 import { api, getAccessToken, refreshAccessToken } from './lib/api';
 
 export default function App() {
@@ -218,8 +215,10 @@ export default function App() {
       <Router>
         <Suspense
           fallback={
-            <div className="h-screen w-screen bg-slate-950 flex items-center justify-center">
-              <div className="w-12 h-12 border-4 border-emerald-500/20 border-t-emerald-500 rounded-full animate-spin"></div>
+            <div className="liquid-canvas flex h-dvh w-screen items-center justify-center p-8">
+              <div className="w-full max-w-4xl">
+                <PageSkeleton />
+              </div>
             </div>
           }
         >
@@ -231,6 +230,7 @@ export default function App() {
             />
           )}
           <GlobalSearch />
+          <ForcePasswordChangeModal />
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route

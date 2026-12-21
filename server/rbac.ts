@@ -68,6 +68,7 @@ export interface SafeUser {
   lastLogin?: string;
   isActive: boolean;
   isLocal?: boolean;
+  mustChangePassword?: boolean;
   allowedModules?: PermissionAction[];
   dashboardWidgetOrder?: string[];
   notificationPreferences?: {

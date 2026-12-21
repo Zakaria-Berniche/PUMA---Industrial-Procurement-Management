@@ -1,10 +1,11 @@
+import { useState } from 'react';
 import { X, Play, CheckCircle2, AlertTriangle, ChevronRight, Zap } from 'lucide-react';
 import { Objective, ObjectiveStatus, StepStatus } from '../types';
 import { useStore } from '../store/useStore';
 import { Badge } from './ui/badge';
-import { getDomainColor } from '../lib/utils';
 import { motion } from 'framer-motion';
 import { InfoTooltip } from './ui/InfoTooltip';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 
 interface FocusModeViewProps {
   task: Objective;
@@ -13,6 +14,7 @@ interface FocusModeViewProps {
 
 export function FocusModeView({ task, onClose }: FocusModeViewProps) {
   const { updateObjectiveStatus, updateWorkflowStep } = useStore();
+  const [isBlockDialogOpen, setIsBlockDialogOpen] = useState(false);
 
   const handleStatusChange = (newStatus: ObjectiveStatus) => {
     updateObjectiveStatus(task.id, newStatus);
@@ -145,18 +147,13 @@ export function FocusModeView({ task, onClose }: FocusModeViewProps) {
                       {step.title}
                     </h4>
                     {step.type && (
-                      <>
-                        {step.customType && (
-                          <style>{`
-                            .dynamic-text-${step.id} {
-                              color: ${getDomainColor(step.customType).base} !important;
-                            }
-                          `}</style>
-                        )}
-                        <span className={`text-[10px] text-slate-600 font-bold uppercase tracking-widest dynamic-text-${step.id}`}>
-                          {step.customType || step.type}
-                        </span>
-                      </>
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-widest ${
+                          step.customType ? 'text-emerald-400' : 'text-slate-500'
+                        }`}
+                      >
+                        {step.customType || step.type}
+                      </span>
                     )}
                   </div>
                   <ChevronRight className={`w-6 h-6 transition-all ${step.status === 'Validé' ? 'text-slate-800' : 'text-slate-700 group-hover:text-emerald-500'}`} />
@@ -196,10 +193,8 @@ export function FocusModeView({ task, onClose }: FocusModeViewProps) {
           )}
 
           <button 
-            onClick={() => {
-              const reason = window.prompt("Quel est le problème ?");
-              if (reason) handleStatusChange('Bloqué');
-            }}
+            type="button"
+            onClick={() => setIsBlockDialogOpen(true)}
             className="group h-24 bg-slate-900 border-2 border-slate-800 hover:border-red-500/50 text-slate-400 hover:text-red-500 rounded-[2rem] flex flex-col items-center justify-center gap-1 transition-all"
           >
             <AlertTriangle className="w-6 h-6" />
@@ -207,6 +202,23 @@ export function FocusModeView({ task, onClose }: FocusModeViewProps) {
           </button>
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={isBlockDialogOpen}
+        onClose={() => setIsBlockDialogOpen(false)}
+        onConfirm={(reason) => {
+          if (reason && reason.trim()) {
+            handleStatusChange('Bloqué');
+          }
+        }}
+        title="Signaler un blocage"
+        description="Décrivez brièvement le problème rencontré pour passer cette opération au statut Bloqué."
+        inputLabel="Motif du blocage"
+        inputPlaceholder="Ex. Panne équipement, pièce manquante, validation en attente…"
+        requireInput
+        confirmLabel="Confirmer le blocage"
+        variant="destructive"
+      />
     </motion.div>
   );
 }

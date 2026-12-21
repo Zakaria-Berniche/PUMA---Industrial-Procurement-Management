@@ -2,79 +2,121 @@ import React, { useState } from 'react';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import { useStore } from '../store/useStore';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
-import { Activity, ShieldCheck, Zap, AlertCircle, GraduationCap } from 'lucide-react';
+import {
+  Activity,
+  ShieldCheck,
+  Zap,
+  AlertCircle,
+  GraduationCap,
+  FileText,
+  LayoutGrid,
+  BarChart3,
+  Plus,
+  Clock,
+  CheckCircle2,
+  ChevronRight
+} from 'lucide-react';
 import { Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from 'recharts';
 import { format } from 'date-fns';
+import { fr } from 'date-fns/locale';
 import { Badge } from '../components/ui/badge';
+import { Button } from '../components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '../components/ui/avatar';
 import { NewTaskModal } from '../components/NewTaskModal';
 import { TaskDetailsModal } from '../components/TaskDetailsModal';
 import { PerformanceInsights } from '../components/admin/PerformanceInsights';
 import { generateCOMEXReport } from '../lib/pdfGenerator';
-import { FileText, LayoutGrid, BarChart3 } from 'lucide-react';
 import { FocusModeView } from '../components/FocusModeView';
 import { PerformanceDashboard } from '../components/PerformanceDashboard';
 import { AnimatePresence, motion } from 'framer-motion';
-import { InfoTooltip } from '../components/ui/InfoTooltip';
 import { canViewObjective, getVisibleSites } from '../lib/scope';
 
 export function Dashboard() {
-  const { objectives, sites, users, currentUser, hasPermission, getScope, reportConfig, companyInfo, isLearningMode, toggleLearningMode, setActiveSite, dashboardWidgetOrder, setDashboardWidgetOrder } = useStore();
+  const {
+    objectives,
+    sites,
+    users,
+    currentUser,
+    hasPermission,
+    getScope,
+    reportConfig,
+    companyInfo,
+    isLearningMode,
+    toggleLearningMode,
+    setActiveSite,
+    dashboardWidgetOrder,
+    setDashboardWidgetOrder,
+    privacyMode
+  } = useStore();
+
   const canCreate = hasPermission(currentUser, 'tasks.create');
   const userScope = getScope(currentUser);
   const visibleSites = React.useMemo(() => getVisibleSites(sites, currentUser, userScope), [sites, currentUser, userScope]);
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [siteFilter, setSiteFilter] = useState('all');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'operations' | 'performance'>('operations');
+  const [listFilter, setListFilter] = useState<'all' | 'alerts'>('all');
 
-  const isManager = currentUser?.role === 'Admin' || currentUser?.role === 'Responsable Global' || currentUser?.role === 'Responsable Local';
+  const isManager =
+    currentUser?.role === 'Admin' ||
+    currentUser?.role === 'Responsable Global' ||
+    currentUser?.role === 'Responsable Local';
 
   const filteredObjectives = React.useMemo(() => {
     return (objectives || []).filter((t) => {
-      // Ignore Sourcing in Dashboard analytics
       if (t.type === 'Consultation Fournisseur') return false;
-
-      // 1. Périmètre RBAC dynamique & cloisonnement par site (C10)
       if (!canViewObjective(t, currentUser, userScope)) return false;
-
-      // 2. Filtre Manuel du Dashboard
-      const matchSite = siteFilter === 'all' || t.siteId === siteFilter;
-      return matchSite;
+      return siteFilter === 'all' || t.siteId === siteFilter;
     });
   }, [objectives, currentUser, userScope, siteFilter]);
 
-  const stats = React.useMemo(() => ({
-    total: filteredObjectives.length,
-    completed: filteredObjectives.filter(o => o.status === 'Terminé').length,
-    critical: filteredObjectives.filter(o => o.healthStatus === 'Critique').length,
-    inProgress: filteredObjectives.filter(o => o.status === 'En cours' || o.status === 'En validation').length,
-    healthRate: filteredObjectives.length > 0 
-      ? Math.round((filteredObjectives.filter(o => o.healthStatus === 'Stable').length / filteredObjectives.length) * 100)
-      : 100
-  }), [filteredObjectives]);
+  const stats = React.useMemo(
+    () => ({
+      total: filteredObjectives.length,
+      completed: filteredObjectives.filter((o) => o.status === 'Terminé').length,
+      critical: filteredObjectives.filter((o) => o.healthStatus === 'Critique').length,
+      inProgress: filteredObjectives.filter((o) => o.status === 'En cours' || o.status === 'En validation').length,
+      healthRate:
+        filteredObjectives.length > 0
+          ? Math.round((filteredObjectives.filter((o) => o.healthStatus === 'Stable').length / filteredObjectives.length) * 100)
+          : 100
+    }),
+    [filteredObjectives]
+  );
 
-  const healthData = React.useMemo(() => [
-    { name: 'Stable', value: filteredObjectives.filter(o => o.healthStatus === 'Stable').length, color: '#10b981' },
-    { name: 'Attention', value: filteredObjectives.filter(o => o.healthStatus === 'Attention').length, color: '#f59e0b' },
-    { name: 'Critique', value: filteredObjectives.filter(o => o.healthStatus === 'Critique').length, color: '#ef4444' },
-  ], [filteredObjectives]);
+  const healthData = React.useMemo(
+    () => [
+      { name: 'Stable', value: filteredObjectives.filter((o) => o.healthStatus === 'Stable').length, color: '#10b981' },
+      { name: 'Attention', value: filteredObjectives.filter((o) => o.healthStatus === 'Attention').length, color: '#f59e0b' },
+      { name: 'Critique', value: filteredObjectives.filter((o) => o.healthStatus === 'Critique').length, color: '#ef4444' }
+    ],
+    [filteredObjectives]
+  );
 
   const criticalAlerts = React.useMemo(() => {
-    return (filteredObjectives || [])
-      .filter(o => o.healthStatus === 'Critique' || (o.healthStatus === 'Attention' && new Date(o.dueDate) < new Date()))
+    return filteredObjectives
+      .filter((o) => o.healthStatus === 'Critique' || (o.healthStatus === 'Attention' && new Date(o.dueDate) < new Date()))
       .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
   }, [filteredObjectives]);
 
+  const displayedList = listFilter === 'alerts' ? criticalAlerts : filteredObjectives;
+
   const getDashboardTitle = () => {
-    if (viewMode === 'performance') return 'Intelligence & Performance Équipe';
+    if (viewMode === 'performance') return 'Performance & Analytique';
     switch (currentUser?.role) {
-      case 'Admin': return 'Pilotage Industriel (Admin)';
-      case 'Responsable Global': return 'Suivi Multi-Sites PUMA';
-      case 'Responsable Local': return 'Pilotage Opérationnel Site';
-      case 'Collaborateur': return 'Mon Plan de Charge';
-      default: return 'Tableau de bord';
+      case 'Admin':
+        return 'Pilotage Industriel';
+      case 'Responsable Global':
+        return 'Pilotage Multi-Sites';
+      case 'Responsable Local':
+        return 'Pilotage Opérationnel Site';
+      case 'Collaborateur':
+        return 'Mon Plan de Charge';
+      default:
+        return 'Tableau de bord';
     }
   };
 
@@ -86,56 +128,77 @@ export function Dashboard() {
     setDashboardWidgetOrder(items);
   };
 
+  const maskClass = privacyMode ? 'privacy-mask' : '';
+
   const renderWidget = (id: string) => {
     switch (id) {
       case 'healthRate':
         return (
-          <Card className="glass-panel relative overflow-hidden group border-emerald-500/20 h-full">
-            <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
-              <ShieldCheck className="w-16 h-16 text-emerald-500" />
-            </div>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Taux de Santé</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className={`text-4xl font-black ${stats.healthRate > 80 ? 'text-emerald-500' : 'text-amber-500'}`}>{stats.healthRate}%</div>
-              <p className="text-[10px] text-slate-600 mt-2 font-bold uppercase tracking-tighter">Opérations en zone verte</p>
+          <Card className="h-full hover:border-emerald-500/30">
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-400">Taux de santé</span>
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </div>
+              <div className={`mt-3 text-3xl font-semibold tracking-tight tabular-nums ${stats.healthRate >= 80 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-500'} ${maskClass}`}>
+                {stats.healthRate}%
+              </div>
+              <p className="mt-1 text-xs text-slate-400">Opérations en zone verte</p>
             </CardContent>
           </Card>
         );
       case 'inProgress':
         return (
-          <Card className="glass-panel border-blue-500/20 h-full">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-[10px] font-black text-slate-500 uppercase tracking-widest">En Traitement</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-4xl font-black text-blue-500">{stats.inProgress}</div>
-              <p className="text-[10px] text-slate-600 mt-2 font-bold uppercase tracking-tighter">Missions actives</p>
+          <Card className="h-full hover:border-blue-500/30">
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-400">En traitement</span>
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600 dark:text-blue-400">
+                  <Activity className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </div>
+              <div className={`mt-3 text-3xl font-semibold tracking-tight tabular-nums text-slate-50 ${maskClass}`}>
+                {stats.inProgress}
+              </div>
+              <p className="mt-1 text-xs text-slate-400">Missions actives sur {stats.total}</p>
             </CardContent>
           </Card>
         );
       case 'critical':
         return (
-          <Card className="glass-panel border-red-500/20 h-full">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-[10px] font-black text-red-500 uppercase tracking-widest">Alertes Critiques</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-4xl font-black text-red-500">{stats.critical}</div>
-              <p className="text-[10px] text-slate-600 mt-2 font-bold uppercase tracking-tighter">Action immédiate requise</p>
+          <Card className="h-full hover:border-red-500/30">
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-400">Alertes critiques</span>
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-red-500/12 text-red-600 dark:text-red-400">
+                  <AlertCircle className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </div>
+              <div className={`mt-3 text-3xl font-semibold tracking-tight tabular-nums ${stats.critical > 0 ? 'text-red-500' : 'text-slate-50'} ${maskClass}`}>
+                {stats.critical}
+              </div>
+              <p className="mt-1 text-xs text-slate-400">
+                {stats.critical > 0 ? 'Action prioritaire requise' : 'Aucune alerte critique'}
+              </p>
             </CardContent>
           </Card>
         );
       case 'completed':
         return (
-          <Card className="glass-panel h-full">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Score de Livraison</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-4xl font-black text-slate-50">{stats.completed}</div>
-              <p className="text-[10px] text-slate-600 mt-2 font-bold uppercase tracking-tighter">Opérations atteintes (MTD)</p>
+          <Card className="h-full hover:border-[var(--surface-hairline-strong)]">
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-400">Opérations atteintes</span>
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--surface-subtle)] text-slate-300">
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </div>
+              <div className={`mt-3 text-3xl font-semibold tracking-tight tabular-nums text-slate-50 ${maskClass}`}>
+                {stats.completed}
+              </div>
+              <p className="mt-1 text-xs text-slate-400">Livrées sur la période</p>
             </CardContent>
           </Card>
         );
@@ -145,162 +208,163 @@ export function Dashboard() {
   };
 
   return (
-    <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 pb-12">
-      {/* Header Section */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 border-b border-slate-800 pb-8">
-        <div>
-          <h1 className="text-3xl font-black tracking-tighter text-slate-50 uppercase">{getDashboardTitle()}</h1>
-          <p className="text-slate-500 mt-1 font-medium italic">
-            {viewMode === 'performance' ? 'Analyse de rentabilité et benchmarking inter-sites' : 'Performance industrielle & Santé des opérations opérationnelles'}
+    <div className="space-y-6 pb-8 animate-in fade-in duration-300">
+      {/* Compact Cockpit Header */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">{getDashboardTitle()}</h1>
+          <p className="mt-1 text-sm text-slate-400">
+            {viewMode === 'performance'
+              ? 'Suivi SLA, temps de cycle et benchmarking inter-sites'
+              : 'Vue synthétique des opérations actives et alertes prioritaires'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
-          {/* Dual Dashboard Switcher for Managers */}
+        <div className="flex flex-wrap items-center gap-2.5">
           {isManager && (
-            <div className="flex items-center gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800">
-              <button 
-                onClick={toggleLearningMode}
-                className={`p-2 rounded-lg transition-all flex items-center gap-2 group ${
-                  isLearningMode ? 'bg-blue-500 text-white shadow-[0_0_15px_rgba(59,130,246,0.5)]' : 'text-slate-500 hover:text-slate-300'
-                }`}
-                title={isLearningMode ? "Désactiver le Mode Apprentissage" : "Activer le Mode Apprentissage"}
-              >
-                <GraduationCap className={`w-4 h-4 ${isLearningMode ? 'animate-pulse' : ''}`} />
-                <span className="text-[10px] font-black uppercase tracking-widest hidden md:block">Guide</span>
-              </button>
-
-              <div className="w-px h-4 bg-slate-800 mx-1" />
-
-              <button 
+            <div className="liquid-pill inline-flex items-center rounded-xl p-1">
+              <button
+                type="button"
                 onClick={() => setViewMode('operations')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${
-                  viewMode === 'operations' ? 'bg-emerald-500 text-emerald-950 shadow-[0_0_20px_rgba(16,185,129,0.3)]' : 'text-slate-500 hover:text-slate-300'
+                className={`flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
+                  viewMode === 'operations'
+                    ? 'bg-[var(--surface-glass-strong)] text-slate-50 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-100'
                 }`}
               >
-                <LayoutGrid className="w-3.5 h-3.5" /> Opérations
+                <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                Opérations
               </button>
-              <button 
+              <button
+                type="button"
                 onClick={() => setViewMode('performance')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${
-                  viewMode === 'performance' ? 'bg-blue-500 text-blue-950 shadow-[0_0_20px_rgba(59,130,246,0.3)]' : 'text-slate-500 hover:text-slate-300'
+                className={`flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
+                  viewMode === 'performance'
+                    ? 'bg-[var(--surface-glass-strong)] text-slate-50 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-100'
                 }`}
               >
-                <BarChart3 className="w-3.5 h-3.5" /> Performance
+                <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
+                Performance
+              </button>
+              <button
+                type="button"
+                onClick={toggleLearningMode}
+                aria-pressed={isLearningMode}
+                title={isLearningMode ? 'Désactiver le mode guide' : 'Activer le mode guide'}
+                className={`ml-1 flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
+                  isLearningMode ? 'bg-blue-500/15 text-blue-500' : 'text-slate-400 hover:text-slate-100'
+                }`}
+              >
+                <GraduationCap className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           )}
 
-          <div className="flex items-center gap-3">
-            {viewMode === 'operations' && (
-              <select
-                title="Filtrer par site"
-                value={siteFilter}
-                onChange={(e) => setSiteFilter(e.target.value)}
-                className="bg-slate-900 border border-slate-800 rounded-lg px-4 py-2 text-xs font-bold uppercase tracking-widest text-slate-400 focus:ring-2 focus:ring-emerald-500/50"
-              >
-                <option value="all">Tous mes sites ({visibleSites.length})</option>
-                {visibleSites.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            
-            {/* Multi-Site Active Selector for User Session */}
-            {currentUser?.siteIds && currentUser.siteIds.length > 1 && (
-              <div className="flex items-center gap-2 px-4 py-2 bg-slate-950 border border-emerald-500/30 rounded-xl">
-                <span className="text-[8px] font-black text-emerald-500 uppercase">Site Actif</span>
-                <select
-                  title="Changer de site actif"
-                  value={currentUser.siteId}
-                  onChange={(e) => setActiveSite(e.target.value)}
-                  className="bg-transparent border-none text-[10px] font-black text-slate-200 uppercase outline-none cursor-pointer"
-                >
-                  {sites.filter(s => currentUser.siteIds?.includes(s.id)).map(s => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-            
-            {isManager && (
-              <button
-                onClick={() => generateCOMEXReport(filteredObjectives, visibleSites, users, reportConfig, companyInfo)}
-                className="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 border border-slate-700"
-              >
-                <FileText className="w-3.5 h-3.5 text-blue-400" />
-                Rapport COMEX
-              </button>
-            )}
+          {viewMode === 'operations' && visibleSites.length > 0 && (
+            <select
+              aria-label="Filtrer par site"
+              value={siteFilter}
+              onChange={(e) => setSiteFilter(e.target.value)}
+              className="h-10 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-glass)] px-3.5 text-sm text-slate-200 focus:border-emerald-500/50 focus:outline-none"
+            >
+              <option value="all">Tous mes sites ({visibleSites.length})</option>
+              {visibleSites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          )}
 
-            {currentUser?.role === 'Collaborateur' && (
-              <button
-                onClick={() => {
-                  const nextTask = filteredObjectives.find(o => o.status === 'En cours') || filteredObjectives.find(o => o.status === 'Nouveau');
-                  if (nextTask) setFocusTaskId(nextTask.id);
-                  else alert("Aucune tâche en cours ou à démarrer !");
-                }}
-                className="bg-blue-500 hover:bg-blue-400 text-blue-950 px-6 py-2 rounded-lg text-xs font-black uppercase tracking-widest transition-all glow-blue border border-blue-400/50 flex items-center gap-2"
-              >
-                <Zap className="w-4 h-4" /> Mode Focus
-              </button>
-            )}
+          {currentUser?.siteIds && currentUser.siteIds.length > 1 && (
+            <select
+              aria-label="Changer de site actif"
+              value={currentUser.siteId || ''}
+              onChange={(e) => setActiveSite(e.target.value)}
+              className="h-10 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-700 dark:text-emerald-300 focus:outline-none"
+            >
+              {visibleSites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  Actif : {s.name}
+                </option>
+              ))}
+            </select>
+          )}
 
-            {canCreate && (
-              <button
-                onClick={() => setIsModalOpen(true)}
-                className="bg-emerald-500 hover:bg-emerald-400 text-emerald-950 px-6 py-2 rounded-lg text-xs font-black uppercase tracking-widest transition-all glow-emerald hover:glow-emerald-strong border border-emerald-400/50"
-              >
-                + Nouvelle Opération
-              </button>
-            )}
-          </div>
+          {isManager && (
+            <Button
+              variant="outline"
+              onClick={() => generateCOMEXReport(filteredObjectives, visibleSites, users, reportConfig, companyInfo)}
+            >
+              <FileText className="h-4 w-4 text-blue-500" aria-hidden="true" />
+              Rapport COMEX
+            </Button>
+          )}
+
+          {currentUser?.role === 'Collaborateur' && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                const nextTask =
+                  filteredObjectives.find((o) => o.status === 'En cours') ||
+                  filteredObjectives.find((o) => o.status === 'Nouveau');
+                if (nextTask) setFocusTaskId(nextTask.id);
+              }}
+            >
+              <Zap className="h-4 w-4 text-blue-500" aria-hidden="true" />
+              Mode Focus
+            </Button>
+          )}
+
+          {canCreate && (
+            <Button onClick={() => setIsModalOpen(true)}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Nouvelle opération
+            </Button>
+          )}
         </div>
       </div>
 
       <AnimatePresence mode="wait">
         {viewMode === 'performance' ? (
-          <motion.div 
+          <motion.div
             key="perf"
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -20 }}
-            transition={{ duration: 0.3 }}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2 }}
+            className="space-y-6"
           >
             <PerformanceDashboard />
+            {isManager && <PerformanceInsights />}
           </motion.div>
         ) : (
-          <motion.div 
+          <motion.div
             key="ops"
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 20 }}
-            transition={{ duration: 0.3 }}
-            className="space-y-8"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2 }}
+            className="space-y-6"
           >
-            {/* KPI Cards */}
+            {/* 4 Draggable KPI Cards */}
             <DragDropContext onDragEnd={handleDragEnd}>
               <Droppable droppableId="kpi-cards" direction="horizontal">
                 {(provided) => (
                   <div
                     ref={provided.innerRef}
                     {...provided.droppableProps}
-                    className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6"
+                    className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
                   >
                     {dashboardWidgetOrder.map((id, index) => (
                       <Draggable key={id} draggableId={id} index={index}>
-                        {(provided, snapshot) => (
+                        {(dragProvided, snapshot) => (
                           <div
-                            ref={provided.innerRef}
-                            {...provided.draggableProps}
-                            {...provided.dragHandleProps}
-                            className={`transition-shadow ${snapshot.isDragging ? 'shadow-2xl z-50 ring-2 ring-emerald-500/20' : ''}`}
-                            style={{
-                              ...provided.draggableProps.style,
-                              cursor: 'grab'
-                            }}
+                            ref={dragProvided.innerRef}
+                            {...dragProvided.draggableProps}
+                            {...dragProvided.dragHandleProps}
+                            className={`cursor-grab active:cursor-grabbing ${snapshot.isDragging ? 'z-50 scale-[1.01]' : ''}`}
                           >
                             {renderWidget(id)}
                           </div>
@@ -313,224 +377,208 @@ export function Dashboard() {
               </Droppable>
             </DragDropContext>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Health Chart */}
-              <Card className="glass-panel">
-                <CardHeader>
-                  <CardTitle className="text-sm font-bold text-slate-200 uppercase tracking-widest">Répartition Santé (Global)</CardTitle>
-                </CardHeader>
-                <CardContent className="h-[250px] flex items-center justify-center relative">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={healthData}
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={60}
-                        outerRadius={80}
-                        paddingAngle={5}
-                        dataKey="value"
-                      >
-                        {healthData.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={entry.color} stroke="none" />
-                        ))}
-                      </Pie>
-                      <Tooltip 
-                        contentStyle={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px' }}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                    <span className="text-[10px] text-slate-500 font-bold uppercase">Index</span>
-                    <Activity className="w-5 h-5 text-emerald-500" />
+            {/* Primary Asymmetric Cockpit: Missions List + Health Summary */}
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+              <Card className="lg:col-span-8 flex flex-col">
+                <CardHeader className="flex flex-col gap-3 border-b border-[var(--surface-hairline)] pb-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <CardTitle>Flux opérationnel</CardTitle>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      Cliquez sur une mission pour ouvrir le tiroir de suivi détaillé
+                    </p>
                   </div>
+                  <div className="liquid-pill inline-flex self-start rounded-xl p-1">
+                    <button
+                      type="button"
+                      onClick={() => setListFilter('all')}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                        listFilter === 'all'
+                          ? 'bg-[var(--surface-glass-strong)] text-slate-50 shadow-sm'
+                          : 'text-slate-400 hover:text-slate-100'
+                      }`}
+                    >
+                      Toutes ({filteredObjectives.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setListFilter('alerts')}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                        listFilter === 'alerts'
+                          ? 'bg-red-500/15 text-red-500'
+                          : 'text-slate-400 hover:text-slate-100'
+                      }`}
+                    >
+                      Alertes ({criticalAlerts.length})
+                    </button>
+                  </div>
+                </CardHeader>
+
+                <CardContent className="p-2 sm:p-3">
+                  {displayedList.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-14 text-center">
+                      <CheckCircle2 className="mb-3 h-10 w-10 text-emerald-500/40" aria-hidden="true" />
+                      <p className="text-sm font-medium text-slate-200">
+                        {listFilter === 'alerts' ? 'Aucune alerte prioritaire' : 'Aucune opération dans ce périmètre'}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-400">
+                        {listFilter === 'alerts'
+                          ? 'Toutes les opérations actives respectent les délais SLA.'
+                          : 'Créez une nouvelle opération ou élargissez le filtre de site.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[var(--surface-hairline)]">
+                      {displayedList.slice(0, 8).map((obj) => {
+                        const assignee = users.find((u) => u.id === obj.assigneeId);
+                        const site = sites.find((s) => s.id === obj.siteId);
+                        const isOverdue = new Date(obj.dueDate) < new Date() && obj.status !== 'Terminé';
+
+                        return (
+                          <button
+                            key={obj.id}
+                            type="button"
+                            onClick={() => setSelectedTaskId(obj.id)}
+                            className="group flex w-full items-center gap-4 rounded-xl px-3 py-3.5 text-left transition-colors hover:bg-[var(--surface-subtle)]"
+                          >
+                            <span
+                              className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                                obj.healthStatus === 'Critique'
+                                  ? 'bg-red-500'
+                                  : obj.healthStatus === 'Attention'
+                                    ? 'bg-amber-500'
+                                    : 'bg-emerald-500'
+                              }`}
+                            />
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="truncate text-sm font-medium text-slate-50 transition-colors group-hover:text-emerald-500">
+                                  {obj.title}
+                                </span>
+                                {obj.priority === 'Urgent' && <Badge variant="destructive">Urgent</Badge>}
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+                                <span>{obj.type}</span>
+                                {site && <span>· {site.name}</span>}
+                                {assignee && <span>· {assignee.name}</span>}
+                              </div>
+                            </div>
+
+                            <div className="hidden shrink-0 items-center gap-3 sm:flex">
+                              <Badge
+                                variant={
+                                  obj.status === 'Terminé'
+                                    ? 'success'
+                                    : obj.status === 'Bloqué' || obj.status === 'En retard'
+                                      ? 'destructive'
+                                      : obj.status === 'En validation'
+                                        ? 'warning'
+                                        : 'secondary'
+                                }
+                              >
+                                {obj.status}
+                              </Badge>
+
+                              <div className="flex min-w-[84px] items-center justify-end gap-1.5 text-xs tabular-nums">
+                                <Clock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                                <span className={isOverdue ? 'font-medium text-red-500' : 'text-slate-400'}>
+                                  {format(new Date(obj.dueDate), 'dd MMM', { locale: fr })}
+                                </span>
+                              </div>
+
+                              <Avatar className="h-7 w-7 border border-[var(--surface-hairline)]">
+                                <AvatarImage src={assignee?.avatar} />
+                                <AvatarFallback className="text-[10px]">
+                                  {assignee?.name?.charAt(0) || '?'}
+                                </AvatarFallback>
+                              </Avatar>
+                            </div>
+
+                            <ChevronRight
+                              className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-slate-200"
+                              aria-hidden="true"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 
-              {/* Recent Objectives */}
-              <Card className="lg:col-span-2 glass-panel">
-                <CardHeader className="flex flex-row items-center justify-between">
-                  <CardTitle className="text-sm font-bold text-slate-200 uppercase tracking-widest">Dernières Missions Lancées</CardTitle>
-                  <Zap className="w-4 h-4 text-amber-500" />
+              <Card className="lg:col-span-4 flex flex-col justify-between">
+                <CardHeader className="border-b border-[var(--surface-hairline)] pb-4">
+                  <CardTitle>Répartition santé</CardTitle>
+                  <p className="mt-0.5 text-xs text-slate-400">État global du périmètre filtré</p>
                 </CardHeader>
-                <CardContent className="space-y-4">
-                  {filteredObjectives.slice(0, 5).map((obj) => (
-                    <div
-                      key={obj.id}
-                      onClick={() => setSelectedTaskId(obj.id)}
-                      className="flex items-center gap-4 p-4 rounded-xl glass-panel hover:glass-panel-active transition-all cursor-pointer group"
-                    >
-                      <div className={`w-1.5 h-8 rounded-full ${
-                        obj.healthStatus === 'Critique' ? 'bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.3)]' : 
-                        obj.healthStatus === 'Attention' ? 'bg-amber-500' : 'bg-emerald-500'
-                      }`} />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="text-[9px] font-mono text-slate-600">#{obj.id.toUpperCase()}</span>
-                          <span className="text-[9px] font-bold text-slate-500 uppercase tracking-tighter">{obj.type}</span>
-                        </div>
-                        <p className="text-sm font-bold text-slate-200 group-hover:text-emerald-400 transition-colors truncate">{obj.title}</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">{obj.status}</p>
-                        <p className="text-[10px] text-slate-600 mt-1 font-medium italic">{format(new Date(obj.dueDate), 'dd MMM yyyy')}</p>
-                      </div>
+                <CardContent className="flex flex-1 flex-col justify-between pt-5">
+                  <div className="relative flex h-[210px] items-center justify-center">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={healthData}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={62}
+                          outerRadius={84}
+                          paddingAngle={4}
+                          dataKey="value"
+                        >
+                          {healthData.map((entry, index) => (
+                            <Cell key={`cell-${index}`} fill={entry.color} stroke="none" />
+                          ))}
+                        </Pie>
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: 'var(--popover)',
+                            border: '1px solid var(--surface-hairline-strong)',
+                            borderRadius: '12px',
+                            color: 'var(--popover-foreground)',
+                            fontSize: '12px'
+                          }}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                      <span className={`text-2xl font-semibold tabular-nums text-slate-50 ${maskClass}`}>
+                        {stats.healthRate}%
+                      </span>
+                      <span className="text-[11px] text-slate-400">Santé</span>
                     </div>
-                  ))}
+                  </div>
+
+                  <div className="mt-4 space-y-2.5 border-t border-[var(--surface-hairline)] pt-4">
+                    {healthData.map((item) => (
+                      <div key={item.name} className="flex items-center justify-between text-sm">
+                        <span className="flex items-center gap-2 text-slate-300">
+                          <span
+                            className={`h-2.5 w-2.5 rounded-full ${
+                              item.name === 'Stable'
+                                ? 'bg-emerald-500'
+                                : item.name === 'Attention'
+                                  ? 'bg-amber-500'
+                                  : 'bg-red-500'
+                            }`}
+                          />
+                          {item.name}
+                        </span>
+                        <span className={`font-medium tabular-nums text-slate-50 ${maskClass}`}>{item.value}</span>
+                      </div>
+                    ))}
+                  </div>
                 </CardContent>
               </Card>
             </div>
-
-            {isManager && criticalAlerts.length > 0 && (
-              <section className="space-y-4">
-                <div className="flex items-center gap-3 px-1">
-                  <div className="w-8 h-8 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center justify-center">
-                    <AlertCircle className="w-5 h-5 text-red-500" />
-                  </div>
-                  <h3 className="text-lg font-black text-slate-100 uppercase tracking-tighter flex items-center">
-                    Alertes de Pilotage Prioritaires
-                    <InfoTooltip 
-                      title="Alertes Critiques"
-                      definition="Tâches bloquées ou ayant dépassé le délai SLA."
-                      impact="Nécessite une intervention immédiate pour éviter un arrêt de production."
-                    />
-                  </h3>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {criticalAlerts.slice(0, 6).map(obj => {
-                    const assignee = users.find(u => u.id === obj.assigneeId);
-                    return (
-                      <Card 
-                        key={obj.id} 
-                        onClick={() => setSelectedTaskId(obj.id)}
-                        className="bg-slate-950/40 border-red-500/20 hover:border-red-500/40 transition-all cursor-pointer group"
-                      >
-                        <CardContent className="p-5">
-                          <div className="flex items-center justify-between mb-4">
-                            <Badge variant="destructive" className="text-[8px] font-black uppercase tracking-widest">Critique</Badge>
-                            <span className="text-[10px] font-mono text-slate-600">#{obj.id.toUpperCase()}</span>
-                          </div>
-                          <h4 className="text-sm font-bold text-slate-200 mb-2 group-hover:text-red-400 transition-colors">{obj.title}</h4>
-                          <div className="flex items-center gap-3 mt-4 pt-4 border-t border-slate-900">
-                            <Avatar className="w-6 h-6 border border-slate-800">
-                              <AvatarImage src={assignee?.avatar} />
-                              <AvatarFallback className="text-[10px]">{assignee?.name.charAt(0)}</AvatarFallback>
-                            </Avatar>
-                            <div className="flex-1 min-w-0 text-right">
-                              <p className="text-[10px] text-red-500/70 font-bold uppercase">Échéance</p>
-                              <p className="text-[11px] font-black text-red-500">{format(new Date(obj.dueDate), 'dd/MM/yy')}</p>
-                            </div>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-
-            <section className="space-y-8">
-              <div className="flex items-center justify-between mb-8">
-                <div className="flex items-center gap-3">
-                  <ShieldCheck className="w-6 h-6 text-emerald-500" />
-                  <div>
-                    <h2 className="text-xl font-bold text-slate-50 flex items-center">
-                      Suivi Opérationnel
-                      <InfoTooltip 
-                        title="Liste des Tâches"
-                        definition="Vue d'ensemble de tous les flux d'achats et de maintenance en cours."
-                        impact="Garantit une visibilité totale sur chaque étape du processus."
-                      />
-                    </h2>
-                    <p className="text-sm text-slate-500">Pilotage des flux en temps réel</p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {filteredObjectives.map((obj, i) => {
-                    const assignee = users.find(u => u.id === obj.assigneeId);
-                    return (
-                      <motion.div
-                        key={obj.id}
-                        initial={{ opacity: 0, y: 20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: i * 0.05 }}
-                      >
-                        <Card 
-                          onClick={() => setSelectedTaskId(obj.id)}
-                          className="bg-slate-900/40 border-slate-800 hover:border-slate-700 transition-all cursor-pointer group hover:bg-slate-800/20"
-                        >
-                          <CardContent className="p-6">
-                            <div className="flex items-center justify-between mb-4">
-                              <Badge variant="outline" className="text-[9px] font-black uppercase tracking-tight bg-slate-950/50 border-slate-800">
-                                {obj.type}
-                              </Badge>
-                              <div className="flex items-center gap-2">
-                                <span className={`w-2 h-2 rounded-full ${
-                                  obj.healthStatus === 'Critique' ? 'bg-red-500' : 
-                                  obj.healthStatus === 'Attention' ? 'bg-amber-500' : 'bg-emerald-500'
-                                } shadow-[0_0_8px_currentColor]`} />
-                                <span className="text-[10px] font-black text-slate-600">#{obj.id.toUpperCase()}</span>
-                              </div>
-                            </div>
-
-                            <h3 className="text-sm font-bold text-slate-200 mb-6 line-clamp-2 min-h-[40px] group-hover:text-blue-400 transition-colors">
-                              {obj.title}
-                            </h3>
-
-                            <div className="flex items-center justify-between pt-6 border-t border-slate-800/50">
-                              <div className="flex items-center gap-3">
-                                <Avatar className="w-8 h-8 border border-slate-800 group-hover:border-blue-500/50 transition-colors">
-                                  <AvatarImage src={assignee?.avatar} />
-                                  <AvatarFallback className="text-[10px] font-black bg-slate-950">{assignee?.name.charAt(0)}</AvatarFallback>
-                                </Avatar>
-                                <div>
-                                  <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">{assignee?.name.split(' ')[0]}</p>
-                                  <p className="text-[9px] font-bold text-slate-600">{assignee?.department}</p>
-                                </div>
-                              </div>
-                              <div className="text-right">
-                                <p className="text-[9px] font-black text-slate-600 uppercase tracking-widest">Échéance</p>
-                                <p className="text-[11px] font-black text-slate-400">{format(new Date(obj.dueDate), 'dd/MM/yy')}</p>
-                              </div>
-                            </div>
-                          </CardContent>
-                        </Card>
-                      </motion.div>
-                    );
-                  })}
-              </div>
-            </section>
-
-            {isManager && (
-              <section className="space-y-6 pt-12 border-t border-slate-800/50">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-950/50 border border-emerald-500/40 flex items-center justify-center glow-emerald">
-                    <Activity className="w-6 h-6 text-emerald-500" />
-                  </div>
-                  <div>
-                    <h3 className="text-xl font-black text-slate-50 uppercase tracking-tighter">Analytique de Performance Opérationnelle</h3>
-                    <p className="text-xs text-slate-500 font-medium italic">Métriques avancées de cycle et respect des SLA par unité.</p>
-                  </div>
-                </div>
-                <PerformanceInsights />
-              </section>
-            )}
           </motion.div>
         )}
       </AnimatePresence>
 
       <NewTaskModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
       <TaskDetailsModal taskId={selectedTaskId} isOpen={!!selectedTaskId} onClose={() => setSelectedTaskId(null)} />
-      
+
       <AnimatePresence>
-        {focusTaskId && (
-          <FocusModeView 
-            task={objectives.find(o => o.id === focusTaskId)!} 
-            onClose={() => setFocusTaskId(null)} 
-          />
+        {focusTaskId && objectives.find((o) => o.id === focusTaskId) && (
+          <FocusModeView task={objectives.find((o) => o.id === focusTaskId)!} onClose={() => setFocusTaskId(null)} />
         )}
       </AnimatePresence>
     </div>

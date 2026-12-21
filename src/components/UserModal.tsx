@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
-import { X, KeyRound } from 'lucide-react';
+import { KeyRound } from 'lucide-react';
 import { User, PermissionAction } from '../types';
 import { useStore } from '../store/useStore';
+import { Drawer } from './ui/Drawer';
+import { Button } from './ui/button';
 
 interface UserModalProps {
   isOpen: boolean;
@@ -178,18 +180,25 @@ export function UserModal({ isOpen, onClose, user }: UserModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50">
-      <div className="bg-slate-900 border border-slate-800 rounded-xl w-full max-w-md shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 max-h-[90vh] flex flex-col">
-        <div className="flex items-center justify-between p-4 border-b border-slate-800 bg-slate-950/50 shrink-0">
-          <h2 className="text-lg font-semibold text-slate-50">
-            {user ? "Modifier l'utilisateur" : 'Nouvel utilisateur'}
-          </h2>
-          <button onClick={onClose} title="Fermer" className="text-slate-400 hover:text-slate-200 transition-colors">
-            <X className="w-5 h-5" />
-          </button>
+    <Drawer
+      isOpen={isOpen}
+      onClose={onClose}
+      size="md"
+      title={user ? "Modifier l'utilisateur" : 'Nouvel utilisateur'}
+      subtitle={user ? user.email : 'Compte local sécurisé (bcryptjs)'}
+      footer={
+        <div className="flex justify-end gap-3">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Annuler
+          </Button>
+          <Button type="submit" form="user-drawer-form" disabled={isSubmitting}>
+            {user ? 'Enregistrer' : "Créer l'utilisateur"}
+          </Button>
         </div>
-
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto flex-1 custom-scrollbar">
+      }
+      bodyClassName="p-6"
+    >
+      <form id="user-drawer-form" onSubmit={handleSubmit} className="space-y-4">
           {formError && (
             <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-md text-xs text-red-400">{formError}</div>
           )}
@@ -391,24 +400,7 @@ export function UserModal({ isOpen, onClose, user }: UserModalProps) {
             </div>
           )}
 
-          <div className="pt-4 flex justify-end gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-slate-50 transition-colors"
-            >
-              Annuler
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="px-4 py-2 text-sm font-medium bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-slate-50 rounded-md transition-colors shadow-[0_0_15px_rgba(16,185,129,0.3)]"
-            >
-              {user ? 'Enregistrer' : "Créer l'utilisateur"}
-            </button>
-          </div>
         </form>
-      </div>
-    </div>
+    </Drawer>
   );
 }

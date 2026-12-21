@@ -2,28 +2,42 @@ import React, { useState } from 'react';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import { useStore } from '../store/useStore';
 import { ObjectiveStatus, Objective } from '../types';
-import { Card, CardContent } from '../components/ui/card';
 import { Badge } from '../components/ui/badge';
+import { Button } from '../components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '../components/ui/avatar';
-import { Calendar as CalendarIcon, Activity } from 'lucide-react';
+import { Calendar as CalendarIcon, Activity, Plus, Play, Check, AlertTriangle } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { NewTaskModal } from '../components/NewTaskModal';
 import { TaskDetailsModal } from '../components/TaskDetailsModal';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { canViewObjective, getVisibleSites } from '../lib/scope';
 
-const columns: { id: ObjectiveStatus; title: string; color: string }[] = [
-  { id: 'Nouveau', title: 'Nouveau', color: 'bg-slate-500' },
-  { id: 'En cours', title: 'En cours', color: 'bg-blue-500' },
-  { id: 'En validation', title: 'Validation', color: 'bg-amber-500' },
-  { id: 'Terminé', title: 'Atteint', color: 'bg-emerald-500' }
+const columns: { id: ObjectiveStatus; title: string; dotColor: string }[] = [
+  { id: 'Nouveau', title: 'Nouveau', dotColor: 'bg-slate-400' },
+  { id: 'En cours', title: 'En cours', dotColor: 'bg-blue-500' },
+  { id: 'En validation', title: 'Validation', dotColor: 'bg-amber-500' },
+  { id: 'Terminé', title: 'Atteint', dotColor: 'bg-emerald-500' }
 ];
 
 export function Kanban() {
-  const { objectives, updateObjectiveStatus, users, sites, searchQuery, currentUser, hasPermission, getScope, kanbanFilters, setKanbanFilters } = useStore();
+  const {
+    objectives,
+    updateObjectiveStatus,
+    users,
+    sites,
+    searchQuery,
+    currentUser,
+    hasPermission,
+    getScope,
+    kanbanFilters,
+    setKanbanFilters
+  } = useStore();
+
   const [localObjectives, setLocalObjectives] = useState<Objective[]>(objectives || []);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [blockTargetId, setBlockTargetId] = useState<string | null>(null);
 
   const userScope = getScope(currentUser);
   const visibleSites = React.useMemo(() => getVisibleSites(sites, currentUser, userScope), [sites, currentUser, userScope]);
@@ -40,14 +54,11 @@ export function Kanban() {
 
   const onDragEnd = (result: DropResult) => {
     if (!canEdit) return;
-
     const { destination, source, draggableId } = result;
-
     if (!destination) return;
     if (destination.droppableId === source.droppableId && destination.index === source.index) return;
 
     const newStatus = destination.droppableId as ObjectiveStatus;
-
     const newObjectives = Array.from(localObjectives);
     const index = newObjectives.findIndex((o) => o.id === draggableId);
     if (index > -1) {
@@ -55,42 +66,39 @@ export function Kanban() {
       newObjectives.splice(index, 1);
       newObjectives.splice(destination.index, 0, moved);
       setLocalObjectives(newObjectives);
-
       updateObjectiveStatus(draggableId, newStatus);
     }
   };
 
-  const getPriorityColor = (priority: string) => {
+  const getPriorityVariant = (priority: string): 'destructive' | 'warning' | 'secondary' | 'outline' => {
     switch (priority) {
-      case 'Urgent': return 'destructive';
-      case 'Haute': return 'warning';
-      case 'Normale': return 'secondary';
-      default: return 'outline';
+      case 'Urgent':
+        return 'destructive';
+      case 'Haute':
+        return 'warning';
+      case 'Normale':
+        return 'secondary';
+      default:
+        return 'outline';
     }
   };
 
   const displayObjectives = React.useMemo(() => {
     return (localObjectives || []).filter((t) => {
-      // Strict exclusion of Sourcing (Consultation Fournisseur) from Kanban
       if (t.type === 'Consultation Fournisseur') return false;
-
-      // C10: Align strictly with dynamic RBAC site isolation scope
       if (!canViewObjective(t, currentUser, userScope)) return false;
-
       if (siteFilter !== 'all' && t.siteId !== siteFilter) return false;
       if (searchQuery) {
         const query = searchQuery.toLowerCase();
         const site = (sites || []).find((s) => s.id === t.siteId);
         const assignee = (users || []).find((u) => u.id === t.assigneeId);
-        const matchesTitle = t.title.toLowerCase().includes(query);
-        const matchesDesc = (t.description || '').toLowerCase().includes(query);
-        const matchesSite = (site?.name || '').toLowerCase().includes(query);
-        const matchesAssignee = (assignee?.name || '').toLowerCase().includes(query);
-        const matchesId = t.id.toLowerCase().includes(query);
-
-        if (!matchesTitle && !matchesDesc && !matchesSite && !matchesAssignee && !matchesId) {
-          return false;
-        }
+        const matches =
+          t.title.toLowerCase().includes(query) ||
+          (t.description || '').toLowerCase().includes(query) ||
+          (site?.name || '').toLowerCase().includes(query) ||
+          (assignee?.name || '').toLowerCase().includes(query) ||
+          t.id.toLowerCase().includes(query);
+        if (!matches) return false;
       }
       return true;
     });
@@ -107,18 +115,20 @@ export function Kanban() {
   }, [displayObjectives]);
 
   return (
-    <div className="h-full flex flex-col space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-      <div className="flex items-center justify-between">
+    <div className="flex h-full min-h-0 flex-col gap-5 animate-in fade-in duration-300">
+      {/* Header */}
+      <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-50">Gestion de Flux (Kanban)</h1>
-          <p className="text-slate-400 mt-1">Pilotez vos opérations industrielles par glisser-déposer</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">Flux Kanban</h1>
+          <p className="mt-1 text-sm text-slate-400">Pilotez l'avancement par glisser-déposer — zéro débordement horizontal</p>
         </div>
-        <div className="flex items-center gap-2">
+
+        <div className="flex flex-wrap items-center gap-2.5">
           <select
-            title="Filtrer par site"
+            aria-label="Filtrer par site"
             value={siteFilter}
             onChange={(e) => setSiteFilter(e.target.value)}
-            className="bg-slate-900 border border-slate-800 rounded-md px-3 py-1.5 text-sm text-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 hidden sm:block"
+            className="h-10 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-glass)] px-3.5 text-sm text-slate-200 focus:border-emerald-500/50 focus:outline-none"
           >
             <option value="all">Tous mes sites ({visibleSites.length})</option>
             {visibleSites.map((s) => (
@@ -127,191 +137,207 @@ export function Kanban() {
               </option>
             ))}
           </select>
+
           {canCreate && (
-            <button
-              onClick={() => setIsModalOpen(true)}
-              className="bg-emerald-500/10 text-emerald-600 border border-emerald-500/50 hover:bg-emerald-500/20 px-4 py-2 rounded-md text-sm font-medium transition-colors shadow-[0_0_15px_rgba(16,185,129,0.2)]"
-            >
-              + Nouvelle Opération
-            </button>
+            <Button onClick={() => setIsModalOpen(true)}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Nouvelle opération
+            </Button>
           )}
         </div>
       </div>
 
-      <div className="flex-1 overflow-x-auto pb-4">
-        {displayObjectives.length === 0 ? (
-          <div className="flex flex-col items-center justify-center p-12 text-center h-full bg-slate-900/50 border border-dashed border-slate-700 rounded-xl max-w-2xl mt-12 mb-auto mx-auto w-full">
-            <h3 className="text-xl font-semibold text-slate-200">Aucune opération trouvée</h3>
-            <p className="text-slate-400 mt-2">
-              {searchQuery
-                ? `Aucun résultat pour "${searchQuery}" avec le site sélectionné.`
-                : "Vous n'avez pas encore d'opérations."}
-            </p>
-          </div>
-        ) : (
-          <DragDropContext onDragEnd={onDragEnd}>
-            <div className="flex gap-6 h-full items-start min-w-max">
-              {columns.map((column) => {
-                const columnTasks = objectivesByColumn[column.id] || [];
-                return (
-                  <div key={column.id} className="w-80 flex flex-col h-full max-h-full">
-                    <div className="flex items-center justify-between mb-4 px-1">
-                      <div className="flex items-center gap-2">
-                        <div className={`w-2.5 h-2.5 rounded-full ${column.color} shadow-[0_0_8px_rgba(255,255,255,0.2)]`} />
-                        <h3 className="font-bold text-sm uppercase tracking-widest text-slate-400">{column.title}</h3>
-                      </div>
-                      <Badge variant="secondary" className="bg-slate-800 text-slate-400 text-[10px]">
-                        {columnTasks.length}
-                      </Badge>
+      {/* Independent-Scroll 4-Column Cockpit Grid (fits cleanly inside viewport) */}
+      <div className="min-h-0 flex-1">
+        <DragDropContext onDragEnd={onDragEnd}>
+          <div className="grid h-full min-h-[480px] grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+            {columns.map((column) => {
+              const columnTasks = objectivesByColumn[column.id] || [];
+              return (
+                <div
+                  key={column.id}
+                  className="liquid-glass flex min-h-0 flex-col overflow-hidden rounded-2xl"
+                >
+                  {/* Column sticky header */}
+                  <div className="flex shrink-0 items-center justify-between border-b border-[var(--surface-hairline)] px-4 py-3.5">
+                    <div className="flex items-center gap-2">
+                      <span className={`h-2.5 w-2.5 rounded-full ${column.dotColor}`} />
+                      <h2 className="text-sm font-semibold text-slate-100">{column.title}</h2>
                     </div>
-
-                    <Droppable droppableId={column.id}>
-                      {(provided, snapshot) => (
-                        <div
-                          ref={provided.innerRef}
-                          {...provided.droppableProps}
-                          className={`flex-1 overflow-y-auto rounded-2xl bg-slate-900/40 border border-slate-800/60 p-3 transition-colors min-h-[500px] ${
-                            snapshot.isDraggingOver ? 'bg-slate-800/40 border-slate-700/60' : ''
-                          }`}
-                        >
-                          <div className="space-y-3">
-                            {columnTasks.map((objective, index) => {
-                              const assignee = users.find((u) => u.id === objective.assigneeId);
-                              return (
-                                <Draggable key={objective.id} draggableId={objective.id} index={index} isDragDisabled={!canEdit}>
-                                  {(provided, snapshot) => (
-                                    <Card
-                                      ref={provided.innerRef}
-                                      {...provided.draggableProps}
-                                      {...provided.dragHandleProps}
-                                      onClick={() => setSelectedTaskId(objective.id)}
-                                      className={`bg-slate-950 border-slate-800 cursor-grab active:cursor-grabbing hover:border-slate-700 transition-all relative overflow-hidden ${
-                                        snapshot.isDragging
-                                          ? 'shadow-2xl shadow-black/80 ring-2 ring-emerald-500/50 rotate-2 z-50'
-                                          : ''
-                                      }`}
-                                    >
-                                      {/* Health Glow */}
-                                      <div className={`absolute top-0 right-0 w-16 h-16 opacity-5 blur-2xl ${
-                                        objective.healthStatus === 'Critique' ? 'bg-red-500' : 
-                                        objective.healthStatus === 'Attention' ? 'bg-amber-500' : 'bg-emerald-500'
-                                      }`} />
-                                      
-                                      <CardContent className="p-4">
-                                        <div className="flex items-start justify-between gap-2 mb-3">
-                                          <div className="flex items-center gap-1.5">
-                                            <div className={`w-1.5 h-1.5 rounded-full ${
-                                              objective.healthStatus === 'Critique' ? 'bg-red-500' : 
-                                              objective.healthStatus === 'Attention' ? 'bg-amber-500' : 'bg-emerald-500'
-                                            }`} />
-                                            <Badge
-                                              variant="outline"
-                                              className="text-[9px] px-1.5 py-0 uppercase tracking-tighter border-slate-800 bg-slate-900"
-                                            >
-                                              {objective.type}
-                                            </Badge>
-                                            <Badge
-                                              variant={getPriorityColor(objective.priority)}
-                                              className="text-[8px] px-1 py-0 uppercase tracking-tighter"
-                                            >
-                                              {objective.priority}
-                                            </Badge>
-                                          </div>
-                                          <span className="text-[10px] text-slate-600 font-mono">
-                                            #{objective.id.toUpperCase()}
-                                          </span>
-                                        </div>
-
-                                        <h4 className="text-sm font-bold text-slate-200 mb-2 leading-snug">
-                                          {objective.title}
-                                        </h4>
-
-                                        {objective.workflow && objective.workflow.length > 0 && (
-                                          <div className="mt-3 mb-1">
-                                            <div className="flex items-center justify-between text-[9px] text-slate-600 mb-1 font-bold uppercase tracking-tighter">
-                                              <span>Progression</span>
-                                              <span>
-                                                {Math.round(((objective.workflow || []).filter((s) => s.status === 'Validé').length / (objective.workflow?.length || 1)) * 100)}%
-                                              </span>
-                                            </div>
-                                            <div className="w-full h-1 bg-slate-900 rounded-full overflow-hidden">
-                                              <div
-                                                className={`h-full bg-emerald-500 transition-all duration-300 w-p-${Math.round(
-                                                  ((objective.workflow || []).filter((s) => s.status === 'Validé').length / (objective.workflow?.length || 1)) * 20
-                                                ) * 5}`}
-                                              />
-                                            </div>
-                                          </div>
-                                        )}
-
-                                        <div className="flex items-center gap-3 mt-4 text-slate-500">
-                                          <div className="flex items-center gap-1.5 text-[10px]">
-                                            <CalendarIcon className="w-3 h-3" />
-                                            <span className={new Date(objective.dueDate) < new Date() ? 'text-red-500' : ''}>
-                                              {format(new Date(objective.dueDate), 'dd MMM', { locale: fr })}
-                                            </span>
-                                          </div>
-                                          {objective.auditLog && objective.auditLog.length > 0 && (
-                                            <div className="flex items-center gap-1 text-[10px]">
-                                              <Activity className="w-3 h-3" />
-                                              <span>{objective.auditLog.length}</span>
-                                            </div>
-                                          )}
-                                          <div className="flex-1" />
-                                          <Avatar className="w-5 h-5 border border-slate-800">
-                                            <AvatarImage src={assignee?.avatar} />
-                                            <AvatarFallback className="text-[8px]">
-                                              {assignee?.name.charAt(0)}
-                                            </AvatarFallback>
-                                          </Avatar>
-                                        </div>
-                                        
-                                        {currentUser?.id === objective.assigneeId && (
-                                          <div className="mt-4 pt-3 border-t border-slate-800/50 flex gap-2">
-                                            {objective.status === 'Nouveau' && (
-                                              <button 
-                                                onClick={(e) => { e.stopPropagation(); updateObjectiveStatus(objective.id, 'En cours'); }}
-                                                className="flex-1 bg-blue-500/10 hover:bg-blue-500/20 text-blue-500 py-1.5 rounded text-xs font-bold transition-colors"
-                                              >▶ Démarrer</button>
-                                            )}
-                                            {objective.status === 'En cours' && (
-                                              <button 
-                                                onClick={(e) => { e.stopPropagation(); updateObjectiveStatus(objective.id, 'En validation'); }}
-                                                className="flex-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 py-1.5 rounded text-xs font-bold transition-colors"
-                                              >✅ Terminer</button>
-                                            )}
-                                            {(objective.status === 'En cours' || objective.status === 'Nouveau') && (
-                                              <button 
-                                                onClick={(e) => { 
-                                                  e.stopPropagation(); 
-                                                  const reason = window.prompt("Motif de blocage ?");
-                                                  if (reason) updateObjectiveStatus(objective.id, 'Bloqué'); 
-                                                }}
-                                                className="flex-none px-3 bg-red-500/10 hover:bg-red-500/20 text-red-500 py-1.5 rounded text-xs font-bold transition-colors"
-                                              >⚠️</button>
-                                            )}
-                                          </div>
-                                        )}
-                                      </CardContent>
-                                    </Card>
-                                  )}
-                                </Draggable>
-                              );
-                            })}
-                            {provided.placeholder}
-                          </div>
-                        </div>
-                      )}
-                    </Droppable>
+                    <Badge variant="secondary" className="tabular-nums">
+                      {columnTasks.length}
+                    </Badge>
                   </div>
-                );
-              })}
-            </div>
-          </DragDropContext>
-        )}
+
+                  {/* Independent vertical scroll per column */}
+                  <Droppable droppableId={column.id}>
+                    {(provided, snapshot) => (
+                      <div
+                        ref={provided.innerRef}
+                        {...provided.droppableProps}
+                        className={`flex-1 space-y-3 overflow-y-auto p-3 transition-colors custom-scrollbar ${
+                          snapshot.isDraggingOver ? 'bg-emerald-500/8' : ''
+                        }`}
+                      >
+                        {columnTasks.length === 0 && (
+                          <div className="flex h-24 items-center justify-center rounded-xl border border-dashed border-[var(--surface-hairline)] text-xs text-slate-400">
+                            Déposer une mission ici
+                          </div>
+                        )}
+
+                        {columnTasks.map((objective, index) => {
+                          const assignee = users.find((u) => u.id === objective.assigneeId);
+                          const totalSteps = objective.workflow?.length || 0;
+                          const doneSteps = (objective.workflow || []).filter((s) => s.status === 'Validé').length;
+                          const pct = totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 0;
+                          const pctStep = Math.round((pct / 100) * 20) * 5;
+                          const isOverdue = new Date(objective.dueDate) < new Date() && objective.status !== 'Terminé';
+
+                          return (
+                            <Draggable key={objective.id} draggableId={objective.id} index={index} isDragDisabled={!canEdit}>
+                              {(dragProvided, dragSnapshot) => (
+                                <div
+                                  ref={dragProvided.innerRef}
+                                  {...dragProvided.draggableProps}
+                                  {...dragProvided.dragHandleProps}
+                                  onClick={() => setSelectedTaskId(objective.id)}
+                                  className={`rounded-xl border border-[var(--surface-hairline)] bg-[var(--surface-glass-strong)] p-3.5 transition-all hover:border-[var(--surface-hairline-strong)] ${
+                                    canEdit ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                                  } ${dragSnapshot.isDragging ? 'ring-2 ring-emerald-500/40 shadow-xl' : ''}`}
+                                >
+                                  <div className="mb-2 flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <span
+                                        className={`h-2 w-2 shrink-0 rounded-full ${
+                                          objective.healthStatus === 'Critique'
+                                            ? 'bg-red-500'
+                                            : objective.healthStatus === 'Attention'
+                                              ? 'bg-amber-500'
+                                              : 'bg-emerald-500'
+                                        }`}
+                                      />
+                                      <span className="truncate text-[11px] font-medium text-slate-400">{objective.type}</span>
+                                    </div>
+                                    <Badge variant={getPriorityVariant(objective.priority)} className="text-[10px]">
+                                      {objective.priority}
+                                    </Badge>
+                                  </div>
+
+                                  <h3 className="text-sm font-medium leading-snug text-slate-50 line-clamp-2">
+                                    {objective.title}
+                                  </h3>
+
+                                  {totalSteps > 0 && (
+                                    <div className="mt-3">
+                                      <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
+                                        <span>Progression</span>
+                                        <span>{pct}%</span>
+                                      </div>
+                                      <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
+                                        <div className={`h-full rounded-full bg-emerald-500 w-p-${pctStep}`} />
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  <div className="mt-3 flex items-center justify-between text-xs text-slate-400">
+                                    <div className="flex items-center gap-3 tabular-nums">
+                                      <span className={`flex items-center gap-1 ${isOverdue ? 'font-medium text-red-500' : ''}`}>
+                                        <CalendarIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                                        {format(new Date(objective.dueDate), 'dd MMM', { locale: fr })}
+                                      </span>
+                                      {objective.auditLog && objective.auditLog.length > 0 && (
+                                        <span className="flex items-center gap-1">
+                                          <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+                                          {objective.auditLog.length}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <Avatar className="h-6 w-6 border border-[var(--surface-hairline)]">
+                                      <AvatarImage src={assignee?.avatar} />
+                                      <AvatarFallback className="text-[9px]">
+                                        {assignee?.name?.charAt(0) || '?'}
+                                      </AvatarFallback>
+                                    </Avatar>
+                                  </div>
+
+                                  {currentUser?.id === objective.assigneeId &&
+                                    (objective.status === 'Nouveau' || objective.status === 'En cours') && (
+                                      <div className="mt-3 flex gap-2 border-t border-[var(--surface-hairline)] pt-2.5">
+                                        {objective.status === 'Nouveau' && (
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              updateObjectiveStatus(objective.id, 'En cours');
+                                            }}
+                                            className="flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-blue-500/12 text-xs font-medium text-blue-600 dark:text-blue-400 transition-colors hover:bg-blue-500/20"
+                                          >
+                                            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                                            Démarrer
+                                          </button>
+                                        )}
+                                        {objective.status === 'En cours' && (
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              updateObjectiveStatus(objective.id, 'En validation');
+                                            }}
+                                            className="flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-500/12 text-xs font-medium text-emerald-700 dark:text-emerald-400 transition-colors hover:bg-emerald-500/20"
+                                          >
+                                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                            Valider
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          title="Signaler un blocage"
+                                          aria-label="Signaler un blocage"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setBlockTargetId(objective.id);
+                                          }}
+                                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-red-500/12 text-red-600 dark:text-red-400 transition-colors hover:bg-red-500/20"
+                                        >
+                                          <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                                        </button>
+                                      </div>
+                                    )}
+                                </div>
+                              )}
+                            </Draggable>
+                          );
+                        })}
+                        {provided.placeholder}
+                      </div>
+                    )}
+                  </Droppable>
+                </div>
+              );
+            })}
+          </div>
+        </DragDropContext>
       </div>
+
       <NewTaskModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
       <TaskDetailsModal taskId={selectedTaskId} isOpen={!!selectedTaskId} onClose={() => setSelectedTaskId(null)} />
+      <ConfirmDialog
+        isOpen={!!blockTargetId}
+        onClose={() => setBlockTargetId(null)}
+        onConfirm={(reason) => {
+          if (blockTargetId && reason) {
+            updateObjectiveStatus(blockTargetId, 'Bloqué');
+          }
+        }}
+        title="Signaler un blocage"
+        description="Indiquez brièvement la cause du blocage pour alerter le responsable."
+        inputLabel="Motif du blocage"
+        inputPlaceholder="Ex: Pièce manquante, attente validation fournisseur..."
+        requireInput
+        variant="warning"
+        confirmLabel="Marquer comme bloqué"
+      />
     </div>
   );
 }

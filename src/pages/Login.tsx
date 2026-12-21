@@ -6,11 +6,7 @@ import { Button } from '../components/ui/button';
 
 export function Login() {
   const navigate = useNavigate();
-  const { login, companyInfo, isAuthenticated, authMode, fetchAuthMode } = useStore();
-
-  useEffect(() => {
-    fetchAuthMode();
-  }, [fetchAuthMode]);
+  const { login, companyInfo, isAuthenticated, authMode } = useStore();
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -29,7 +25,7 @@ export function Login() {
     setError('');
 
     if (!identifier.trim() || !password) {
-      setError('Veuillez remplir tous les champs.');
+      setError('Veuillez renseigner votre identifiant et votre mot de passe.');
       return;
     }
 
@@ -47,107 +43,125 @@ export function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 relative overflow-hidden">
-      <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] rounded-full bg-emerald-500/10 blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] rounded-full bg-blue-500/10 blur-[120px] pointer-events-none" />
+    <div className="liquid-canvas relative flex min-h-dvh w-full items-center justify-center overflow-hidden px-4 py-8">
+      <div className="pointer-events-none absolute -top-24 -left-24 h-80 w-80 rounded-full bg-emerald-500/10 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-24 -right-24 h-80 w-80 rounded-full bg-blue-500/10 blur-3xl" />
 
-      <div className="w-full max-w-md bg-slate-900/80 backdrop-blur-xl border border-slate-800 rounded-2xl shadow-2xl overflow-hidden relative z-10">
-        <div className="p-8">
-          <div className="flex flex-col items-center mb-8">
+      <div className="liquid-glass-strong relative z-10 w-full max-w-[420px] overflow-hidden rounded-3xl">
+        <div className="p-7 sm:p-9">
+          <div className="mb-8 flex flex-col items-center text-center">
             {companyInfo.logo ? (
-              <img src={companyInfo.logo} alt={companyInfo.name} className="h-12 w-auto mb-4" />
+              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--surface-hairline)] bg-[var(--surface-glass)] p-2 shadow-sm">
+                <img src={companyInfo.logo} alt={companyInfo.name} className="h-full w-full object-contain" />
+              </div>
             ) : (
-              <div className="w-12 h-12 bg-emerald-500/20 text-emerald-500 rounded-xl flex items-center justify-center mb-4 border border-emerald-500/30">
-                <ShieldCheck className="w-6 h-6" />
+              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                <ShieldCheck className="h-7 w-7" aria-hidden="true" />
               </div>
             )}
-            <h1 className="text-2xl font-bold text-slate-50">{companyInfo.name}</h1>
-            <p className="text-sm text-slate-400 mt-1">
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-50">{companyInfo.name}</h1>
+            <p className="mt-1.5 text-sm text-slate-400">
               {authMode === 'ldap'
-                ? 'Authentification Active Directory (Entreprise)'
-                : 'Connexion à votre espace sécurisé'}
+                ? 'Authentification Active Directory'
+                : 'Connexion à votre espace de pilotage'}
             </p>
           </div>
 
           {error && (
-            <div className="mb-6 p-3 bg-red-500/10 border border-red-500/20 rounded-lg flex items-start gap-3 text-red-400 text-sm animate-in fade-in slide-in-from-top-2">
-              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+            <div
+              role="alert"
+              className="mb-5 flex items-start gap-2.5 rounded-2xl border border-red-500/25 bg-red-500/10 px-3.5 py-3 text-sm text-red-600 dark:text-red-400 animate-in fade-in slide-in-from-top-1"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <p>{error}</p>
             </div>
           )}
 
-          <form onSubmit={handleLogin} className="space-y-5 animate-in fade-in slide-in-from-bottom-4 duration-300">
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-slate-300">
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor="login-identifier" className="block text-sm font-medium text-slate-200">
                 {authMode === 'ldap' ? 'Identifiant Windows (AD) ou Email' : 'Adresse email'}
               </label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <User className="h-5 w-5 text-slate-500" />
-                </div>
+                <User
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  aria-hidden="true"
+                />
                 <input
+                  id="login-identifier"
                   type="text"
                   autoComplete="username"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  className="block w-full pl-10 pr-3 py-2.5 border border-slate-700 rounded-lg bg-slate-950/50 text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500/50 transition-colors"
+                  className="h-11 w-full rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] pl-10 pr-3.5 text-sm text-slate-50 placeholder:text-slate-400 transition-colors focus:border-emerald-500/50 focus:bg-[var(--surface-glass-strong)] focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                   placeholder={authMode === 'ldap' ? 'prenom.nom ou utilisateur@domaine' : 'admin@grupopuma-dz.com'}
                   disabled={isLoading}
                 />
               </div>
             </div>
 
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-slate-300">Mot de passe</label>
+            <div className="space-y-1.5">
+              <label htmlFor="login-password" className="block text-sm font-medium text-slate-200">
+                Mot de passe
+              </label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Lock className="h-5 w-5 text-slate-500" />
-                </div>
+                <Lock
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  aria-hidden="true"
+                />
                 <input
+                  id="login-password"
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="block w-full pl-10 pr-10 py-2.5 border border-slate-700 rounded-lg bg-slate-950/50 text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500/50 transition-colors"
+                  className="h-11 w-full rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] pl-10 pr-12 text-sm text-slate-50 placeholder:text-slate-400 transition-colors focus:border-emerald-500/50 focus:bg-[var(--surface-glass-strong)] focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                   placeholder="••••••••••••"
                   disabled={isLoading}
                 />
                 <button
                   type="button"
-                  title="Afficher / masquer le mot de passe"
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-500 hover:text-slate-300 transition-colors"
+                  aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                  title={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                  className="absolute right-0.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition-colors hover:text-slate-100"
                   onClick={() => setShowPassword(!showPassword)}
                   disabled={isLoading}
                 >
-                  {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
                 </button>
               </div>
             </div>
 
             <Button
               type="submit"
-              className="w-full h-11 bg-emerald-500 hover:bg-emerald-600 text-slate-50 shadow-[0_0_20px_rgba(16,185,129,0.2)] hover:shadow-[0_0_25px_rgba(16,185,129,0.4)] transition-all"
+              size="lg"
+              className="mt-2 w-full rounded-xl bg-emerald-600 text-white hover:bg-emerald-500 shadow-[0_8px_20px_-8px_rgba(16,185,129,0.55)]"
               disabled={isLoading}
             >
               {isLoading ? (
-                <div className="w-5 h-5 border-2 border-slate-50/30 border-t-slate-50 rounded-full animate-spin" />
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
               ) : (
-                <span className="flex items-center gap-2">
-                  Se connecter <ArrowRight className="w-4 h-4" />
-                </span>
+                <>
+                  Se connecter
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </>
               )}
             </Button>
 
-            <p className="text-[11px] text-center text-slate-500 pt-1">
+            <p className="pt-2 text-center text-xs leading-relaxed text-slate-400">
               {authMode === 'ldap'
-                ? 'En cas d’oubli ou de verrouillage, utilisez la procédure Active Directory de votre entreprise.'
+                ? "En cas d'oubli ou de verrouillage, utilisez la procédure Active Directory de votre entreprise."
                 : 'Pour réinitialiser un mot de passe oublié, contactez votre administrateur PUMA.'}
             </p>
           </form>
         </div>
 
-        <div className="bg-slate-950/50 py-3 px-8 border-t border-slate-800 flex items-center justify-center gap-2 text-xs text-slate-500">
-          <ShieldCheck className="w-4 h-4 text-emerald-500/70" />
+        <div className="flex items-center justify-center gap-2 border-t border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-6 py-3.5 text-xs text-slate-400">
+          <ShieldCheck className="h-4 w-4 text-emerald-500" aria-hidden="true" />
           <span>
             {authMode === 'ldap' ? 'Authentification AD / LDAP sécurisée' : 'Session courte JWT + Cookie HttpOnly'}
           </span>

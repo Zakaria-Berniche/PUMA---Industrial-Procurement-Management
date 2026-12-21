@@ -26,7 +26,8 @@ export type SecurityEventType =
   | 'SITE_RESTORED'
   | 'TASK_DELETED'
   | 'WORKFLOW_DELETED'
-  | 'ACCESS_DENIED';
+  | 'ACCESS_DENIED'
+  | 'AUDIT_LOG_EXPORTED';
 
 export type SecuritySeverity = 'info' | 'warning' | 'critical';
 export type SecurityStatus = 'success' | 'failure' | 'denied';
@@ -175,7 +176,7 @@ export function querySecurityAuditLogs(db: Database.Database, opts: QueryAuditLo
   }
 
   const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
-  const limit = Math.min(200, Math.max(1, opts.limit ?? 100));
+  const limit = Math.min(5000, Math.max(1, opts.limit ?? 100));
   const offset = Math.max(0, opts.offset ?? 0);
 
   const total = (
@@ -205,4 +206,63 @@ export function purgeExpiredSecurityAuditLogs(db: Database.Database): number {
   const cutoff = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString();
   const result = db.prepare(`DELETE FROM security_audit_logs WHERE timestamp < ?`).run(cutoff);
   return result.changes;
+}
+
+const FORMULA_INJECTION_PREFIX = /^[=+\-@\t\r]/;
+
+function escapeCsvCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  let str = typeof value === 'string' ? value : JSON.stringify(value);
+  // Neutralize CSV formula injection (Excel / LibreOffice)
+  if (FORMULA_INJECTION_PREFIX.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+/**
+ * Lot 2: RFC-4180 CSV serialization for compliance/ISO-27001 exports with formula-injection protection.
+ */
+export function formatSecurityAuditLogsCsv(logs: SecurityAuditEntry[]): string {
+  const headers = [
+    'id',
+    'timestamp',
+    'correlationId',
+    'eventType',
+    'severity',
+    'status',
+    'actorId',
+    'actorEmail',
+    'actorRole',
+    'ip',
+    'targetType',
+    'targetId',
+    'details'
+  ];
+  const lines = [headers.join(',')];
+  for (const log of logs) {
+    lines.push(
+      [
+        log.id,
+        log.timestamp,
+        log.correlationId,
+        log.eventType,
+        log.severity,
+        log.status,
+        log.actorId,
+        log.actorEmail,
+        log.actorRole,
+        log.ip,
+        log.targetType,
+        log.targetId,
+        log.details ? JSON.stringify(log.details) : ''
+      ]
+        .map(escapeCsvCell)
+        .join(',')
+    );
+  }
+  return lines.join('\r\n') + '\r\n';
 }

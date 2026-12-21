@@ -1,0 +1,106 @@
+import React, { useEffect } from 'react';
+import { X } from 'lucide-react';
+import { cn } from '../../lib/utils';
+
+export interface DrawerProps {
+  isOpen: boolean;
+  onClose: () => void;
+  title?: React.ReactNode;
+  subtitle?: React.ReactNode;
+  headerLeft?: React.ReactNode;
+  headerRight?: React.ReactNode;
+  footer?: React.ReactNode;
+  size?: 'md' | 'lg' | 'xl' | '2xl';
+  className?: string;
+  bodyClassName?: string;
+  children: React.ReactNode;
+}
+
+const SIZE_CLASSES: Record<NonNullable<DrawerProps['size']>, string> = {
+  md: 'max-w-md',
+  lg: 'max-w-xl',
+  xl: 'max-w-3xl',
+  '2xl': 'max-w-5xl'
+};
+
+/**
+ * Apple Liquid Glass Slide-Over Drawer:
+ * Keeps primary context visible behind a subtle translucent scrim,
+ * supports Escape key dismissal, independent internal scrolling, and >= 44px close target.
+ */
+export function Drawer({
+  isOpen,
+  onClose,
+  title,
+  subtitle,
+  headerLeft,
+  headerRight,
+  footer,
+  size = 'lg',
+  className,
+  bodyClassName,
+  children
+}: DrawerProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/45 dark:bg-black/65 backdrop-blur-sm animate-in fade-in duration-200"
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={cn(
+          'liquid-drawer relative flex h-full w-full flex-col overflow-hidden animate-in slide-in-from-right duration-300',
+          SIZE_CLASSES[size],
+          className
+        )}
+      >
+        {(title || headerLeft || headerRight) && (
+          <div className="flex shrink-0 items-center justify-between gap-4 border-b border-[var(--surface-hairline)] px-6 py-4">
+            <div className="flex min-w-0 items-center gap-3.5">
+              {headerLeft}
+              <div className="min-w-0">
+                {title && <div className="truncate text-lg font-semibold tracking-tight text-slate-50">{title}</div>}
+                {subtitle && <div className="mt-0.5 truncate text-xs text-slate-400">{subtitle}</div>}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {headerRight}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Fermer le panneau"
+                title="Fermer (Échap)"
+                className="flex h-11 w-11 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className={cn('flex-1 overflow-y-auto custom-scrollbar', bodyClassName)}>{children}</div>
+
+        {footer && (
+          <div className="shrink-0 border-t border-[var(--surface-hairline)] bg-[var(--surface-glass)] px-6 py-4">
+            {footer}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

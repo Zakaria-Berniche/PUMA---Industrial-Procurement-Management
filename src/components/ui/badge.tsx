@@ -9,17 +9,14 @@ function Badge({ className, variant = 'default', ...props }: BadgeProps) {
   return (
     <div
       className={cn(
-        'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2',
+        'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap transition-colors',
         {
-          'border-transparent bg-slate-900 text-slate-50 hover:bg-slate-900/80 dark:bg-slate-50 dark:text-slate-900 dark:hover:bg-slate-50/80':
-            variant === 'default',
-          'border-transparent bg-slate-100 text-slate-900 hover:bg-slate-100/80 dark:bg-slate-800 dark:text-slate-50 dark:hover:bg-slate-800/80':
-            variant === 'secondary',
-          'border-transparent bg-red-500 text-slate-50 hover:bg-red-500/80 dark:bg-red-900 dark:text-slate-50 dark:hover:bg-red-900/80':
-            variant === 'destructive',
-          'text-slate-50': variant === 'outline',
-          'border-transparent bg-emerald-500/15 text-emerald-600 dark:text-emerald-400': variant === 'success',
-          'border-transparent bg-amber-500/15 text-amber-600 dark:text-amber-400': variant === 'warning'
+          'border-transparent bg-blue-500/12 text-blue-600 dark:text-blue-300': variant === 'default',
+          'border-transparent bg-[var(--surface-subtle)] text-slate-300': variant === 'secondary',
+          'border-red-500/20 bg-red-500/12 text-red-600 dark:text-red-400': variant === 'destructive',
+          'border-[var(--surface-hairline-strong)] bg-transparent text-slate-300': variant === 'outline',
+          'border-emerald-500/20 bg-emerald-500/12 text-emerald-700 dark:text-emerald-400': variant === 'success',
+          'border-amber-500/25 bg-amber-500/12 text-amber-700 dark:text-amber-400': variant === 'warning'
         },
         className
       )}

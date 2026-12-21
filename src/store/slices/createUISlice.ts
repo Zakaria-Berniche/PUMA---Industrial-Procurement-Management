@@ -13,9 +13,13 @@ export interface KanbanFilters {
 export interface UISlice {
   tasksFilters: TasksFilters;
   kanbanFilters: KanbanFilters;
+  privacyMode: boolean;
+  mobileMenuOpen: boolean;
   setTasksFilters: (filters: Partial<TasksFilters>) => void;
   setKanbanFilters: (filters: Partial<KanbanFilters>) => void;
   resetTasksFilters: () => void;
+  togglePrivacyMode: () => void;
+  setMobileMenuOpen: (open: boolean) => void;
 }
 
 const defaultTasksFilters: TasksFilters = {
@@ -31,6 +35,8 @@ const defaultKanbanFilters: KanbanFilters = {
 export const createUISlice: StateCreator<UISlice> = (set) => ({
   tasksFilters: defaultTasksFilters,
   kanbanFilters: defaultKanbanFilters,
+  privacyMode: false,
+  mobileMenuOpen: false,
 
   setTasksFilters: (filters) =>
     set((state) => ({
@@ -43,5 +49,11 @@ export const createUISlice: StateCreator<UISlice> = (set) => ({
     })),
 
   resetTasksFilters: () =>
-    set({ tasksFilters: defaultTasksFilters })
+    set({ tasksFilters: defaultTasksFilters }),
+
+  togglePrivacyMode: () =>
+    set((state) => ({ privacyMode: !state.privacyMode })),
+
+  setMobileMenuOpen: (open) =>
+    set({ mobileMenuOpen: open })
 });

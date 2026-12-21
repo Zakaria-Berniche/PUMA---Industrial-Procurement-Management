@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Menu } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Search, Menu, Eye, EyeOff } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { ThemeToggle } from '../ThemeToggle';
 import { NotificationsDropdown } from './NotificationsDropdown';
 
 export function Header() {
-  const { currentUser, searchQuery, setSearchQuery } = useStore();
+  const navigate = useNavigate();
+  const { currentUser, searchQuery, setSearchQuery, privacyMode, togglePrivacyMode, setMobileMenuOpen } = useStore();
   const [localQuery, setLocalQuery] = useState(searchQuery);
 
   useEffect(() => {
@@ -17,51 +19,92 @@ export function Header() {
       if (searchQuery !== localQuery) {
         setSearchQuery(localQuery);
       }
-    }, 300);
+    }, 250);
     return () => clearTimeout(timer);
   }, [localQuery, setSearchQuery, searchQuery]);
 
+  const initials = (currentUser?.name || 'U')
+    .split(' ')
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+
   return (
-    <header className="h-16 bg-slate-950/60 backdrop-blur-xl border-b border-slate-800/60 flex items-center justify-between px-6 sticky top-0 z-10 transition-colors duration-300 shadow-[0_4px_24px_-8px_rgba(0,0,0,0.5)]">
-      <div className="flex items-center gap-4 flex-1">
-        <button className="lg:hidden text-slate-400 hover:text-emerald-400 transition-colors" aria-label="Menu Principal" title="Menu Principal">
-          <Menu className="w-5 h-5" />
+    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[var(--surface-hairline)] bg-[var(--surface-glass)] px-4 backdrop-blur-2xl sm:px-6">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(true)}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50 lg:hidden"
+          aria-label="Ouvrir le menu principal"
+          title="Menu principal"
+        >
+          <Menu className="h-5 w-5" aria-hidden="true" />
         </button>
-        <div className="relative max-w-md w-full hidden sm:block">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-emerald-400 transition-colors" />
+
+        <div className="relative hidden w-full max-w-md sm:block">
+          <Search
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+            aria-hidden="true"
+          />
           <input
-            type="text"
+            type="search"
             value={localQuery}
             onChange={(e) => setLocalQuery(e.target.value)}
-            placeholder="Rechercher une tâche, un site, un collaborateur..."
-            className="w-full bg-slate-900/50 border border-slate-800/80 rounded-full pl-10 pr-16 py-2 text-sm text-slate-50 placeholder:text-slate-500 focus:outline-none focus:bg-slate-900/80 focus:ring-1 focus:ring-emerald-500/50 focus:border-emerald-500/50 transition-all shadow-inner"
+            placeholder="Filtrer opérations, sites, porteurs..."
+            aria-label="Rechercher dans la vue"
+            className="h-10 w-full rounded-full border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] pl-10 pr-16 text-sm text-slate-50 placeholder:text-slate-400 transition-all focus:border-emerald-500/45 focus:bg-[var(--surface-glass-strong)] focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
           />
-          <kbd className="absolute right-3 top-1/2 -translate-y-1/2 bg-slate-950 border border-slate-850 rounded px-1.5 py-0.5 text-[9px] font-mono text-slate-500 select-none pointer-events-none">
+          <kbd className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 select-none rounded-md border border-[var(--surface-hairline)] bg-[var(--surface-glass)] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
             Ctrl K
           </kbd>
         </div>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <button
+          type="button"
+          onClick={togglePrivacyMode}
+          aria-pressed={privacyMode}
+          aria-label={privacyMode ? 'Afficher les valeurs chiffrées' : 'Masquer les valeurs sensibles'}
+          title={privacyMode ? 'Mode confidentialité actif — cliquer pour afficher' : 'Masquer montants et indicateurs sensibles'}
+          className={`flex h-10 w-10 items-center justify-center rounded-xl transition-colors ${
+            privacyMode
+              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+              : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50'
+          }`}
+        >
+          {privacyMode ? <EyeOff className="h-[18px] w-[18px]" aria-hidden="true" /> : <Eye className="h-[18px] w-[18px]" aria-hidden="true" />}
+        </button>
+
         <ThemeToggle />
         <NotificationsDropdown />
-        <div className="h-8 w-px bg-slate-800 mx-2 hidden sm:block"></div>
-        <div
-          className="hidden sm:flex items-center gap-3 cursor-pointer hover:bg-slate-900/60 px-3 py-1.5 rounded-xl transition-all border border-transparent hover:border-slate-800/60 group"
-          onClick={() => (window.location.href = '/profile')}
+
+        <div className="mx-1 hidden h-6 w-px bg-[var(--surface-hairline)] sm:block" />
+
+        <button
+          type="button"
+          onClick={() => navigate('/profile')}
+          className="hidden items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left transition-colors hover:bg-[var(--surface-subtle)] sm:flex"
+          title="Ouvrir mon profil"
         >
           <div className="text-right">
-            <p className="text-sm font-medium text-slate-50 group-hover:text-emerald-300 transition-colors">
-              {currentUser?.name}
-            </p>
-            <p className="text-xs text-slate-400 font-mono">{currentUser?.department}</p>
+            <p className="text-sm font-medium leading-tight text-slate-50">{currentUser?.name}</p>
+            <p className="text-[11px] text-slate-400">{currentUser?.department || currentUser?.role}</p>
           </div>
-          <img
-            src={currentUser?.avatar}
-            alt={currentUser?.name}
-            className="w-9 h-9 rounded-full border-2 border-slate-700 group-hover:border-emerald-500 group-hover:glow-emerald transition-all"
-          />
-        </div>
+          {currentUser?.avatar ? (
+            <img
+              src={currentUser.avatar}
+              alt={currentUser.name}
+              className="h-9 w-9 rounded-full object-cover ring-1 ring-[var(--surface-hairline-strong)]"
+            />
+          ) : (
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+              {initials}
+            </div>
+          )}
+        </button>
       </div>
     </header>
   );

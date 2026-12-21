@@ -11,6 +11,7 @@
     "build:server": "tsc -p tsconfig.server.json",
     "start": "node dist-server/index.js",
     "db:migrate": "tsx server/migrate_db.ts",
+    "db:clean-demo": "tsx server/clean_prod_db.ts",
     "preview": "vite preview",
     "test": "vitest run",
     "clean": "rm -rf dist dist-server",

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useStore } from '../store/useStore';
-import { Settings2, Users, Building2, Workflow, Shield, Bell, FileText, BarChart3, Server, Mail } from 'lucide-react';
+import { Settings2, Users, Building2, Workflow, Shield, Bell, FileText, BarChart3, Server, Mail, Sliders } from 'lucide-react';
 import { CompanySettings } from '../components/settings/CompanySettings';
 import { UsersSettings } from '../components/settings/UsersSettings';
 import { SitesSettings } from '../components/settings/SitesSettings';
@@ -13,129 +13,116 @@ import { AnalysisSettingsComponent } from '../components/settings/AnalysisSettin
 import { LdapSettings } from '../components/settings/LdapSettings';
 import { SmtpSettings } from '../components/settings/SmtpSettings';
 
+interface SettingNavItem {
+  id: string;
+  label: string;
+  icon: React.ElementType;
+  group: 'plateforme' | 'organisation' | 'securite';
+}
+
+const SETTING_ITEMS: SettingNavItem[] = [
+  { id: 'general', label: 'Général & Société', icon: Settings2, group: 'plateforme' },
+  { id: 'reports', label: 'Design des rapports', icon: FileText, group: 'plateforme' },
+  { id: 'analysis', label: 'Règles d’analyses', icon: BarChart3, group: 'plateforme' },
+  { id: 'workflows', label: 'Modèles de workflows', icon: Workflow, group: 'plateforme' },
+  { id: 'operational-units', label: 'Unités opérationnelles', icon: Sliders, group: 'plateforme' },
+  { id: 'users', label: 'Utilisateurs & comptes', icon: Users, group: 'organisation' },
+  { id: 'sites', label: 'Sites & archivage', icon: Building2, group: 'organisation' },
+  { id: 'notifications', label: 'Règles de notifications', icon: Bell, group: 'organisation' },
+  { id: 'permissions', label: 'RBAC & Journal d’audit', icon: Shield, group: 'securite' },
+  { id: 'ldap', label: 'Annuaire AD / LDAP', icon: Server, group: 'securite' },
+  { id: 'smtp', label: 'Relais SMTP central', icon: Mail, group: 'securite' }
+];
+
+const GROUPS: Array<{ id: SettingNavItem['group']; label: string }> = [
+  { id: 'plateforme', label: 'Plateforme' },
+  { id: 'organisation', label: 'Organisation' },
+  { id: 'securite', label: 'Sécurité & Connecteurs' }
+];
+
 export function Settings() {
   const { currentUser } = useStore();
   const [activeTab, setActiveTab] = useState('general');
 
   if (currentUser?.role !== 'Admin') {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-center space-y-4 animate-in fade-in slide-in-from-bottom-4">
-        <div className="w-16 h-16 rounded-full bg-red-500/10 flex items-center justify-center border border-red-500/20">
-          <Shield className="w-8 h-8 text-red-500" />
+      <div className="flex h-full flex-col items-center justify-center space-y-4 text-center animate-in fade-in">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-red-500/12 text-red-500">
+          <Shield className="h-8 w-8" aria-hidden="true" />
         </div>
-        <h2 className="text-2xl font-bold text-slate-50">Accès Restreint</h2>
-        <p className="text-slate-400 max-w-md">
-          Vous n'avez pas les droits nécessaires pour accéder aux paramètres de la plateforme. Veuillez contacter un
-          administrateur.
+        <h2 className="text-2xl font-semibold text-slate-50">Accès restreint</h2>
+        <p className="max-w-md text-sm text-slate-400">
+          Cette section est réservée aux administrateurs de la plateforme.
         </p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="flex h-full min-h-0 flex-col gap-5 animate-in fade-in duration-300">
+      <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-50">Paramètres</h1>
-          <p className="text-slate-400 mt-1">Configuration globale de la plateforme Puma</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">Paramètres</h1>
+          <p className="mt-1 text-sm text-slate-400">Administration centralisée, connecteurs AD/SMTP et sécurité RBAC</p>
         </div>
+
+        {/* Mobile category selector (no horizontal overflow) */}
+        <select
+          aria-label="Choisir une section de paramètres"
+          value={activeTab}
+          onChange={(e) => setActiveTab(e.target.value)}
+          className="h-11 w-full rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-glass)] px-3.5 text-sm font-medium text-slate-100 lg:hidden"
+        >
+          {GROUPS.map((g) => (
+            <optgroup key={g.id} label={g.label}>
+              {SETTING_ITEMS.filter((i) => i.group === g.id).map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-        <div className="md:col-span-1 space-y-1">
-          <button
-            onClick={() => setActiveTab('general')}
-            title="Paramètres Généraux"
-            className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg font-bold text-[11px] uppercase tracking-widest transition-all text-left ${activeTab === 'general' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shadow-lg shadow-emerald-500/5' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-900 border border-transparent'}`}
-          >
-            <Settings2 className="w-4 h-4" />
-            Général
-          </button>
-          
-          <button
-            onClick={() => setActiveTab('reports')}
-            className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg font-bold text-[11px] uppercase tracking-widest transition-all text-left ${activeTab === 'reports' ? 'bg-blue-500/10 text-blue-400 border border-blue-500/20 shadow-lg shadow-blue-500/5' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-900 border border-transparent'}`}
-          >
-            <FileText className="w-4 h-4" />
-            Design Rapports
-          </button>
+      {/* 2-Pane Independent-Scroll Cockpit */}
+      <div className="flex min-h-0 flex-1 gap-5">
+        {/* Desktop Settings Rail */}
+        <nav
+          aria-label="Sections des paramètres"
+          className="liquid-glass hidden w-64 shrink-0 flex-col space-y-5 overflow-y-auto rounded-2xl p-3.5 custom-scrollbar lg:flex"
+        >
+          {GROUPS.map((group) => (
+            <div key={group.id} className="space-y-1">
+              <p className="px-3 pb-1 text-[11px] font-medium text-slate-400">{group.label}</p>
+              {SETTING_ITEMS.filter((i) => i.group === group.id).map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveTab(item.id)}
+                    className={`flex min-h-[40px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors ${
+                      isActive
+                        ? 'bg-emerald-500/14 text-emerald-700 dark:text-emerald-300 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.22)]'
+                        : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50'
+                    }`}
+                  >
+                    <Icon
+                      className={`h-4 w-4 shrink-0 ${isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
 
-          <button
-            onClick={() => setActiveTab('analysis')}
-            className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg font-bold text-[11px] uppercase tracking-widest transition-all text-left ${activeTab === 'analysis' ? 'bg-orange-500/10 text-orange-400 border border-orange-500/20 shadow-lg shadow-orange-500/5' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-900 border border-transparent'}`}
-          >
-            <BarChart3 className="w-4 h-4" />
-            Règles Analyses
-          </button>
-
-          <div className="py-2">
-            <div className="h-px bg-slate-800 mx-4" />
-          </div>
-
-          <button
-            onClick={() => setActiveTab('users')}
-            className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg font-bold text-[11px] uppercase tracking-widest transition-all text-left ${activeTab === 'users' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-900'}`}
-          >
-            <Users className="w-4 h-4" />
-            Utilisateurs & Rôles
-          </button>
-          <button
-            onClick={() => setActiveTab('sites')}
-            className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg font-bold text-[11px] uppercase tracking-widest transition-all text-left ${activeTab === 'sites' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-900'}`}
-          >
-            <Building2 className="w-4 h-4" />
-            Sites & Départements
-          </button>
-          <button
-            onClick={() => setActiveTab('workflows')}
-            className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg font-bold text-[11px] uppercase tracking-widest transition-all text-left ${activeTab === 'workflows' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-900'}`}
-          >
-            <Workflow className="w-4 h-4" />
-            Modèles de Workflows
-          </button>
-          <button
-            onClick={() => setActiveTab('operational-units')}
-            className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg font-bold text-[11px] uppercase tracking-widest transition-all text-left ${activeTab === 'operational-units' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-900'}`}
-          >
-            <Settings2 className="w-4 h-4" />
-            Unités Opérationnelles
-          </button>
-          <button
-            onClick={() => setActiveTab('notifications')}
-            className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg font-bold text-[11px] uppercase tracking-widest transition-all text-left ${activeTab === 'notifications' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-900'}`}
-          >
-            <Bell className="w-4 h-4" />
-            Notifications
-          </button>
-          <button
-            onClick={() => setActiveTab('permissions')}
-            className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg font-bold text-[11px] uppercase tracking-widest transition-all text-left ${activeTab === 'permissions' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-900'}`}
-          >
-            <Shield className="w-4 h-4" />
-            Rôles & Permissions
-          </button>
-
-          <div className="py-2">
-            <div className="h-px bg-slate-800 mx-4" />
-          </div>
-
-          <button
-            onClick={() => setActiveTab('ldap')}
-            className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg font-bold text-[11px] uppercase tracking-widest transition-all text-left ${activeTab === 'ldap' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-900'}`}
-          >
-            <Server className="w-4 h-4" />
-            Annuaire LDAP / AD
-          </button>
-          <button
-            onClick={() => setActiveTab('smtp')}
-            className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg font-bold text-[11px] uppercase tracking-widest transition-all text-left ${activeTab === 'smtp' ? 'bg-blue-500/10 text-blue-400 border border-blue-500/20' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-900'}`}
-          >
-            <Mail className="w-4 h-4" />
-            Relais SMTP & Emails
-          </button>
-        </div>
-
-        <div className={`md:col-span-3 ${activeTab === 'analysis' ? 'space-y-0' : 'space-y-6'}`}>
+        {/* Independent Content Panel */}
+        <div className="min-w-0 flex-1 overflow-y-auto pr-1 pb-6 custom-scrollbar">
           {activeTab === 'general' && <CompanySettings />}
           {activeTab === 'reports' && <ReportSettings />}
           {activeTab === 'analysis' && <AnalysisSettingsComponent />}
