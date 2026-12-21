@@ -58,14 +58,23 @@ export class ErrorBoundary extends Component<Props, State> {
                 </div>
               )}
 
-              <div className="flex justify-center">
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.location.href = '/';
+                  }}
+                  className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-glass)] px-5 py-2.5 text-sm font-medium text-slate-100 transition-colors hover:bg-[var(--surface-subtle-hover)]"
+                >
+                  Retour à l’accueil
+                </button>
                 <button
                   type="button"
                   title="Recharger l'application"
                   onClick={() => window.location.reload()}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-emerald-500"
+                  className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-emerald-500"
                 >
-                  <RefreshCcw className="w-4 h-4" aria-hidden="true" /> Recharger l'application
+                  <RefreshCcw className="w-4 h-4" aria-hidden="true" /> Recharger l’application
                 </button>
               </div>
             </CardContent>

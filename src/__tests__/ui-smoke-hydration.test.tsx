@@ -17,6 +17,8 @@ import { Kanban } from '../pages/Kanban';
 import { CalendarView } from '../pages/Calendar';
 import Analysis from '../pages/Analysis';
 import { Settings } from '../pages/Settings';
+import { Login } from '../pages/Login';
+import { Profile } from '../pages/Profile';
 import type { Objective, Site, User } from '../types';
 
 vi.mock('../lib/api', () => ({
@@ -196,7 +198,8 @@ describe('Store hydration & 6-module UI smoke tests', () => {
       { path: '/kanban', element: <Kanban /> },
       { path: '/calendar', element: <CalendarView /> },
       { path: '/analysis', element: <Analysis /> },
-      { path: '/settings', element: <Settings /> }
+      { path: '/settings', element: <Settings /> },
+      { path: '/profile', element: <Profile /> }
     ];
 
     for (const { path, element } of pages) {
@@ -208,6 +211,19 @@ describe('Store hydration & 6-module UI smoke tests', () => {
       expect(queryByText(/Une erreur inattendue est survenue/i), `ErrorBoundary triggered on ${path}`).toBeNull();
       unmount();
     }
+
+    // Also verify unauthenticated Login showcase renders cleanly
+    useStore.setState({ isAuthenticated: false, currentUser: null });
+    const { getByText: getLoginText, queryByText: queryLoginErr, unmount: unmountLogin } = render(
+      <ErrorBoundary>
+        <MemoryRouter initialEntries={['/login']}>
+          <Login />
+        </MemoryRouter>
+      </ErrorBoundary>
+    );
+    expect(queryLoginErr(/Une erreur inattendue est survenue/i)).toBeNull();
+    expect(getLoginText(/Se connecter/i)).toBeInTheDocument();
+    unmountLogin();
   });
 
   it('toggles Collapsible Sidebar, renders Fullscreen Workflow Builder, guards ConfirmDialog, and opens PDF in new tab', () => {

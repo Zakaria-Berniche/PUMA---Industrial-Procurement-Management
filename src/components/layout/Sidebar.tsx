@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -15,6 +15,7 @@ import {
 import { cn } from '../../lib/utils';
 import { useStore } from '../../store/useStore';
 import { PermissionAction } from '../../types';
+import { canViewObjective } from '../../lib/scope';
 
 interface NavItem {
   icon: React.ElementType;
@@ -37,13 +38,27 @@ export function Sidebar() {
   const {
     currentUser,
     companyInfo,
+    objectives,
     logout,
     hasPermission,
+    getScope,
     mobileMenuOpen,
     setMobileMenuOpen,
     sidebarCollapsed,
     toggleSidebarCollapsed
   } = useStore();
+
+  const userScope = getScope(currentUser);
+  const urgentTaskCount = useMemo(() => {
+    return (objectives || []).filter(
+      (o) =>
+        o.type !== 'Consultation Fournisseur' &&
+        o.status !== 'Terminé' &&
+        o.status !== 'Annulé' &&
+        canViewObjective(o, currentUser, userScope) &&
+        (o.healthStatus === 'Critique' || o.status === 'Bloqué' || o.status === 'En retard')
+    ).length;
+  }, [objectives, currentUser, userScope]);
 
   // Keyboard shortcuts: Escape closes mobile drawer, Ctrl+B / Cmd+B toggles desktop collapse
   useEffect(() => {
@@ -72,38 +87,58 @@ export function Sidebar() {
     .join('')
     .toUpperCase();
 
-  const renderNavLink = (item: NavItem, collapsed: boolean) => (
-    <NavLink
-      key={item.path}
-      to={item.path}
-      end={item.path === '/'}
-      onClick={() => setMobileMenuOpen(false)}
-      title={collapsed ? item.label : undefined}
-      aria-label={collapsed ? item.label : undefined}
-      className={({ isActive }) =>
-        cn(
-          'flex min-h-[44px] items-center rounded-xl text-sm font-medium transition-all duration-150',
-          collapsed ? 'justify-center px-0' : 'gap-3 px-3.5 py-2.5',
-          isActive
-            ? 'bg-emerald-500/14 text-emerald-700 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.22)] dark:text-emerald-300'
-            : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50'
-        )
-      }
-    >
-      {({ isActive }) => (
-        <>
-          <item.icon
-            className={cn(
-              'h-[18px] w-[18px] shrink-0 transition-colors',
-              isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+  const renderNavLink = (item: NavItem, collapsed: boolean) => {
+    const showAlertBadge = item.path === '/tasks' && urgentTaskCount > 0;
+    return (
+      <NavLink
+        key={item.path}
+        to={item.path}
+        end={item.path === '/'}
+        onClick={() => setMobileMenuOpen(false)}
+        title={collapsed ? (showAlertBadge ? `${item.label} (${urgentTaskCount} alertes)` : item.label) : undefined}
+        aria-label={collapsed ? item.label : undefined}
+        className={({ isActive }) =>
+          cn(
+            'relative flex min-h-[44px] items-center rounded-xl text-sm font-medium transition-all duration-150',
+            collapsed ? 'justify-center px-0' : 'gap-3 px-3.5 py-2.5',
+            isActive
+              ? 'bg-emerald-500/14 text-emerald-700 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.24)] dark:text-emerald-300'
+              : 'text-slate-400 hover:bg-[var(--surface-subtle-hover)] hover:text-slate-50'
+          )
+        }
+      >
+        {({ isActive }) => (
+          <>
+            {isActive && !collapsed && (
+              <span
+                className="absolute left-1 top-1/2 h-5 w-1 -translate-y-1/2 rounded-full bg-emerald-500"
+                aria-hidden="true"
+              />
             )}
-            aria-hidden="true"
-          />
-          {!collapsed && <span className="truncate">{item.label}</span>}
-        </>
-      )}
-    </NavLink>
-  );
+            <item.icon
+              className={cn(
+                'h-[18px] w-[18px] shrink-0 transition-colors',
+                isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+              )}
+              aria-hidden="true"
+            />
+            {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+            {showAlertBadge && !collapsed && (
+              <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-bold text-red-600 tabular-nums dark:text-red-400">
+                {urgentTaskCount > 99 ? '99+' : urgentTaskCount}
+              </span>
+            )}
+            {showAlertBadge && collapsed && (
+              <span
+                className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[var(--sidebar)]"
+                aria-hidden="true"
+              />
+            )}
+          </>
+        )}
+      </NavLink>
+    );
+  };
 
   const renderSidebarBody = (collapsed: boolean, isMobileDrawer = false) => (
     <div className="flex h-full flex-col bg-[var(--sidebar)] backdrop-blur-2xl">

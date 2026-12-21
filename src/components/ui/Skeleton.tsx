@@ -2,7 +2,7 @@ import React from 'react';
 import { cn } from '../../lib/utils';
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn('animate-pulse rounded-xl bg-[var(--surface-subtle)]', className)} />;
+  return <div className={cn('liquid-shimmer rounded-xl', className)} />;
 }
 
 export function PageSkeleton() {

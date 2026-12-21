@@ -1,14 +1,34 @@
-import React, { useState, useEffect } from 'react';
-import { Search, CornerDownLeft } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Search, CornerDownLeft, Sparkles, PanelLeft, Eye, HelpCircle } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { useNavigate } from 'react-router-dom';
+import { canViewObjective } from '../lib/scope';
+
+interface CommandItem {
+  type: 'action' | 'page' | 'task' | 'user';
+  label: string;
+  subtitle?: string;
+  run: () => void;
+}
 
 export function GlobalSearch() {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
 
-  const { objectives, users, currentUser, hasPermission } = useStore();
+  const {
+    objectives,
+    users,
+    currentUser,
+    hasPermission,
+    getScope,
+    toggleSidebarCollapsed,
+    togglePrivacyMode,
+    toggleLearningMode,
+    setHelpDrawerOpen,
+    privacyMode,
+    sidebarCollapsed
+  } = useStore();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -20,8 +40,14 @@ export function GlobalSearch() {
         setIsOpen(false);
       }
     };
+    const handleCustomOpen = () => setIsOpen(true);
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('puma:open-command-palette', handleCustomOpen);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('puma:open-command-palette', handleCustomOpen);
+    };
   }, []);
 
   const [prevQuery, setPrevQuery] = useState(query);
@@ -30,32 +56,97 @@ export function GlobalSearch() {
     setSelectedIndex(0);
   }
 
-  const allItems = React.useMemo(() => {
+  const userScope = getScope(currentUser);
+
+  const allItems = useMemo<CommandItem[]>(() => {
     const q = query.trim().toLowerCase();
-    const pages = [
+
+    const quickActions: CommandItem[] = (
+      [
+        {
+          type: 'action' as const,
+          label: sidebarCollapsed ? 'Déplier la barre latérale (Ctrl+B)' : 'Replier la barre latérale (Mode Focus · Ctrl+B)',
+          subtitle: 'Affichage',
+          run: () => toggleSidebarCollapsed()
+        },
+        {
+          type: 'action' as const,
+          label: privacyMode ? 'Désactiver le mode confidentialité' : 'Masquer les données sensibles (Œil)',
+          subtitle: 'Confidentialité',
+          run: () => togglePrivacyMode()
+        },
+        {
+          type: 'action' as const,
+          label: 'Ouvrir le guide « Comment ça marche ? »',
+          subtitle: 'Didacticiel',
+          run: () => setHelpDrawerOpen(true)
+        },
+        {
+          type: 'action' as const,
+          label: 'Activer / désactiver le mode « Cliquez pour comprendre »',
+          subtitle: 'Didacticiel',
+          run: () => toggleLearningMode()
+        }
+      ] satisfies CommandItem[]
+    ).filter((a) => !q || a.label.toLowerCase().includes(q) || (a.subtitle || '').toLowerCase().includes(q));
+
+    const pages: CommandItem[] = [
       { name: 'Tableau de bord', path: '/', show: hasPermission(currentUser, 'modules.dashboard') },
       { name: 'Opérations (Tâches)', path: '/tasks', show: hasPermission(currentUser, 'modules.tasks') },
       { name: 'Flux Kanban', path: '/kanban', show: hasPermission(currentUser, 'modules.kanban') },
       { name: 'Calendrier des échéances', path: '/calendar', show: hasPermission(currentUser, 'modules.calendar') },
       { name: 'Analyses & Comparaisons', path: '/analysis', show: hasPermission(currentUser, 'modules.analysis') },
-      { name: 'Paramètres du système', path: '/settings', show: hasPermission(currentUser, 'modules.admin') },
+      { name: 'Réglages du système', path: '/settings', show: hasPermission(currentUser, 'modules.admin') },
       { name: 'Mon profil', path: '/profile', show: true }
-    ].filter((p) => p.show && p.name.toLowerCase().includes(q));
+    ]
+      .filter((p) => p.show && (!q || p.name.toLowerCase().includes(q)))
+      .map((p) => ({
+        type: 'page',
+        label: p.name,
+        subtitle: p.path,
+        run: () => navigate(p.path)
+      }));
 
-    const objs = (objectives || [])
-      .filter((o) => o.title.toLowerCase().includes(q) || (o.description || '').toLowerCase().includes(q))
-      .slice(0, 6);
+    const objs: CommandItem[] = (objectives || [])
+      .filter(
+        (o) =>
+          canViewObjective(o, currentUser, userScope) &&
+          (!q || o.title.toLowerCase().includes(q) || (o.description || '').toLowerCase().includes(q))
+      )
+      .slice(0, 6)
+      .map((o) => ({
+        type: 'task',
+        label: o.title,
+        subtitle: `${o.status} · ${o.priority}`,
+        run: () => navigate(`/tasks?taskId=${o.id}`)
+      }));
 
-    const usrs = (users || [])
-      .filter((u) => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
-      .slice(0, 5);
+    const usrs: CommandItem[] = (users || [])
+      .filter((u) => !q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
+      .slice(0, 4)
+      .map((u) => ({
+        type: 'user',
+        label: u.name,
+        subtitle: `${u.role} · ${u.department}`,
+        run: () => navigate('/profile')
+      }));
 
-    return [
-      ...pages.map((p) => ({ type: 'page' as const, label: p.name, value: p.path })),
-      ...objs.map((o) => ({ type: 'task' as const, label: o.title, value: `/tasks?taskId=${o.id}` })),
-      ...usrs.map((u) => ({ type: 'user' as const, label: u.name, value: '/profile' }))
-    ];
-  }, [query, objectives, users, currentUser, hasPermission]);
+    return [...pages, ...objs, ...quickActions, ...usrs];
+  }, [
+    query,
+    objectives,
+    users,
+    currentUser,
+    hasPermission,
+    userScope,
+    sidebarCollapsed,
+    privacyMode,
+    toggleSidebarCollapsed,
+    togglePrivacyMode,
+    toggleLearningMode,
+    setHelpDrawerOpen,
+    navigate
+  ]);
 
   useEffect(() => {
     if (!isOpen || allItems.length === 0) return;
@@ -69,8 +160,9 @@ export function GlobalSearch() {
         setSelectedIndex((prev) => (prev - 1 + allItems.length) % allItems.length);
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        if (allItems[selectedIndex]) {
-          navigate(allItems[selectedIndex].value);
+        const item = allItems[selectedIndex];
+        if (item) {
+          item.run();
           setIsOpen(false);
           setQuery('');
         }
@@ -78,28 +170,35 @@ export function GlobalSearch() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, selectedIndex, allItems, navigate]);
+  }, [isOpen, selectedIndex, allItems]);
 
   if (!isOpen) return null;
+
+  const badgeForType = (type: CommandItem['type']) => {
+    if (type === 'page') return { label: 'Page', cls: 'bg-blue-500/12 text-blue-700 dark:text-blue-300' };
+    if (type === 'task') return { label: 'Opération', cls: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300' };
+    if (type === 'action') return { label: 'Action', cls: 'bg-amber-500/12 text-amber-700 dark:text-amber-300' };
+    return { label: 'Membre', cls: 'bg-purple-500/12 text-purple-700 dark:text-purple-300' };
+  };
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Recherche rapide PUMA"
-      className="fixed inset-0 z-[90] flex items-start justify-center bg-black/45 px-4 pt-[14vh] backdrop-blur-md animate-in fade-in duration-150 dark:bg-black/65"
+      aria-label="Palette de commandes et recherche PUMA"
+      className="fixed inset-0 z-[90] flex items-start justify-center bg-black/45 px-4 pt-[12vh] backdrop-blur-md animate-in fade-in duration-150 dark:bg-black/65"
       onClick={(e) => {
         if (e.target === e.currentTarget) setIsOpen(false);
       }}
     >
-      <div className="liquid-glass-strong relative w-full max-w-xl overflow-hidden rounded-2xl animate-in zoom-in-95 duration-150">
+      <div className="liquid-glass-strong relative w-full max-w-xl overflow-hidden rounded-2xl shadow-2xl animate-in zoom-in-95 duration-150">
         <div className="flex items-center gap-3 border-b border-[var(--surface-hairline)] px-4 py-3.5">
-          <Search className="h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
+          <Search className="h-5 w-5 shrink-0 text-emerald-500" aria-hidden="true" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Rechercher une page, une opération, un collaborateur…"
+            placeholder="Aller à une page, chercher une opération ou lancer une action…"
             aria-label="Rechercher dans PUMA"
             className="w-full border-none bg-transparent text-sm text-slate-50 placeholder:text-slate-400 focus:outline-none sm:text-base"
             autoFocus
@@ -109,7 +208,7 @@ export function GlobalSearch() {
           </kbd>
         </div>
 
-        <div className="max-h-[340px] space-y-1 overflow-y-auto p-2 custom-scrollbar">
+        <div className="max-h-[380px] space-y-1 overflow-y-auto p-2 custom-scrollbar">
           {allItems.length === 0 ? (
             <div className="py-10 text-center text-sm text-slate-400">
               Aucun résultat pour « {query} »
@@ -117,13 +216,14 @@ export function GlobalSearch() {
           ) : (
             allItems.map((item, idx) => {
               const isSelected = idx === selectedIndex;
+              const meta = badgeForType(item.type);
               return (
                 <button
-                  key={`${item.type}-${item.value}-${idx}`}
+                  key={`${item.type}-${item.label}-${idx}`}
                   type="button"
                   onMouseEnter={() => setSelectedIndex(idx)}
                   onClick={() => {
-                    navigate(item.value);
+                    item.run();
                     setIsOpen(false);
                     setQuery('');
                   }}
@@ -134,33 +234,35 @@ export function GlobalSearch() {
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <span
-                      className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
-                        item.type === 'page'
-                          ? 'bg-blue-500/12 text-blue-600 dark:text-blue-300'
-                          : item.type === 'task'
-                            ? 'bg-violet-500/12 text-violet-600 dark:text-violet-300'
-                            : 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
-                      }`}
-                    >
-                      {item.type === 'page' ? 'Page' : item.type === 'task' ? 'Opération' : 'Membre'}
+                    <span className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${meta.cls}`}>
+                      {meta.label}
                     </span>
-                    <span className="truncate font-medium">{item.label}</span>
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{item.label}</p>
+                      {item.subtitle && <p className="truncate text-[11px] text-slate-400">{item.subtitle}</p>}
+                    </div>
                   </div>
-                  {isSelected && (
-                    <span className="flex shrink-0 items-center gap-1 font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
-                      <CornerDownLeft className="h-3.5 w-3.5" aria-hidden="true" /> Ouvrir
-                    </span>
-                  )}
+                  {isSelected && <CornerDownLeft className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />}
                 </button>
               );
             })
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-4 py-2.5 text-[11px] text-slate-400">
-          <span>Flèches ↑↓ et Entrée pour naviguer</span>
-          <span>Ctrl + K pour ouvrir / fermer</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-4 py-2 text-[11px] text-slate-400">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1">
+              <Sparkles className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+              ↑↓ Naviguer
+            </span>
+            <span>↵ Exécuter</span>
+            <span>Échap Fermer</span>
+          </div>
+          <div className="hidden items-center gap-2 sm:flex">
+            <PanelLeft className="h-3 w-3" aria-hidden="true" />
+            <Eye className="h-3 w-3" aria-hidden="true" />
+            <HelpCircle className="h-3 w-3" aria-hidden="true" />
+          </div>
         </div>
       </div>
     </div>

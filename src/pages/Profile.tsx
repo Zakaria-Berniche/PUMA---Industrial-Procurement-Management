@@ -19,13 +19,15 @@ import {
   Palette,
   Bell,
   AlertCircle,
-  CheckCircle2
+  CheckCircle2,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 
 export function Profile() {
-  const { currentUser, updateSelfProfile, sites } = useStore();
+  const { currentUser, updateSelfProfile, sites, showToast } = useStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [formData, setFormData] = useState({
@@ -53,10 +55,35 @@ export function Profile() {
   const [isSaving, setIsSaving] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [showPwdFields, setShowPwdFields] = useState(false);
 
   if (!currentUser) return null;
 
   const currentSite = sites.find((s) => s.id === currentUser.siteId);
+  const initials = (currentUser.name || 'U')
+    .split(' ')
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+
+  const pwdChecks = [
+    { label: '12 caractères min.', ok: passwords.new.length >= 12 },
+    { label: 'Majuscule', ok: /[A-Z]/.test(passwords.new) },
+    { label: 'Chiffre', ok: /\d/.test(passwords.new) },
+    { label: 'Symbole', ok: /[^A-Za-z0-9]/.test(passwords.new) }
+  ];
+  const pwdStrengthCount = pwdChecks.filter((c) => c.ok).length;
+  const pwdBarWidthClass =
+    pwdStrengthCount === 0
+      ? 'w-p-0'
+      : pwdStrengthCount === 1
+        ? 'w-p-25'
+        : pwdStrengthCount === 2
+          ? 'w-p-50'
+          : pwdStrengthCount === 3
+            ? 'w-p-75'
+            : 'w-p-100';
 
   const handleAvatarClick = () => fileInputRef.current?.click();
 
@@ -109,6 +136,7 @@ export function Profile() {
     }
 
     setShowSuccess(true);
+    showToast({ message: 'Préférences de profil enregistrées', type: 'success' });
     setTimeout(() => setShowSuccess(false), 3000);
   };
 
@@ -138,6 +166,7 @@ export function Profile() {
       });
       setPasswords({ current: '', new: '', confirm: '' });
       setPasswordSuccess('Mot de passe mis à jour avec succès.');
+      showToast({ message: 'Mot de passe mis à jour avec succès', type: 'success' });
       setTimeout(() => setPasswordSuccess(''), 4000);
     } catch (err) {
       setPasswordError(err instanceof Error ? err.message : 'Erreur lors du changement de mot de passe.');
@@ -188,16 +217,13 @@ export function Profile() {
                 type="button"
                 onClick={handleAvatarClick}
                 aria-label="Changer votre photo de profil"
-                className="group relative mb-4 h-28 w-28 overflow-hidden rounded-full ring-2 ring-[var(--surface-hairline-strong)]"
+                className="group relative mb-4 flex h-28 w-28 cursor-pointer items-center justify-center overflow-hidden rounded-full bg-emerald-500/15 text-2xl font-bold text-emerald-700 ring-2 ring-[var(--surface-hairline-strong)] dark:text-emerald-300"
               >
-                <img
-                  src={
-                    formData.avatar ||
-                    `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.name)}&background=059669&color=fff`
-                  }
-                  alt={currentUser.name}
-                  className="h-full w-full object-cover"
-                />
+                {formData.avatar ? (
+                  <img src={formData.avatar} alt={currentUser.name} className="h-full w-full object-cover" />
+                ) : (
+                  <span aria-hidden="true">{initials}</span>
+                )}
                 <span className="absolute inset-0 flex flex-col items-center justify-center bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100">
                   <Camera className="mb-1 h-5 w-5" aria-hidden="true" />
                   <span className="text-xs font-medium">Modifier</span>
@@ -456,17 +482,34 @@ export function Profile() {
                 <form onSubmit={handleChangePassword} className="space-y-4">
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5 sm:col-span-2">
-                      <label htmlFor="pwd-current" className="text-xs font-medium text-slate-300">
-                        Mot de passe actuel
-                      </label>
+                      <div className="flex items-center justify-between">
+                        <label htmlFor="pwd-current" className="text-xs font-medium text-slate-300">
+                          Mot de passe actuel
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setShowPwdFields((v) => !v)}
+                          className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                        >
+                          {showPwdFields ? (
+                            <>
+                              <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> Masquer
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" /> Afficher
+                            </>
+                          )}
+                        </button>
+                      </div>
                       <input
                         id="pwd-current"
-                        type="password"
+                        type={showPwdFields ? 'text' : 'password'}
                         autoComplete="current-password"
                         value={passwords.current}
                         onChange={(e) => setPasswords({ ...passwords, current: e.target.value })}
                         placeholder="••••••••••••"
-                        className="h-10 w-full rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] px-3 text-sm text-slate-50 focus:border-emerald-500/50 focus:outline-none"
+                        className="liquid-input h-10 w-full rounded-xl px-3 text-sm"
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -475,12 +518,12 @@ export function Profile() {
                       </label>
                       <input
                         id="pwd-new"
-                        type="password"
+                        type={showPwdFields ? 'text' : 'password'}
                         autoComplete="new-password"
                         value={passwords.new}
                         onChange={(e) => setPasswords({ ...passwords, new: e.target.value })}
                         placeholder="••••••••••••"
-                        className="h-10 w-full rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] px-3 text-sm text-slate-50 focus:border-emerald-500/50 focus:outline-none"
+                        className="liquid-input h-10 w-full rounded-xl px-3 text-sm"
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -489,15 +532,40 @@ export function Profile() {
                       </label>
                       <input
                         id="pwd-confirm"
-                        type="password"
+                        type={showPwdFields ? 'text' : 'password'}
                         autoComplete="new-password"
                         value={passwords.confirm}
                         onChange={(e) => setPasswords({ ...passwords, confirm: e.target.value })}
                         placeholder="••••••••••••"
-                        className="h-10 w-full rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] px-3 text-sm text-slate-50 focus:border-emerald-500/50 focus:outline-none"
+                        className="liquid-input h-10 w-full rounded-xl px-3 text-sm"
                       />
                     </div>
                   </div>
+                  {passwords.new.length > 0 && (
+                    <div className="space-y-2 rounded-xl border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] p-3">
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-hairline)]">
+                        <div
+                          className={`h-full rounded-full transition-all duration-200 ${pwdBarWidthClass} ${
+                            pwdStrengthCount <= 1
+                              ? 'bg-red-500'
+                              : pwdStrengthCount <= 2
+                                ? 'bg-amber-500'
+                                : 'bg-emerald-500'
+                          }`}
+                        />
+                      </div>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+                        {pwdChecks.map((chk) => (
+                          <span
+                            key={chk.label}
+                            className={chk.ok ? 'font-medium text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}
+                          >
+                            {chk.ok ? '✓' : '○'} {chk.label}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   {passwordError && <p className="text-xs text-red-500">{passwordError}</p>}
                   {passwordSuccess && <p className="text-xs text-emerald-500">{passwordSuccess}</p>}
                   <div className="flex justify-end">

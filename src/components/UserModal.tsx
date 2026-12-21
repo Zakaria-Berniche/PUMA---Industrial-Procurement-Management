@@ -162,9 +162,7 @@ export function UserModal({ isOpen, onClose, user }: UserModalProps) {
         department: formData.department || '',
         siteId: formData.siteId || undefined,
         siteIds: formData.siteIds || [],
-        avatar:
-          formData.avatar ||
-          `https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(formData.name || 'Puma')}`,
+        avatar: formData.avatar || '',
         isActive: formData.isActive ?? true,
         allowedModules: filteredModules,
         password: initialPassword

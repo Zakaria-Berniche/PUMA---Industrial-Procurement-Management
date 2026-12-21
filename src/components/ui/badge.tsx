@@ -9,14 +9,14 @@ function Badge({ className, variant = 'default', ...props }: BadgeProps) {
   return (
     <div
       className={cn(
-        'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap transition-colors',
+        'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold leading-none whitespace-nowrap transition-colors',
         {
-          'border-transparent bg-blue-500/12 text-blue-600 dark:text-blue-300': variant === 'default',
-          'border-transparent bg-[var(--surface-subtle)] text-slate-300': variant === 'secondary',
-          'border-red-500/20 bg-red-500/12 text-red-600 dark:text-red-400': variant === 'destructive',
-          'border-[var(--surface-hairline-strong)] bg-transparent text-slate-300': variant === 'outline',
-          'border-emerald-500/20 bg-emerald-500/12 text-emerald-700 dark:text-emerald-400': variant === 'success',
-          'border-amber-500/25 bg-amber-500/12 text-amber-700 dark:text-amber-400': variant === 'warning'
+          'border-blue-500/20 bg-blue-500/12 text-blue-700 dark:text-blue-300': variant === 'default',
+          'border-[var(--surface-hairline)] bg-[var(--surface-subtle)] text-slate-200': variant === 'secondary',
+          'border-red-500/25 bg-red-500/12 text-red-700 dark:text-red-300': variant === 'destructive',
+          'border-[var(--surface-hairline-strong)] bg-transparent text-slate-200': variant === 'outline',
+          'border-emerald-500/25 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300': variant === 'success',
+          'border-amber-500/25 bg-amber-500/12 text-amber-800 dark:text-amber-300': variant === 'warning'
         },
         className
       )}

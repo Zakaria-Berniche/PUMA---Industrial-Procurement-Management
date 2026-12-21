@@ -23,32 +23,35 @@
 }
 
 :root {
-  /* Light mode — macOS Liquid Glass balanced soft slate */
-  --slate-50: #0f172a;
-  --slate-100: #1e293b;
-  --slate-200: #334155;
-  --slate-300: #475569;
-  --slate-400: #64748b;
-  --slate-500: #64748b;
-  --slate-600: #94a3b8;
+  /* Light mode — macOS Liquid Glass balanced soft slate with crisp WCAG AA >= 4.5:1 */
+  --slate-50: #0b1220;
+  --slate-100: #162033;
+  --slate-200: #243247;
+  --slate-300: #334155;
+  --slate-400: #475569;
+  --slate-500: #526075;
+  --slate-600: #64748b;
   --slate-700: #cbd5e1;
   --slate-800: #e2e8f0;
   --slate-900: #f1f5f9;
   --slate-950: #f6f8fb;
 
-  --surface-canvas: #f2f5f9;
-  --surface-glass: rgba(255, 255, 255, 0.78);
+  --surface-canvas: #f1f4f9;
+  --surface-glass: rgba(255, 255, 255, 0.8);
   --surface-glass-strong: rgba(255, 255, 255, 0.94);
-  --surface-glass-hover: rgba(255, 255, 255, 0.96);
-  --surface-input: rgba(255, 255, 255, 0.85);
-  --surface-subtle: rgba(15, 23, 42, 0.04);
-  --surface-subtle-hover: rgba(15, 23, 42, 0.075);
-  --surface-hairline: rgba(15, 23, 42, 0.085);
-  --surface-hairline-strong: rgba(15, 23, 42, 0.15);
-  --shadow-glass: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 28px -10px rgba(15, 23, 42, 0.09);
-  --shadow-popover: 0 4px 12px rgba(15, 23, 42, 0.08), 0 20px 44px -12px rgba(15, 23, 42, 0.16);
+  --surface-glass-hover: rgba(255, 255, 255, 0.97);
+  --surface-input: rgba(255, 255, 255, 0.88);
+  --surface-subtle: rgba(15, 23, 42, 0.042);
+  --surface-subtle-hover: rgba(15, 23, 42, 0.08);
+  --surface-hairline: rgba(15, 23, 42, 0.09);
+  --surface-hairline-strong: rgba(15, 23, 42, 0.16);
+  --shadow-glass: 0 1px 2px rgba(15, 23, 42, 0.045), 0 12px 30px -12px rgba(15, 23, 42, 0.1);
+  --shadow-glass-hover: 0 4px 12px rgba(15, 23, 42, 0.06), 0 18px 36px -14px rgba(15, 23, 42, 0.14);
+  --shadow-popover: 0 6px 16px rgba(15, 23, 42, 0.09), 0 24px 48px -12px rgba(15, 23, 42, 0.18);
   --shadow-drawer: -12px 0 40px -12px rgba(15, 23, 42, 0.16);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --shimmer-base: rgba(15, 23, 42, 0.055);
+  --shimmer-peak: rgba(15, 23, 42, 0.11);
 
   --background: #f2f5f9;
   --foreground: #0f172a;
@@ -85,32 +88,35 @@
 }
 
 .dark {
-  /* Dark mode — Deep obsidian Liquid Glass with gentle WCAG AA contrast */
+  /* Dark mode — Deep obsidian Liquid Glass with crisp WCAG AA contrast */
   --slate-50: #f8fafc;
   --slate-100: #f1f5f9;
   --slate-200: #e2e8f0;
   --slate-300: #cbd5e1;
-  --slate-400: #94a3b8;
-  --slate-500: #7b8ba3;
-  --slate-600: #64748b;
+  --slate-400: #9ba8bd;
+  --slate-500: #8796ad;
+  --slate-600: #6b7b94;
   --slate-700: #334155;
   --slate-800: #1e293b;
   --slate-900: #111827;
   --slate-950: #090d16;
 
-  --surface-canvas: #0b101b;
-  --surface-glass: rgba(17, 24, 39, 0.72);
-  --surface-glass-strong: rgba(15, 23, 42, 0.92);
-  --surface-glass-hover: rgba(30, 41, 59, 0.78);
-  --surface-input: rgba(15, 23, 42, 0.58);
-  --surface-subtle: rgba(255, 255, 255, 0.045);
-  --surface-subtle-hover: rgba(255, 255, 255, 0.085);
-  --surface-hairline: rgba(255, 255, 255, 0.085);
-  --surface-hairline-strong: rgba(255, 255, 255, 0.15);
-  --shadow-glass: 0 1px 2px rgba(0, 0, 0, 0.32), 0 12px 32px -12px rgba(0, 0, 0, 0.58);
-  --shadow-popover: 0 8px 20px rgba(0, 0, 0, 0.42), 0 24px 52px -12px rgba(0, 0, 0, 0.72);
+  --surface-canvas: #0a0f1a;
+  --surface-glass: rgba(17, 24, 39, 0.74);
+  --surface-glass-strong: rgba(15, 23, 42, 0.93);
+  --surface-glass-hover: rgba(30, 41, 59, 0.8);
+  --surface-input: rgba(15, 23, 42, 0.62);
+  --surface-subtle: rgba(255, 255, 255, 0.048);
+  --surface-subtle-hover: rgba(255, 255, 255, 0.09);
+  --surface-hairline: rgba(255, 255, 255, 0.09);
+  --surface-hairline-strong: rgba(255, 255, 255, 0.16);
+  --shadow-glass: 0 1px 2px rgba(0, 0, 0, 0.34), 0 12px 32px -12px rgba(0, 0, 0, 0.6);
+  --shadow-glass-hover: 0 4px 16px rgba(0, 0, 0, 0.42), 0 20px 40px -14px rgba(0, 0, 0, 0.68);
+  --shadow-popover: 0 8px 20px rgba(0, 0, 0, 0.44), 0 24px 52px -12px rgba(0, 0, 0, 0.74);
   --shadow-drawer: -16px 0 48px -12px rgba(0, 0, 0, 0.72);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.085);
+  --shimmer-base: rgba(255, 255, 255, 0.045);
+  --shimmer-peak: rgba(255, 255, 255, 0.1);
 
   --background: #0b101b;
   --foreground: #f8fafc;
@@ -167,6 +173,13 @@
 
   html {
     @apply font-sans;
+    scroll-behavior: smooth;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
   }
 
   button,
@@ -186,16 +199,50 @@
   .liquid-canvas {
     background-color: var(--surface-canvas);
     background-image:
-      radial-gradient(at 0% 0%, rgba(16, 185, 129, 0.06) 0px, transparent 42%),
-      radial-gradient(at 100% 100%, rgba(59, 130, 246, 0.05) 0px, transparent 42%);
+      radial-gradient(ellipse 60% 45% at 0% 0%, rgba(16, 185, 129, 0.075) 0px, transparent 58%),
+      radial-gradient(ellipse 55% 45% at 100% 0%, rgba(59, 130, 246, 0.055) 0px, transparent 55%),
+      radial-gradient(ellipse 50% 45% at 100% 100%, rgba(16, 185, 129, 0.045) 0px, transparent 58%);
   }
 
   .liquid-glass {
     background-color: var(--surface-glass);
-    backdrop-filter: blur(20px) saturate(165%);
-    -webkit-backdrop-filter: blur(20px) saturate(165%);
+    backdrop-filter: blur(22px) saturate(170%);
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
     border: 1px solid var(--surface-hairline);
     box-shadow: var(--shadow-glass), var(--glass-highlight);
+  }
+
+  .liquid-card-interactive {
+    transition:
+      transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 180ms ease;
+  }
+
+  .liquid-card-interactive:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-glass-hover), var(--glass-highlight);
+    border-color: var(--surface-hairline-strong);
+  }
+
+  .liquid-shimmer {
+    background: linear-gradient(
+      90deg,
+      var(--shimmer-base) 25%,
+      var(--shimmer-peak) 50%,
+      var(--shimmer-base) 75%
+    );
+    background-size: 200% 100%;
+    animation: puma-shimmer 1.6s ease-in-out infinite;
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
 
   .liquid-glass-strong {
@@ -320,6 +367,15 @@
     z-index: 10;
     background-color: var(--card);
     box-shadow: -6px 0 12px -8px rgba(15, 23, 42, 0.14);
+  }
+}
+
+@keyframes puma-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
   }
 }
 

@@ -67,6 +67,7 @@ export function Dashboard() {
     getScope,
     reportConfig,
     companyInfo,
+    globalRules,
     setActiveSite,
     dashboardWidgetOrder,
     setDashboardWidgetOrder,
@@ -337,7 +338,10 @@ export function Dashboard() {
         subtitle: 'Opérations en zone verte',
         icon: ShieldCheck,
         iconCls: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400',
-        valueCls: stats.healthRate >= 80 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-500',
+        valueCls:
+          stats.healthRate >= (globalRules?.slaHealthyThresholdPct ?? 80)
+            ? 'text-emerald-600 dark:text-emerald-400'
+            : 'text-amber-500',
         strokeColor: '#10b981',
         trend: stats.trends.healthRate,
         series: sparklines.healthRate,
@@ -409,7 +413,7 @@ export function Dashboard() {
             cfg.onDrillDown();
           }
         }}
-        className="group h-full cursor-pointer transition-all hover:border-emerald-500/35"
+        className="liquid-card-interactive group h-full cursor-pointer hover:border-emerald-500/35"
       >
         <CardContent className="flex h-full flex-col justify-between p-5">
           <div className="flex items-center justify-between gap-2">

@@ -106,9 +106,15 @@ export function Header() {
             aria-label="Rechercher dans la vue"
             className="h-10 w-full rounded-full border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] pl-10 pr-16 text-sm text-slate-50 placeholder:text-slate-400 transition-all focus:border-emerald-500/45 focus:bg-[var(--surface-glass-strong)] focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
           />
-          <kbd className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 select-none rounded-md border border-[var(--surface-hairline)] bg-[var(--surface-glass)] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event('puma:open-command-palette'))}
+            aria-label="Ouvrir la palette de commandes (Ctrl+K)"
+            title="Ouvrir la palette de commandes (Ctrl+K)"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer select-none rounded-md border border-[var(--surface-hairline)] bg-[var(--surface-glass)] px-1.5 py-0.5 font-mono text-[10px] text-slate-400 transition-colors hover:border-emerald-500/40 hover:text-slate-100"
+          >
             Ctrl K
-          </kbd>
+          </button>
         </div>
       </div>
 
