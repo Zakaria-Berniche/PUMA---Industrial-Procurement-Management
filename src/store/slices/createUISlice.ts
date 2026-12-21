@@ -1,4 +1,5 @@
 import { StateCreator } from 'zustand';
+import type { ToastType } from '../../components/ui/Toast';
 
 export interface TasksFilters {
   statusFilter: string;
@@ -8,20 +9,39 @@ export interface TasksFilters {
 
 export interface KanbanFilters {
   siteFilter: string;
+  assigneeFilter: string;
+  priorityFilter: string;
+  tagFilter: string;
+  hideEmptyColumns: boolean;
+}
+
+export type DashboardPeriod = '7d' | '30d' | '90d' | 'all';
+
+export interface AppToast {
+  id: number;
+  message: string;
+  type: ToastType;
+  undoLabel?: string;
+  onUndo?: () => void;
+  durationMs?: number;
 }
 
 export interface UISlice {
   tasksFilters: TasksFilters;
   kanbanFilters: KanbanFilters;
+  dashboardPeriod: DashboardPeriod;
   privacyMode: boolean;
   mobileMenuOpen: boolean;
   activeTourPage: string | null;
   activeTourStepIndex: number;
   helpDrawerOpen: boolean;
   seenTours: string[];
+  toast: AppToast | null;
   setTasksFilters: (filters: Partial<TasksFilters>) => void;
   setKanbanFilters: (filters: Partial<KanbanFilters>) => void;
+  resetKanbanFilters: () => void;
   resetTasksFilters: () => void;
+  setDashboardPeriod: (period: DashboardPeriod) => void;
   togglePrivacyMode: () => void;
   setMobileMenuOpen: (open: boolean) => void;
   startTour: (pageKey: string) => void;
@@ -31,6 +51,8 @@ export interface UISlice {
   markTourSeen: (pageKey: string) => void;
   resetAllTours: () => void;
   setHelpDrawerOpen: (open: boolean) => void;
+  showToast: (toast: Omit<AppToast, 'id'>) => void;
+  dismissToast: () => void;
 }
 
 const defaultTasksFilters: TasksFilters = {
@@ -40,18 +62,24 @@ const defaultTasksFilters: TasksFilters = {
 };
 
 const defaultKanbanFilters: KanbanFilters = {
-  siteFilter: 'all'
+  siteFilter: 'all',
+  assigneeFilter: 'all',
+  priorityFilter: 'all',
+  tagFilter: 'all',
+  hideEmptyColumns: false
 };
 
 export const createUISlice: StateCreator<UISlice> = (set) => ({
   tasksFilters: defaultTasksFilters,
   kanbanFilters: defaultKanbanFilters,
+  dashboardPeriod: '30d',
   privacyMode: false,
   mobileMenuOpen: false,
   activeTourPage: null,
   activeTourStepIndex: 0,
   helpDrawerOpen: false,
   seenTours: [],
+  toast: null,
 
   setTasksFilters: (filters) =>
     set((state) => ({
@@ -63,7 +91,11 @@ export const createUISlice: StateCreator<UISlice> = (set) => ({
       kanbanFilters: { ...state.kanbanFilters, ...filters }
     })),
 
+  resetKanbanFilters: () => set({ kanbanFilters: defaultKanbanFilters }),
+
   resetTasksFilters: () => set({ tasksFilters: defaultTasksFilters }),
+
+  setDashboardPeriod: (period) => set({ dashboardPeriod: period }),
 
   togglePrivacyMode: () => set((state) => ({ privacyMode: !state.privacyMode })),
 
@@ -102,5 +134,9 @@ export const createUISlice: StateCreator<UISlice> = (set) => ({
 
   resetAllTours: () => set({ seenTours: [] }),
 
-  setHelpDrawerOpen: (open) => set({ helpDrawerOpen: open })
+  setHelpDrawerOpen: (open) => set({ helpDrawerOpen: open }),
+
+  showToast: (toast) => set({ toast: { ...toast, id: Date.now() } }),
+
+  dismissToast: () => set({ toast: null })
 });

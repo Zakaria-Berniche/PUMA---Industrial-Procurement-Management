@@ -44,6 +44,8 @@ type ObjectiveFormValues = z.infer<typeof objectiveSchema>;
 interface NewTaskModalProps {
   isOpen: boolean;
   onClose: () => void;
+  defaultStatus?: ObjectiveStatus;
+  defaultDueDate?: string;
 }
 
 const TABS = [
@@ -66,8 +68,8 @@ const getInitialDates = () => {
 
 const generateId = (prefix: string) => `${prefix}${Date.now()}_${Math.random().toString(36).substr(2, 4)}`;
 
-export function NewTaskModal({ isOpen, onClose }: NewTaskModalProps) {
-  const { users, sites, workflowTemplates, addObjective, currentUser, getScope } = useStore();
+export function NewTaskModal({ isOpen, onClose, defaultStatus = 'Nouveau', defaultDueDate }: NewTaskModalProps) {
+  const { users, sites, workflowTemplates, addObjective, currentUser, getScope, showToast } = useStore();
   const [activeTab, setActiveTab] = useState<TabId>('general');
 
   const userScope = getScope(currentUser);
@@ -82,6 +84,7 @@ export function NewTaskModal({ isOpen, onClose }: NewTaskModalProps) {
   const dates = getInitialDates();
 
   const methods = useForm<ObjectiveFormValues>({
+    mode: 'onBlur',
     resolver: zodResolver(objectiveSchema) as unknown as Resolver<ObjectiveFormValues>,
     defaultValues: {
       title: '',
@@ -93,7 +96,7 @@ export function NewTaskModal({ isOpen, onClose }: NewTaskModalProps) {
       managerId: currentUser?.id || (users || [])[0]?.id || '',
       priority: 'Normale',
       startDate: dates.start,
-      dueDate: dates.due,
+      dueDate: defaultDueDate || dates.due,
       supplierName: '',
       quoteNumber: '',
       quoteAmount: '',
@@ -109,7 +112,10 @@ export function NewTaskModal({ isOpen, onClose }: NewTaskModalProps) {
     if (isOpen && defaultSiteId) {
       setValue('siteId', defaultSiteId);
     }
-  }, [isOpen, defaultSiteId, setValue]);
+    if (isOpen && defaultDueDate) {
+      setValue('dueDate', defaultDueDate);
+    }
+  }, [isOpen, defaultSiteId, defaultDueDate, setValue]);
 
   const [tags, setTags] = useState<string[]>([]);
   const [customFields, setCustomFields] = useState<{ key: string; value: string }[]>([]);
@@ -136,7 +142,7 @@ export function NewTaskModal({ isOpen, onClose }: NewTaskModalProps) {
       assigneeId: formData.assigneeId,
       managerId: formData.managerId,
       priority: formData.priority as Priority,
-      status: 'Nouveau' as ObjectiveStatus,
+      status: defaultStatus,
       healthStatus: 'Stable' as HealthStatus,
       riskScore: 0,
       riskLevel: 'Faible',
@@ -161,6 +167,10 @@ export function NewTaskModal({ isOpen, onClose }: NewTaskModalProps) {
     };
 
     addObjective(newObjective);
+    showToast({
+      message: `Opération « ${formData.title} » créée (${defaultStatus})`,
+      type: 'success'
+    });
     reset();
     setTags([]);
     setCustomFields([]);

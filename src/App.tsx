@@ -58,7 +58,7 @@ function ModuleRoute({ children, moduleName }: { children: React.ReactNode; modu
   return <>{children}</>;
 }
 
-import { Toast, ToastType } from './components/ui/Toast';
+import { Toast } from './components/ui/Toast';
 import { GlobalSearch } from './components/GlobalSearch';
 import { ForcePasswordChangeModal } from './components/ForcePasswordChangeModal';
 import { SpotlightTour } from './components/tutorial/SpotlightTour';
@@ -66,7 +66,8 @@ import { HelpCenterDrawer } from './components/tutorial/HelpCenterDrawer';
 import { api, getAccessToken, refreshAccessToken } from './lib/api';
 
 export default function App() {
-  const [toast, setToast] = React.useState<{ message: string; type: ToastType } | null>(null);
+  const toast = useStore((state) => state.toast);
+  const dismissToast = useStore((state) => state.dismissToast);
   const isAuthenticated = useStore((state) => state.isAuthenticated);
 
   React.useEffect(() => {
@@ -97,7 +98,7 @@ export default function App() {
                   objectives: state.objectives.map((obj) => (obj.id === data.id ? data : obj))
                 });
                 if (data.status === 'Terminé' && state.currentUser?.id === data.managerId) {
-                  setToast({ message: `Tâche terminée : ${data.title}`, type: 'success' });
+                  state.showToast({ message: `Tâche terminée : ${data.title}`, type: 'success' });
                 }
                 break;
               case 'TASKS_CREATED':
@@ -106,7 +107,7 @@ export default function App() {
                     objectives: [data, ...state.objectives]
                   });
                   if (state.currentUser?.id === data.assigneeId) {
-                    setToast({ message: `Nouvelle tâche assignée : ${data.title}`, type: 'info' });
+                    state.showToast({ message: `Nouvelle tâche assignée : ${data.title}`, type: 'info' });
                   }
                 }
                 break;
@@ -120,7 +121,7 @@ export default function App() {
                   useStore.setState({
                     notifications: [data, ...state.notifications]
                   });
-                  setToast({ message: data.message, type: 'success' });
+                  state.showToast({ message: data.message, type: 'success' });
                 }
                 break;
               case 'SITES_CREATED':
@@ -225,10 +226,14 @@ export default function App() {
           }
         >
           {toast && (
-            <Toast 
-              message={toast.message} 
-              type={toast.type} 
-              onClose={() => setToast(null)} 
+            <Toast
+              key={toast.id}
+              message={toast.message}
+              type={toast.type}
+              undoLabel={toast.undoLabel}
+              onUndo={toast.onUndo}
+              durationMs={toast.durationMs}
+              onClose={dismissToast}
             />
           )}
           <GlobalSearch />

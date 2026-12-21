@@ -50,11 +50,11 @@
   --shadow-drawer: -12px 0 40px -12px rgba(15, 23, 42, 0.16);
   --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
 
-  --background: #f3f6fa;
+  --background: #f2f5f9;
   --foreground: #0f172a;
-  --card: #ffffff;
+  --card: #fafbfd;
   --card-foreground: #0f172a;
-  --popover: #ffffff;
+  --popover: #fafbfd;
   --popover-foreground: #0f172a;
   --primary: #059669;
   --primary-foreground: #ffffff;
@@ -98,11 +98,11 @@
   --slate-900: #111827;
   --slate-950: #090d16;
 
-  --surface-canvas: #080c14;
-  --surface-glass: rgba(17, 24, 39, 0.68);
-  --surface-glass-strong: rgba(15, 23, 42, 0.9);
-  --surface-glass-hover: rgba(30, 41, 59, 0.76);
-  --surface-input: rgba(15, 23, 42, 0.55);
+  --surface-canvas: #0b101b;
+  --surface-glass: rgba(17, 24, 39, 0.72);
+  --surface-glass-strong: rgba(15, 23, 42, 0.92);
+  --surface-glass-hover: rgba(30, 41, 59, 0.78);
+  --surface-input: rgba(15, 23, 42, 0.58);
   --surface-subtle: rgba(255, 255, 255, 0.045);
   --surface-subtle-hover: rgba(255, 255, 255, 0.085);
   --surface-hairline: rgba(255, 255, 255, 0.085);
@@ -112,7 +112,7 @@
   --shadow-drawer: -16px 0 48px -12px rgba(0, 0, 0, 0.72);
   --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.07);
 
-  --background: #090d16;
+  --background: #0b101b;
   --foreground: #f8fafc;
   --card: #111827;
   --card-foreground: #f8fafc;
@@ -303,6 +303,23 @@
   .privacy-mask {
     filter: blur(6px);
     user-select: none;
+  }
+
+  /* Sticky edge shadows for zero-global-overflow dense tables */
+  .sticky-col-left {
+    position: sticky;
+    left: 0;
+    z-index: 10;
+    background-color: var(--card);
+    box-shadow: 6px 0 12px -8px rgba(15, 23, 42, 0.14);
+  }
+
+  .sticky-col-right {
+    position: sticky;
+    right: 0;
+    z-index: 10;
+    background-color: var(--card);
+    box-shadow: -6px 0 12px -8px rgba(15, 23, 42, 0.14);
   }
 }
 

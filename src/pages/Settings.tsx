@@ -1,6 +1,19 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useStore } from '../store/useStore';
-import { Settings2, Users, Building2, Workflow, Shield, Bell, FileText, BarChart3, Server, Mail, Sliders } from 'lucide-react';
+import {
+  Settings2,
+  Users,
+  Building2,
+  Workflow,
+  Shield,
+  Bell,
+  FileText,
+  BarChart3,
+  Server,
+  Mail,
+  Sliders,
+  Search
+} from 'lucide-react';
 import { CompanySettings } from '../components/settings/CompanySettings';
 import { UsersSettings } from '../components/settings/UsersSettings';
 import { SitesSettings } from '../components/settings/SitesSettings';
@@ -17,32 +30,114 @@ interface SettingNavItem {
   id: string;
   label: string;
   icon: React.ElementType;
-  group: 'plateforme' | 'organisation' | 'securite';
+  group: 'general' | 'organisation' | 'integrations' | 'securite';
+  wideLayout?: boolean;
+  keywords: string[];
 }
 
 const SETTING_ITEMS: SettingNavItem[] = [
-  { id: 'general', label: 'Général & Société', icon: Settings2, group: 'plateforme' },
-  { id: 'reports', label: 'Design des rapports', icon: FileText, group: 'plateforme' },
-  { id: 'analysis', label: 'Règles d’analyses', icon: BarChart3, group: 'plateforme' },
-  { id: 'workflows', label: 'Modèles de workflows', icon: Workflow, group: 'plateforme' },
-  { id: 'operational-units', label: 'Unités opérationnelles', icon: Sliders, group: 'plateforme' },
-  { id: 'users', label: 'Utilisateurs & comptes', icon: Users, group: 'organisation' },
-  { id: 'sites', label: 'Sites & archivage', icon: Building2, group: 'organisation' },
-  { id: 'notifications', label: 'Règles de notifications', icon: Bell, group: 'organisation' },
-  { id: 'permissions', label: 'RBAC & Journal d’audit', icon: Shield, group: 'securite' },
-  { id: 'ldap', label: 'Annuaire AD / LDAP', icon: Server, group: 'securite' },
-  { id: 'smtp', label: 'Relais SMTP central', icon: Mail, group: 'securite' }
+  {
+    id: 'general',
+    label: 'Général & Règles SLA',
+    icon: Settings2,
+    group: 'general',
+    keywords: ['entreprise', 'nom', 'secteur', 'sla', 'seuil', 'direction', 'urgence', 'danger', 'reinitialiser']
+  },
+  {
+    id: 'reports',
+    label: 'Apparence & Rapports PDF',
+    icon: FileText,
+    group: 'general',
+    keywords: ['pdf', 'rapport', 'couleur', 'police', 'logo', 'pied de page', 'en-tete']
+  },
+  {
+    id: 'analysis',
+    label: 'Critères d’analyses',
+    icon: BarChart3,
+    group: 'general',
+    keywords: ['analyse', 'comparaison', 'poids', 'coefficient', 'critere', 'matrice']
+  },
+  {
+    id: 'users',
+    label: 'Utilisateurs & Rôles',
+    icon: Users,
+    group: 'organisation',
+    keywords: ['utilisateur', 'compte', 'role', 'mot de passe', 'module', 'acces']
+  },
+  {
+    id: 'sites',
+    label: 'Sites & Infrastructures',
+    icon: Building2,
+    group: 'organisation',
+    keywords: ['site', 'usine', 'depot', 'carriere', 'showroom', 'archiver']
+  },
+  {
+    id: 'notifications',
+    label: 'Notifications',
+    icon: Bell,
+    group: 'organisation',
+    keywords: ['notification', 'alerte', 'push', 'email', 'retard', 'commentaire']
+  },
+  {
+    id: 'workflows',
+    label: 'Modèles de workflows',
+    icon: Workflow,
+    group: 'organisation',
+    wideLayout: true,
+    keywords: ['workflow', 'procedure', 'etape', 'builder', 'modele']
+  },
+  {
+    id: 'operational-units',
+    label: 'Unités opérationnelles',
+    icon: Sliders,
+    group: 'organisation',
+    wideLayout: true,
+    keywords: ['unite', 'tache', 'backbone', 'micro-etape', 'photo', 'note']
+  },
+  {
+    id: 'ldap',
+    label: 'Annuaire AD / LDAP',
+    icon: Server,
+    group: 'integrations',
+    keywords: ['ldap', 'active directory', 'ad', 'ldaps', 'starttls', 'bind', 'break-glass', 'synchro']
+  },
+  {
+    id: 'smtp',
+    label: 'Relais SMTP central',
+    icon: Mail,
+    group: 'integrations',
+    keywords: ['smtp', 'mail', 'email', 'relais', 'port', 'tls', 'test']
+  },
+  {
+    id: 'permissions',
+    label: 'Sécurité RBAC & Audit',
+    icon: Shield,
+    group: 'securite',
+    wideLayout: true,
+    keywords: ['rbac', 'permission', 'droit', 'audit', 'log', 'export', 'csv', 'json', 'securite']
+  }
 ];
 
 const GROUPS: Array<{ id: SettingNavItem['group']; label: string }> = [
-  { id: 'plateforme', label: 'Plateforme' },
-  { id: 'organisation', label: 'Organisation' },
-  { id: 'securite', label: 'Sécurité & Connecteurs' }
+  { id: 'general', label: 'Général & Apparence' },
+  { id: 'organisation', label: 'Organisation & Flux' },
+  { id: 'integrations', label: 'Intégrations' },
+  { id: 'securite', label: 'Sécurité & Audit' }
 ];
 
 export function Settings() {
   const { currentUser } = useStore();
   const [activeTab, setActiveTab] = useState('general');
+  const [settingsSearch, setSettingsSearch] = useState('');
+
+  const filteredItems = useMemo(() => {
+    const q = settingsSearch.trim().toLowerCase();
+    if (!q) return SETTING_ITEMS;
+    return SETTING_ITEMS.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) || item.keywords.some((kw) => kw.toLowerCase().includes(q))
+    );
+  }, [settingsSearch]);
 
   if (currentUser?.role !== 'Admin') {
     return (
@@ -58,20 +153,24 @@ export function Settings() {
     );
   }
 
+  const activeItem = SETTING_ITEMS.find((i) => i.id === activeTab);
+
   return (
-    <div className="flex h-full min-h-0 flex-col gap-5 animate-in fade-in duration-300">
+    <div className="flex h-full min-h-0 flex-col gap-4 animate-in fade-in duration-200">
       <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">Paramètres</h1>
-          <p className="mt-1 text-sm text-slate-400">Administration centralisée, connecteurs AD/SMTP et sécurité RBAC</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">Réglages</h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Administration centralisée, connecteurs AD/SMTP, gouvernance RBAC et sauvegardes
+          </p>
         </div>
 
-        {/* Mobile category selector (no horizontal overflow) */}
+        {/* Mobile category selector */}
         <select
-          aria-label="Choisir une section de paramètres"
+          aria-label="Choisir une section de réglages"
           value={activeTab}
           onChange={(e) => setActiveTab(e.target.value)}
-          className="h-11 w-full rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-glass)] px-3.5 text-sm font-medium text-slate-100 lg:hidden"
+          className="liquid-input h-11 w-full rounded-xl px-3.5 text-sm font-medium lg:hidden"
         >
           {GROUPS.map((g) => (
             <optgroup key={g.id} label={g.label}>
@@ -85,56 +184,91 @@ export function Settings() {
         </select>
       </div>
 
-      {/* 2-Pane Independent-Scroll Cockpit */}
+      {/* 2-Pane Cockpit: Internal Searchable Nav + Centered Comfortable Reading Column */}
       <div className="flex min-h-0 flex-1 gap-5">
-        {/* Desktop Settings Rail */}
         <nav
           data-tour="settings-nav"
-          aria-label="Sections des paramètres"
-          className="liquid-glass hidden w-64 shrink-0 flex-col space-y-5 overflow-y-auto rounded-2xl p-3.5 custom-scrollbar lg:flex"
+          aria-label="Sections des réglages"
+          className="liquid-glass hidden w-68 shrink-0 flex-col overflow-hidden rounded-2xl lg:flex"
         >
-          {GROUPS.map((group) => (
-            <div key={group.id} className="space-y-1">
-              <p className="px-3 pb-1 text-[11px] font-medium text-slate-400">{group.label}</p>
-              {SETTING_ITEMS.filter((i) => i.group === group.id).map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setActiveTab(item.id)}
-                    className={`flex min-h-[40px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors ${
-                      isActive
-                        ? 'bg-emerald-500/14 text-emerald-700 dark:text-emerald-300 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.22)]'
-                        : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50'
-                    }`}
-                  >
-                    <Icon
-                      className={`h-4 w-4 shrink-0 ${isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                );
-              })}
+          {/* Dedicated Internal Settings Search */}
+          <div className="border-b border-[var(--surface-hairline)] p-3">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={settingsSearch}
+                onChange={(e) => setSettingsSearch(e.target.value)}
+                placeholder="Trouver un paramètre…"
+                aria-label="Rechercher dans les réglages"
+                className="liquid-input h-9 w-full rounded-xl pl-9 pr-3 text-xs placeholder:text-slate-400"
+              />
             </div>
-          ))}
+          </div>
+
+          <div className="flex-1 space-y-5 overflow-y-auto p-3 custom-scrollbar">
+            {filteredItems.length === 0 ? (
+              <p className="px-3 py-6 text-center text-xs text-slate-400">
+                Aucun paramètre trouvé pour « {settingsSearch} ».
+              </p>
+            ) : (
+              GROUPS.map((group) => {
+                const items = filteredItems.filter((i) => i.group === group.id);
+                if (items.length === 0) return null;
+                return (
+                  <div key={group.id} className="space-y-1">
+                    <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      {group.label}
+                    </p>
+                    {items.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = activeTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setActiveTab(item.id)}
+                          className={`flex min-h-[40px] w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors ${
+                            isActive
+                              ? 'bg-emerald-500/14 text-emerald-700 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.22)] dark:text-emerald-300'
+                              : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50'
+                          }`}
+                        >
+                          <Icon
+                            className={`h-4 w-4 shrink-0 ${
+                              isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })
+            )}
+          </div>
         </nav>
 
-        {/* Independent Content Panel */}
-        <div data-tour="settings-content" className="min-w-0 flex-1 overflow-y-auto pr-1 pb-6 custom-scrollbar">
-          {activeTab === 'general' && <CompanySettings />}
-          {activeTab === 'reports' && <ReportSettings />}
-          {activeTab === 'analysis' && <AnalysisSettingsComponent />}
-          {activeTab === 'users' && <UsersSettings />}
-          {activeTab === 'sites' && <SitesSettings />}
-          {activeTab === 'workflows' && <WorkflowSettings />}
-          {activeTab === 'notifications' && <NotificationsSettings />}
-          {activeTab === 'permissions' && <PermissionsSettings />}
-          {activeTab === 'operational-units' && <OperationalUnitsSettings />}
-          {activeTab === 'ldap' && <LdapSettings />}
-          {activeTab === 'smtp' && <SmtpSettings />}
+        {/* Independent Content Panel (Centered comfortable max-w-[780px] for form sections) */}
+        <div data-tour="settings-content" className="min-w-0 flex-1 overflow-y-auto pr-1 pb-20 custom-scrollbar">
+          <div className={activeItem?.wideLayout ? 'w-full' : 'mx-auto w-full max-w-[780px]'}>
+            {activeTab === 'general' && <CompanySettings />}
+            {activeTab === 'reports' && <ReportSettings />}
+            {activeTab === 'analysis' && <AnalysisSettingsComponent />}
+            {activeTab === 'users' && <UsersSettings />}
+            {activeTab === 'sites' && <SitesSettings />}
+            {activeTab === 'workflows' && <WorkflowSettings />}
+            {activeTab === 'notifications' && <NotificationsSettings />}
+            {activeTab === 'permissions' && <PermissionsSettings />}
+            {activeTab === 'operational-units' && <OperationalUnitsSettings />}
+            {activeTab === 'ldap' && <LdapSettings />}
+            {activeTab === 'smtp' && <SmtpSettings />}
+          </div>
         </div>
       </div>
     </div>

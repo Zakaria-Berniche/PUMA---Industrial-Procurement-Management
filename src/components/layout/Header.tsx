@@ -1,28 +1,43 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Search, Menu, Eye, EyeOff } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Search, Menu, Eye, EyeOff, ChevronRight } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { ThemeToggle } from '../ThemeToggle';
 import { NotificationsDropdown } from './NotificationsDropdown';
 import { HelpMenuButton } from '../tutorial/HelpMenuButton';
 
+const ROUTE_BREADCRUMBS: Array<{ prefix: string; label: string }> = [
+  { prefix: '/tasks', label: 'Opérations' },
+  { prefix: '/kanban', label: 'Flux Kanban' },
+  { prefix: '/calendar', label: 'Calendrier' },
+  { prefix: '/analysis', label: 'Analyses' },
+  { prefix: '/settings', label: 'Réglages' },
+  { prefix: '/profile', label: 'Mon profil' }
+];
+
 export function Header() {
   const navigate = useNavigate();
-  const { currentUser, searchQuery, setSearchQuery, privacyMode, togglePrivacyMode, setMobileMenuOpen } = useStore();
+  const location = useLocation();
+  const { currentUser, companyInfo, searchQuery, setSearchQuery, privacyMode, togglePrivacyMode, setMobileMenuOpen } =
+    useStore();
   const [localQuery, setLocalQuery] = useState(searchQuery);
 
   useEffect(() => {
     setLocalQuery(searchQuery);
   }, [searchQuery]);
 
+  // 300ms debounce per ergonomic spec
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const timer = window.setTimeout(() => {
       if (searchQuery !== localQuery) {
         setSearchQuery(localQuery);
       }
-    }, 250);
-    return () => clearTimeout(timer);
+    }, 300);
+    return () => window.clearTimeout(timer);
   }, [localQuery, setSearchQuery, searchQuery]);
+
+  const currentSection =
+    ROUTE_BREADCRUMBS.find((r) => location.pathname.startsWith(r.prefix))?.label || 'Tableau de bord';
 
   const initials = (currentUser?.name || 'U')
     .split(' ')
@@ -37,12 +52,23 @@ export function Header() {
         <button
           type="button"
           onClick={() => setMobileMenuOpen(true)}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50 lg:hidden"
+          className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50 lg:hidden"
           aria-label="Ouvrir le menu principal"
           title="Menu principal"
         >
           <Menu className="h-5 w-5" aria-hidden="true" />
         </button>
+
+        {/* Clear persistent Breadcrumb */}
+        <nav aria-label="Fil d'Ariane" className="hidden items-center gap-1.5 text-xs text-slate-400 xl:flex">
+          <Link to="/" className="font-medium transition-colors hover:text-slate-50">
+            {companyInfo.name || 'PUMA'}
+          </Link>
+          <ChevronRight className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
+          <span className="font-semibold text-slate-100">{currentSection}</span>
+        </nav>
+
+        <div className="mx-1 hidden h-5 w-px bg-[var(--surface-hairline)] xl:block" />
 
         <div className="relative hidden w-full max-w-md sm:block" data-tour="header-search">
           <Search
@@ -53,7 +79,7 @@ export function Header() {
             type="search"
             value={localQuery}
             onChange={(e) => setLocalQuery(e.target.value)}
-            placeholder="Filtrer opérations, sites, porteurs..."
+            placeholder="Filtrer opérations, sites, porteurs…"
             aria-label="Rechercher dans la vue"
             className="h-10 w-full rounded-full border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] pl-10 pr-16 text-sm text-slate-50 placeholder:text-slate-400 transition-all focus:border-emerald-500/45 focus:bg-[var(--surface-glass-strong)] focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
           />
@@ -79,7 +105,11 @@ export function Header() {
               : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50'
           }`}
         >
-          {privacyMode ? <EyeOff className="h-[18px] w-[18px]" aria-hidden="true" /> : <Eye className="h-[18px] w-[18px]" aria-hidden="true" />}
+          {privacyMode ? (
+            <EyeOff className="h-[18px] w-[18px]" aria-hidden="true" />
+          ) : (
+            <Eye className="h-[18px] w-[18px]" aria-hidden="true" />
+          )}
         </button>
 
         <ThemeToggle />
@@ -90,7 +120,7 @@ export function Header() {
         <button
           type="button"
           onClick={() => navigate('/profile')}
-          className="hidden items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left transition-colors hover:bg-[var(--surface-subtle)] sm:flex"
+          className="hidden cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left transition-colors hover:bg-[var(--surface-subtle)] sm:flex"
           title="Ouvrir mon profil"
         >
           <div className="text-right">

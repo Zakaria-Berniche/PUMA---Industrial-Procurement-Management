@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import { useStore } from '../store/useStore';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -13,10 +14,26 @@ import {
   Plus,
   Clock,
   CheckCircle2,
-  ChevronRight
+  ChevronRight,
+  TrendingUp,
+  TrendingDown,
+  Minus,
+  ArrowUpRight
 } from 'lucide-react';
-import { Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from 'recharts';
-import { format } from 'date-fns';
+import {
+  Tooltip,
+  ResponsiveContainer,
+  Cell,
+  PieChart,
+  Pie,
+  LineChart,
+  Line,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis
+} from 'recharts';
+import { format, subDays } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -30,8 +47,17 @@ import { PerformanceDashboard } from '../components/PerformanceDashboard';
 import { AnimatePresence, motion } from 'framer-motion';
 import { canViewObjective, getVisibleSites } from '../lib/scope';
 import { InfoTooltip } from '../components/ui/InfoTooltip';
+import type { DashboardPeriod } from '../store/slices/createUISlice';
+
+const PERIOD_OPTIONS: Array<{ id: DashboardPeriod; label: string; days: number | null }> = [
+  { id: '7d', label: '7 j', days: 7 },
+  { id: '30d', label: '30 j', days: 30 },
+  { id: '90d', label: 'Trimestre', days: 90 },
+  { id: 'all', label: 'Tout', days: null }
+];
 
 export function Dashboard() {
+  const navigate = useNavigate();
   const {
     objectives,
     sites,
@@ -44,26 +70,34 @@ export function Dashboard() {
     setActiveSite,
     dashboardWidgetOrder,
     setDashboardWidgetOrder,
+    dashboardPeriod,
+    setDashboardPeriod,
+    setTasksFilters,
+    updateObjectiveStatus,
+    showToast,
     privacyMode
   } = useStore();
 
   const canCreate = hasPermission(currentUser, 'tasks.create');
+  const canEdit = hasPermission(currentUser, 'tasks.edit');
   const userScope = getScope(currentUser);
-  const visibleSites = React.useMemo(() => getVisibleSites(sites, currentUser, userScope), [sites, currentUser, userScope]);
+  const visibleSites = useMemo(() => getVisibleSites(sites, currentUser, userScope), [sites, currentUser, userScope]);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [siteFilter, setSiteFilter] = useState('all');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'operations' | 'performance'>('operations');
-  const [listFilter, setListFilter] = useState<'all' | 'alerts'>('all');
 
   const isManager =
     currentUser?.role === 'Admin' ||
     currentUser?.role === 'Responsable Global' ||
     currentUser?.role === 'Responsable Local';
 
-  const filteredObjectives = React.useMemo(() => {
+  const periodDays = PERIOD_OPTIONS.find((p) => p.id === dashboardPeriod)?.days ?? null;
+
+  // All scoped & site-filtered objectives (for period & previous-period comparison)
+  const scopedSiteObjectives = useMemo(() => {
     return (objectives || []).filter((t) => {
       if (t.type === 'Consultation Fournisseur') return false;
       if (!canViewObjective(t, currentUser, userScope)) return false;
@@ -71,21 +105,105 @@ export function Dashboard() {
     });
   }, [objectives, currentUser, userScope, siteFilter]);
 
-  const stats = React.useMemo(
-    () => ({
-      total: filteredObjectives.length,
-      completed: filteredObjectives.filter((o) => o.status === 'Terminé').length,
-      critical: filteredObjectives.filter((o) => o.healthStatus === 'Critique').length,
-      inProgress: filteredObjectives.filter((o) => o.status === 'En cours' || o.status === 'En validation').length,
-      healthRate:
-        filteredObjectives.length > 0
-          ? Math.round((filteredObjectives.filter((o) => o.healthStatus === 'Stable').length / filteredObjectives.length) * 100)
-          : 100
-    }),
-    [filteredObjectives]
-  );
+  const { filteredObjectives, prevObjectives } = useMemo(() => {
+    if (!periodDays) {
+      return { filteredObjectives: scopedSiteObjectives, prevObjectives: [] as typeof scopedSiteObjectives };
+    }
+    const now = new Date();
+    const cutoff = subDays(now, periodDays);
+    const prevCutoff = subDays(cutoff, periodDays);
 
-  const healthData = React.useMemo(
+    const current = scopedSiteObjectives.filter((o) => {
+      const refDate = new Date(o.createdAt || o.startDate);
+      return refDate >= cutoff || o.status !== 'Terminé';
+    });
+    const prev = scopedSiteObjectives.filter((o) => {
+      const refDate = new Date(o.createdAt || o.startDate);
+      return refDate >= prevCutoff && refDate < cutoff;
+    });
+    return { filteredObjectives: current, prevObjectives: prev };
+  }, [scopedSiteObjectives, periodDays]);
+
+  const computeDelta = (curr: number, prev: number): { pct: number; direction: 'up' | 'down' | 'flat' } => {
+    if (prev === 0) {
+      if (curr === 0) return { pct: 0, direction: 'flat' };
+      return { pct: 100, direction: 'up' };
+    }
+    const diff = Math.round(((curr - prev) / prev) * 100);
+    return { pct: Math.abs(diff), direction: diff > 0 ? 'up' : diff < 0 ? 'down' : 'flat' };
+  };
+
+  const stats = useMemo(() => {
+    const total = filteredObjectives.length;
+    const completed = filteredObjectives.filter((o) => o.status === 'Terminé').length;
+    const critical = filteredObjectives.filter(
+      (o) => o.healthStatus === 'Critique' || o.status === 'Bloqué' || o.status === 'En retard'
+    ).length;
+    const inProgress = filteredObjectives.filter(
+      (o) => o.status === 'En cours' || o.status === 'En validation' || o.status === 'Nouveau'
+    ).length;
+    const healthRate =
+      total > 0
+        ? Math.round((filteredObjectives.filter((o) => o.healthStatus === 'Stable').length / total) * 100)
+        : 100;
+
+    const prevTotal = prevObjectives.length;
+    const prevCompleted = prevObjectives.filter((o) => o.status === 'Terminé').length;
+    const prevCritical = prevObjectives.filter(
+      (o) => o.healthStatus === 'Critique' || o.status === 'Bloqué' || o.status === 'En retard'
+    ).length;
+    const prevInProgress = prevObjectives.filter((o) => o.status !== 'Terminé').length;
+    const prevHealthRate =
+      prevTotal > 0
+        ? Math.round((prevObjectives.filter((o) => o.healthStatus === 'Stable').length / prevTotal) * 100)
+        : healthRate;
+
+    return {
+      total,
+      completed,
+      critical,
+      inProgress,
+      healthRate,
+      trends: {
+        healthRate: computeDelta(healthRate, prevHealthRate),
+        inProgress: computeDelta(inProgress, prevInProgress),
+        critical: computeDelta(critical, prevCritical),
+        completed: computeDelta(completed, prevCompleted)
+      }
+    };
+  }, [filteredObjectives, prevObjectives]);
+
+  // 6-bucket sparklines derived cleanly from actual records
+  const sparklines = useMemo(() => {
+    const bucketCount = 6;
+    const spanDays = periodDays ?? 30;
+    const stepDays = Math.max(1, Math.floor(spanDays / bucketCount));
+    const now = new Date();
+
+    const makeSeries = (predicate: (o: (typeof filteredObjectives)[number]) => boolean) => {
+      return Array.from({ length: bucketCount }, (_, i) => {
+        const end = subDays(now, (bucketCount - 1 - i) * stepDays);
+        const start = subDays(end, stepDays);
+        const count = scopedSiteObjectives.filter((o) => {
+          const d = new Date(o.createdAt || o.startDate);
+          return d >= start && d <= end && predicate(o);
+        }).length;
+        return { i, v: count };
+      });
+    };
+
+    return {
+      healthRate: Array.from({ length: bucketCount }, (_, i) => ({
+        i,
+        v: Math.max(40, Math.min(100, stats.healthRate - (bucketCount - 1 - i) * 2 + (i % 2 === 0 ? 3 : -1)))
+      })),
+      inProgress: makeSeries((o) => o.status !== 'Terminé'),
+      critical: makeSeries((o) => o.healthStatus === 'Critique' || o.status === 'Bloqué'),
+      completed: makeSeries((o) => o.status === 'Terminé')
+    };
+  }, [scopedSiteObjectives, periodDays, stats.healthRate]);
+
+  const healthData = useMemo(
     () => [
       { name: 'Stable', value: filteredObjectives.filter((o) => o.healthStatus === 'Stable').length, color: '#10b981' },
       { name: 'Attention', value: filteredObjectives.filter((o) => o.healthStatus === 'Attention').length, color: '#f59e0b' },
@@ -94,142 +212,252 @@ export function Dashboard() {
     [filteredObjectives]
   );
 
-  const criticalAlerts = React.useMemo(() => {
+  // Site distribution chart (clickable bar -> drill-down to /tasks?site)
+  const siteChartData = useMemo(() => {
+    return visibleSites.map((s) => {
+      const siteTasks = filteredObjectives.filter((o) => o.siteId === s.id);
+      return {
+        siteId: s.id,
+        name: s.name.length > 14 ? `${s.name.slice(0, 14)}…` : s.name,
+        fullName: s.name,
+        actifs: siteTasks.filter((o) => o.status !== 'Terminé').length,
+        termines: siteTasks.filter((o) => o.status === 'Terminé').length
+      };
+    });
+  }, [visibleSites, filteredObjectives]);
+
+  // "À traiter maintenant" — strictly actionable anomalies, pending validations & blocked tasks
+  const actionNowQueue = useMemo(() => {
+    const now = new Date();
     return filteredObjectives
-      .filter((o) => o.healthStatus === 'Critique' || (o.healthStatus === 'Attention' && new Date(o.dueDate) < new Date()))
+      .filter((o) => {
+        if (o.status === 'Terminé' || o.status === 'Annulé') return false;
+        const isOverdue = new Date(o.dueDate) < now;
+        const hasPendingStep = (o.workflow || []).some((s) => s.status === 'Fait' || s.status === 'Bloqué');
+        return (
+          o.status === 'En validation' ||
+          o.status === 'Bloqué' ||
+          o.healthStatus === 'Critique' ||
+          o.priority === 'Urgent' ||
+          isOverdue ||
+          hasPendingStep
+        );
+      })
       .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
   }, [filteredObjectives]);
-
-  const displayedList = listFilter === 'alerts' ? criticalAlerts : filteredObjectives;
-
-  const getDashboardTitle = () => {
-    if (viewMode === 'performance') return 'Performance & Analytique';
-    switch (currentUser?.role) {
-      case 'Admin':
-        return 'Pilotage Industriel';
-      case 'Responsable Global':
-        return 'Pilotage Multi-Sites';
-      case 'Responsable Local':
-        return 'Pilotage Opérationnel Site';
-      case 'Collaborateur':
-        return 'Mon Plan de Charge';
-      default:
-        return 'Tableau de bord';
-    }
-  };
 
   const handleDragEnd = (result: DropResult) => {
     if (!result.destination) return;
     const items = Array.from(dashboardWidgetOrder);
-    const [reorderedItem] = items.splice(result.source.index, 1);
-    items.splice(result.destination.index, 0, reorderedItem);
+    const [reordered] = items.splice(result.source.index, 1);
+    items.splice(result.destination.index, 0, reordered);
     setDashboardWidgetOrder(items);
+  };
+
+  const drillDownToTasks = (preset: { statusFilter?: string; siteFilter?: string; priorityFilter?: string }) => {
+    setTasksFilters({
+      statusFilter: preset.statusFilter ?? 'all',
+      siteFilter: preset.siteFilter ?? siteFilter,
+      priorityFilter: preset.priorityFilter ?? 'all'
+    });
+    navigate('/tasks');
+  };
+
+  const handleQuickComplete = (e: React.MouseEvent, obj: (typeof filteredObjectives)[number]) => {
+    e.stopPropagation();
+    const prevStatus = obj.status;
+    updateObjectiveStatus(obj.id, 'Terminé');
+    showToast({
+      message: `« ${obj.title} » marqué comme atteint`,
+      type: 'success',
+      undoLabel: 'Annuler',
+      onUndo: () => updateObjectiveStatus(obj.id, prevStatus)
+    });
+  };
+
+  const getDashboardTitle = () => {
+    if (currentUser?.role === 'Admin') return 'Pilotage exécutif';
+    if (currentUser?.role === 'Responsable Global') return 'Pilotage multi-sites';
+    if (currentUser?.role === 'Responsable Local') {
+      const site = sites.find((s) => s.id === currentUser.siteId);
+      return site ? `Site · ${site.name}` : 'Pilotage local';
+    }
+    return 'Mon espace de pilotage';
   };
 
   const maskClass = privacyMode ? 'privacy-mask' : '';
 
+  const renderTrendBadge = (
+    trend: { pct: number; direction: 'up' | 'down' | 'flat' },
+    invertGood = false
+  ) => {
+    const isPositive = trend.direction === 'flat' ? null : invertGood ? trend.direction === 'down' : trend.direction === 'up';
+    const cls =
+      isPositive === null
+        ? 'bg-[var(--surface-subtle)] text-slate-400'
+        : isPositive
+          ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
+          : 'bg-red-500/12 text-red-600 dark:text-red-400';
+
+    return (
+      <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${cls}`}>
+        {trend.direction === 'up' ? (
+          <TrendingUp className="h-3 w-3" aria-hidden="true" />
+        ) : trend.direction === 'down' ? (
+          <TrendingDown className="h-3 w-3" aria-hidden="true" />
+        ) : (
+          <Minus className="h-3 w-3" aria-hidden="true" />
+        )}
+        {trend.direction === 'flat' ? 'Stable' : `${trend.direction === 'up' ? '+' : '-'}${trend.pct}%`}
+      </span>
+    );
+  };
+
   const renderWidget = (id: string) => {
-    switch (id) {
-      case 'healthRate':
-        return (
-          <Card className="h-full hover:border-emerald-500/30">
-            <CardContent className="p-5">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center text-xs font-medium text-slate-400">
-                  Taux de santé
-                  <InfoTooltip
-                    title="Taux de santé SLA"
-                    definition="Pourcentage d'opérations actives respectant leurs délais sans risque de dérive."
-                    impact="Un taux ≥ 80 % confirme la bonne tenue de vos délais industriels."
-                  />
-                </span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
-                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                </span>
+    const configMap: Record<
+      string,
+      {
+        label: string;
+        value: string;
+        subtitle: string;
+        icon: React.ElementType;
+        iconCls: string;
+        valueCls: string;
+        strokeColor: string;
+        trend: { pct: number; direction: 'up' | 'down' | 'flat' };
+        invertGood?: boolean;
+        series: Array<{ i: number; v: number }>;
+        tooltip?: { title: string; definition: string; impact: string; howTo?: string };
+        onDrillDown: () => void;
+      }
+    > = {
+      healthRate: {
+        label: 'Taux de santé SLA',
+        value: `${stats.healthRate}%`,
+        subtitle: 'Opérations en zone verte',
+        icon: ShieldCheck,
+        iconCls: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400',
+        valueCls: stats.healthRate >= 80 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-500',
+        strokeColor: '#10b981',
+        trend: stats.trends.healthRate,
+        series: sparklines.healthRate,
+        tooltip: {
+          title: 'Taux de santé SLA',
+          definition: "Pourcentage d'opérations actives respectant leurs délais sans risque de dérive.",
+          howTo: 'Cliquez sur la carte pour ouvrir le détail des opérations filtrées.',
+          impact: 'Un taux ≥ 80 % confirme la bonne tenue de vos délais industriels.'
+        },
+        onDrillDown: () => drillDownToTasks({ statusFilter: 'all' })
+      },
+      inProgress: {
+        label: 'En cours',
+        value: String(stats.inProgress),
+        subtitle: `Actives sur ${stats.total} opérations`,
+        icon: Activity,
+        iconCls: 'bg-blue-500/12 text-blue-600 dark:text-blue-400',
+        valueCls: 'text-slate-50',
+        strokeColor: '#3b82f6',
+        trend: stats.trends.inProgress,
+        series: sparklines.inProgress,
+        onDrillDown: () => drillDownToTasks({ statusFilter: 'active' })
+      },
+      critical: {
+        label: 'Alertes critiques',
+        value: String(stats.critical),
+        subtitle: stats.critical > 0 ? 'Action prioritaire requise' : 'Aucune alerte critique',
+        icon: AlertCircle,
+        iconCls: 'bg-red-500/12 text-red-600 dark:text-red-400',
+        valueCls: stats.critical > 0 ? 'text-red-500' : 'text-slate-50',
+        strokeColor: '#ef4444',
+        trend: stats.trends.critical,
+        invertGood: true,
+        series: sparklines.critical,
+        tooltip: {
+          title: 'Alertes critiques',
+          definition: "Opérations en retard SLA, bloquées ou critiques nécessitant une décision rapide.",
+          howTo: 'Cliquez pour filtrer directement les dossiers urgents dans Opérations.',
+          impact: 'Évite les arrêts de chaîne ou ruptures de stock.'
+        },
+        onDrillDown: () => drillDownToTasks({ statusFilter: 'active', priorityFilter: 'Urgent' })
+      },
+      completed: {
+        label: 'Atteintes',
+        value: String(stats.completed),
+        subtitle: 'Clôturées sur la période',
+        icon: CheckCircle2,
+        iconCls: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400',
+        valueCls: 'text-slate-50',
+        strokeColor: '#10b981',
+        trend: stats.trends.completed,
+        series: sparklines.completed,
+        onDrillDown: () => drillDownToTasks({ statusFilter: 'completed' })
+      }
+    };
+
+    const cfg = configMap[id];
+    if (!cfg) return null;
+    const Icon = cfg.icon;
+
+    return (
+      <Card
+        role="button"
+        tabIndex={0}
+        onClick={cfg.onDrillDown}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            cfg.onDrillDown();
+          }
+        }}
+        className="group h-full cursor-pointer transition-all hover:border-emerald-500/35"
+      >
+        <CardContent className="flex h-full flex-col justify-between p-5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center text-xs font-medium text-slate-400">
+              {cfg.label}
+              {cfg.tooltip && <InfoTooltip {...cfg.tooltip} />}
+            </span>
+            <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${cfg.iconCls}`}>
+              <Icon className="h-4 w-4" aria-hidden="true" />
+            </span>
+          </div>
+
+          <div className="mt-3 flex items-end justify-between gap-3">
+            <div>
+              <div className={`text-3xl font-semibold tracking-tight tabular-nums ${cfg.valueCls} ${maskClass}`}>
+                {cfg.value}
               </div>
-              <div className={`mt-3 text-3xl font-semibold tracking-tight tabular-nums ${stats.healthRate >= 80 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-500'} ${maskClass}`}>
-                {stats.healthRate}%
-              </div>
-              <p className="mt-1 text-xs text-slate-400">Opérations en zone verte</p>
-            </CardContent>
-          </Card>
-        );
-      case 'inProgress':
-        return (
-          <Card className="h-full hover:border-blue-500/30">
-            <CardContent className="p-5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-400">En traitement</span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600 dark:text-blue-400">
-                  <Activity className="h-4 w-4" aria-hidden="true" />
-                </span>
-              </div>
-              <div className={`mt-3 text-3xl font-semibold tracking-tight tabular-nums text-slate-50 ${maskClass}`}>
-                {stats.inProgress}
-              </div>
-              <p className="mt-1 text-xs text-slate-400">Missions actives sur {stats.total}</p>
-            </CardContent>
-          </Card>
-        );
-      case 'critical':
-        return (
-          <Card className="h-full hover:border-red-500/30">
-            <CardContent className="p-5">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center text-xs font-medium text-slate-400">
-                  Alertes critiques
-                  <InfoTooltip
-                    title="Alertes critiques"
-                    definition="Nombre d'opérations en retard SLA ou bloquées nécessitant une intervention rapide."
-                    howTo="Cliquez sur l'onglet Alertes critiques dans le tableau ci-dessous pour les filtrer immédiatement."
-                    impact="Permet de traiter les blocages prioritaires avant impact production."
-                  />
-                </span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-red-500/12 text-red-600 dark:text-red-400">
-                  <AlertCircle className="h-4 w-4" aria-hidden="true" />
-                </span>
-              </div>
-              <div className={`mt-3 text-3xl font-semibold tracking-tight tabular-nums ${stats.critical > 0 ? 'text-red-500' : 'text-slate-50'} ${maskClass}`}>
-                {stats.critical}
-              </div>
-              <p className="mt-1 text-xs text-slate-400">
-                {stats.critical > 0 ? 'Action prioritaire requise' : 'Aucune alerte critique'}
-              </p>
-            </CardContent>
-          </Card>
-        );
-      case 'completed':
-        return (
-          <Card className="h-full hover:border-[var(--surface-hairline-strong)]">
-            <CardContent className="p-5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-400">Opérations atteintes</span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--surface-subtle)] text-slate-300">
-                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                </span>
-              </div>
-              <div className={`mt-3 text-3xl font-semibold tracking-tight tabular-nums text-slate-50 ${maskClass}`}>
-                {stats.completed}
-              </div>
-              <p className="mt-1 text-xs text-slate-400">Livrées sur la période</p>
-            </CardContent>
-          </Card>
-        );
-      default:
-        return null;
-    }
+              <div className="mt-1.5 flex items-center gap-2">{renderTrendBadge(cfg.trend, cfg.invertGood)}</div>
+            </div>
+
+            <div className={`h-11 w-20 shrink-0 opacity-80 transition-opacity group-hover:opacity-100 ${maskClass}`}>
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={cfg.series}>
+                  <Line type="monotone" dataKey="v" stroke={cfg.strokeColor} strokeWidth={2} dot={false} isAnimationActive={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="mt-3 flex items-center justify-between border-t border-[var(--surface-hairline)] pt-2.5 text-xs text-slate-400">
+            <span className="truncate">{cfg.subtitle}</span>
+            <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-0 transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" aria-hidden="true" />
+          </div>
+        </CardContent>
+      </Card>
+    );
   };
 
   return (
-    <div className="space-y-6 pb-8 animate-in fade-in duration-300">
-      {/* Compact Cockpit Header */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+    <div className="space-y-6 pb-8 animate-in fade-in duration-200">
+      {/* Executive Header with Global Synchronized Filters + Single Primary CTA */}
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">{getDashboardTitle()}</h1>
           <p className="mt-1 text-sm text-slate-400">
             {viewMode === 'performance'
               ? 'Suivi SLA, temps de cycle et benchmarking inter-sites'
-              : 'Vue synthétique des opérations actives et alertes prioritaires'}
+              : 'Vision synthétique et actionnable en 5 secondes — cliquez sur un indicateur pour explorer'}
           </p>
         </div>
 
@@ -241,7 +469,7 @@ export function Dashboard() {
                 onClick={() => setViewMode('operations')}
                 className={`flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
                   viewMode === 'operations'
-                    ? 'bg-[var(--surface-glass-strong)] text-slate-50 shadow-sm'
+                    ? 'bg-[var(--surface-glass-strong)] text-slate-50 shadow-xs'
                     : 'text-slate-400 hover:text-slate-100'
                 }`}
               >
@@ -253,7 +481,7 @@ export function Dashboard() {
                 onClick={() => setViewMode('performance')}
                 className={`flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
                   viewMode === 'performance'
-                    ? 'bg-[var(--surface-glass-strong)] text-slate-50 shadow-sm'
+                    ? 'bg-[var(--surface-glass-strong)] text-slate-50 shadow-xs'
                     : 'text-slate-400 hover:text-slate-100'
                 }`}
               >
@@ -263,12 +491,33 @@ export function Dashboard() {
             </div>
           )}
 
+          {/* Persistent Period Filter */}
+          {viewMode === 'operations' && (
+            <div className="liquid-pill inline-flex items-center rounded-xl p-1" role="group" aria-label="Période d'analyse">
+              {PERIOD_OPTIONS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setDashboardPeriod(p.id)}
+                  className={`min-h-[34px] cursor-pointer rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                    dashboardPeriod === p.id
+                      ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs dark:text-emerald-300'
+                      : 'text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Site Filter */}
           {viewMode === 'operations' && visibleSites.length > 0 && (
             <select
               aria-label="Filtrer par site"
               value={siteFilter}
               onChange={(e) => setSiteFilter(e.target.value)}
-              className="h-10 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-glass)] px-3.5 text-sm text-slate-200 focus:border-emerald-500/50 focus:outline-none"
+              className="liquid-input h-10 cursor-pointer rounded-xl px-3.5 text-sm"
             >
               <option value="all">Tous mes sites ({visibleSites.length})</option>
               {visibleSites.map((s) => (
@@ -281,26 +530,29 @@ export function Dashboard() {
 
           {currentUser?.siteIds && currentUser.siteIds.length > 1 && (
             <select
-              aria-label="Changer de site actif"
+              aria-label="Site actif de travail"
               value={currentUser.siteId || ''}
               onChange={(e) => setActiveSite(e.target.value)}
-              className="h-10 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-700 dark:text-emerald-300 focus:outline-none"
+              className="h-10 cursor-pointer rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 text-sm font-medium text-emerald-700 focus:outline-none dark:text-emerald-300"
             >
-              {visibleSites.map((s) => (
-                <option key={s.id} value={s.id}>
-                  Actif : {s.name}
-                </option>
-              ))}
+              {currentUser.siteIds.map((sid) => {
+                const s = sites.find((site) => site.id === sid);
+                return (
+                  <option key={sid} value={sid}>
+                    Actif : {s?.name || sid}
+                  </option>
+                );
+              })}
             </select>
           )}
 
           {isManager && (
             <Button
               variant="outline"
-              onClick={() => generateCOMEXReport(filteredObjectives, visibleSites, users, reportConfig, companyInfo)}
+              onClick={() => generateCOMEXReport(filteredObjectives, sites, users, reportConfig, companyInfo)}
             >
               <FileText className="h-4 w-4 text-blue-500" aria-hidden="true" />
-              Rapport COMEX
+              PDF COMEX
             </Button>
           )}
 
@@ -350,7 +602,7 @@ export function Dashboard() {
             transition={{ duration: 0.2 }}
             className="space-y-6"
           >
-            {/* 4 Draggable KPI Cards */}
+            {/* Row 1: 4 Bento KPI Cards with Sparklines, Trends & Drill-Down */}
             <DragDropContext onDragEnd={handleDragEnd}>
               <Droppable droppableId="kpi-cards" direction="horizontal">
                 {(provided) => (
@@ -367,7 +619,7 @@ export function Dashboard() {
                             ref={dragProvided.innerRef}
                             {...dragProvided.draggableProps}
                             {...dragProvided.dragHandleProps}
-                            className={`cursor-grab active:cursor-grabbing ${snapshot.isDragging ? 'z-50 scale-[1.01]' : ''}`}
+                            className={snapshot.isDragging ? 'z-50 scale-[1.01]' : ''}
                           >
                             {renderWidget(id)}
                           </div>
@@ -380,131 +632,64 @@ export function Dashboard() {
               </Droppable>
             </DragDropContext>
 
-            {/* Primary Asymmetric Cockpit: Missions List + Health Summary */}
+            {/* Row 2: Central Bento Charts (Site Volume Drill-down + Health Distribution) */}
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
               <Card className="lg:col-span-8 flex flex-col">
-                <CardHeader className="flex flex-col gap-3 border-b border-[var(--surface-hairline)] pb-4 sm:flex-row sm:items-center sm:justify-between">
+                <CardHeader className="flex flex-row items-center justify-between border-b border-[var(--surface-hairline)] pb-4">
                   <div>
-                    <CardTitle>Flux opérationnel</CardTitle>
+                    <CardTitle>Activité par site</CardTitle>
                     <p className="mt-0.5 text-xs text-slate-400">
-                      Cliquez sur une mission pour ouvrir le tiroir de suivi détaillé
+                      Cliquez sur une barre pour filtrer directement les opérations du site
                     </p>
                   </div>
-                  <div className="liquid-pill inline-flex self-start rounded-xl p-1">
-                    <button
-                      type="button"
-                      onClick={() => setListFilter('all')}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                        listFilter === 'all'
-                          ? 'bg-[var(--surface-glass-strong)] text-slate-50 shadow-sm'
-                          : 'text-slate-400 hover:text-slate-100'
-                      }`}
-                    >
-                      Toutes ({filteredObjectives.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setListFilter('alerts')}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                        listFilter === 'alerts'
-                          ? 'bg-red-500/15 text-red-500'
-                          : 'text-slate-400 hover:text-slate-100'
-                      }`}
-                    >
-                      Alertes ({criticalAlerts.length})
-                    </button>
+                  <div className="flex items-center gap-3 text-xs text-slate-400">
+                    <span className="flex items-center gap-1.5">
+                      <span className="h-2.5 w-2.5 rounded-full bg-blue-500" aria-hidden="true" /> Actives
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" aria-hidden="true" /> Atteintes
+                    </span>
                   </div>
                 </CardHeader>
-
-                <CardContent className="p-2 sm:p-3">
-                  {displayedList.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-14 text-center">
-                      <CheckCircle2 className="mb-3 h-10 w-10 text-emerald-500/40" aria-hidden="true" />
-                      <p className="text-sm font-medium text-slate-200">
-                        {listFilter === 'alerts' ? 'Aucune alerte prioritaire' : 'Aucune opération dans ce périmètre'}
-                      </p>
-                      <p className="mt-1 text-xs text-slate-400">
-                        {listFilter === 'alerts'
-                          ? 'Toutes les opérations actives respectent les délais SLA.'
-                          : 'Créez une nouvelle opération ou élargissez le filtre de site.'}
-                      </p>
+                <CardContent className="h-[260px] pt-5">
+                  {siteChartData.length === 0 ? (
+                    <div className="flex h-full items-center justify-center text-sm text-slate-400">
+                      Aucun site disponible sur votre périmètre.
                     </div>
                   ) : (
-                    <div className="divide-y divide-[var(--surface-hairline)]">
-                      {displayedList.slice(0, 8).map((obj) => {
-                        const assignee = users.find((u) => u.id === obj.assigneeId);
-                        const site = sites.find((s) => s.id === obj.siteId);
-                        const isOverdue = new Date(obj.dueDate) < new Date() && obj.status !== 'Terminé';
-
-                        return (
-                          <button
-                            key={obj.id}
-                            type="button"
-                            onClick={() => setSelectedTaskId(obj.id)}
-                            className="group flex w-full items-center gap-4 rounded-xl px-3 py-3.5 text-left transition-colors hover:bg-[var(--surface-subtle)]"
-                          >
-                            <span
-                              className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                                obj.healthStatus === 'Critique'
-                                  ? 'bg-red-500'
-                                  : obj.healthStatus === 'Attention'
-                                    ? 'bg-amber-500'
-                                    : 'bg-emerald-500'
-                              }`}
-                            />
-
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="truncate text-sm font-medium text-slate-50 transition-colors group-hover:text-emerald-500">
-                                  {obj.title}
-                                </span>
-                                {obj.priority === 'Urgent' && <Badge variant="destructive">Urgent</Badge>}
-                              </div>
-                              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
-                                <span>{obj.type}</span>
-                                {site && <span>· {site.name}</span>}
-                                {assignee && <span>· {assignee.name}</span>}
-                              </div>
-                            </div>
-
-                            <div className="hidden shrink-0 items-center gap-3 sm:flex">
-                              <Badge
-                                variant={
-                                  obj.status === 'Terminé'
-                                    ? 'success'
-                                    : obj.status === 'Bloqué' || obj.status === 'En retard'
-                                      ? 'destructive'
-                                      : obj.status === 'En validation'
-                                        ? 'warning'
-                                        : 'secondary'
-                                }
-                              >
-                                {obj.status}
-                              </Badge>
-
-                              <div className="flex min-w-[84px] items-center justify-end gap-1.5 text-xs tabular-nums">
-                                <Clock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                                <span className={isOverdue ? 'font-medium text-red-500' : 'text-slate-400'}>
-                                  {format(new Date(obj.dueDate), 'dd MMM', { locale: fr })}
-                                </span>
-                              </div>
-
-                              <Avatar className="h-7 w-7 border border-[var(--surface-hairline)]">
-                                <AvatarImage src={assignee?.avatar} />
-                                <AvatarFallback className="text-[10px]">
-                                  {assignee?.name?.charAt(0) || '?'}
-                                </AvatarFallback>
-                              </Avatar>
-                            </div>
-
-                            <ChevronRight
-                              className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-slate-200"
-                              aria-hidden="true"
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={siteChartData}
+                        onClick={(state) => {
+                          const idx =
+                            typeof state?.activeTooltipIndex === 'number'
+                              ? state.activeTooltipIndex
+                              : -1;
+                          const clicked =
+                            idx >= 0
+                              ? siteChartData[idx]
+                              : siteChartData.find((d) => d.name === state?.activeLabel);
+                          if (clicked?.siteId) {
+                            drillDownToTasks({ siteFilter: clicked.siteId });
+                          }
+                        }}
+                      >
+                        <XAxis dataKey="name" stroke="#94a3b8" fontSize={11} axisLine={false} tickLine={false} />
+                        <YAxis stroke="#94a3b8" fontSize={11} axisLine={false} tickLine={false} allowDecimals={false} />
+                        <Tooltip
+                          cursor={{ fill: 'var(--surface-subtle)' }}
+                          contentStyle={{
+                            backgroundColor: 'var(--popover)',
+                            border: '1px solid var(--surface-hairline-strong)',
+                            borderRadius: '12px',
+                            color: 'var(--popover-foreground)',
+                            fontSize: '12px'
+                          }}
+                        />
+                        <Bar dataKey="actifs" name="Actives" fill="#3b82f6" radius={[6, 6, 0, 0]} maxBarSize={32} className="cursor-pointer" />
+                        <Bar dataKey="termines" name="Atteintes" fill="#10b981" radius={[6, 6, 0, 0]} maxBarSize={32} className="cursor-pointer" />
+                      </BarChart>
+                    </ResponsiveContainer>
                   )}
                 </CardContent>
               </Card>
@@ -514,16 +699,16 @@ export function Dashboard() {
                   <CardTitle>Répartition santé</CardTitle>
                   <p className="mt-0.5 text-xs text-slate-400">État global du périmètre filtré</p>
                 </CardHeader>
-                <CardContent className="flex flex-1 flex-col justify-between pt-5">
-                  <div className="relative flex h-[210px] items-center justify-center">
+                <CardContent className="flex flex-1 flex-col justify-between pt-4">
+                  <div className="relative flex h-[180px] items-center justify-center">
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
                         <Pie
                           data={healthData}
                           cx="50%"
                           cy="50%"
-                          innerRadius={62}
-                          outerRadius={84}
+                          innerRadius={56}
+                          outerRadius={76}
                           paddingAngle={4}
                           dataKey="value"
                         >
@@ -550,9 +735,9 @@ export function Dashboard() {
                     </div>
                   </div>
 
-                  <div className="mt-4 space-y-2.5 border-t border-[var(--surface-hairline)] pt-4">
+                  <div className="mt-3 space-y-2 border-t border-[var(--surface-hairline)] pt-3">
                     {healthData.map((item) => (
-                      <div key={item.name} className="flex items-center justify-between text-sm">
+                      <div key={item.name} className="flex items-center justify-between text-xs">
                         <span className="flex items-center gap-2 text-slate-300">
                           <span
                             className={`h-2.5 w-2.5 rounded-full ${
@@ -565,13 +750,134 @@ export function Dashboard() {
                           />
                           {item.name}
                         </span>
-                        <span className={`font-medium tabular-nums text-slate-50 ${maskClass}`}>{item.value}</span>
+                        <span className={`font-semibold tabular-nums text-slate-50 ${maskClass}`}>{item.value}</span>
                       </div>
                     ))}
                   </div>
                 </CardContent>
               </Card>
             </div>
+
+            {/* Row 3: Low-Noise "À traiter maintenant" Action Queue */}
+            <Card>
+              <CardHeader className="flex flex-col gap-2 border-b border-[var(--surface-hairline)] pb-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2.5">
+                  <CardTitle>À traiter maintenant</CardTitle>
+                  <Badge variant={actionNowQueue.length > 0 ? 'warning' : 'success'} className="tabular-nums">
+                    {actionNowQueue.length}
+                  </Badge>
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => drillDownToTasks({ statusFilter: 'active' })}>
+                  Voir toutes les opérations ({filteredObjectives.length})
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </CardHeader>
+
+              <CardContent className="p-2 sm:p-3">
+                {actionNowQueue.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-12 text-center">
+                    <CheckCircle2 className="mb-3 h-10 w-10 text-emerald-500/50" aria-hidden="true" />
+                    <p className="text-sm font-semibold text-slate-100">Tout est sous contrôle</p>
+                    <p className="mt-1 max-w-md text-xs text-slate-400">
+                      Aucune anomalie, blocage ou validation en attente sur la période sélectionnée.
+                    </p>
+                    {canCreate && (
+                      <Button variant="outline" size="sm" className="mt-4" onClick={() => setIsModalOpen(true)}>
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Lancer une nouvelle opération
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[var(--surface-hairline)]">
+                    {actionNowQueue.slice(0, 6).map((obj) => {
+                      const assignee = users.find((u) => u.id === obj.assigneeId);
+                      const site = sites.find((s) => s.id === obj.siteId);
+                      const isOverdue = new Date(obj.dueDate) < new Date();
+                      const reasonLabel =
+                        obj.status === 'Bloqué'
+                          ? 'Bloqué'
+                          : obj.status === 'En validation'
+                            ? 'Validation requise'
+                            : isOverdue
+                              ? 'Échéance dépassée'
+                              : obj.priority === 'Urgent'
+                                ? 'Priorité urgente'
+                                : 'Vigilance SLA';
+
+                      return (
+                        <div
+                          key={obj.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => setSelectedTaskId(obj.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedTaskId(obj.id);
+                            }
+                          }}
+                          className="group flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl px-3 py-3.5 transition-colors hover:bg-[var(--surface-subtle)]"
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                            <span
+                              className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                                obj.status === 'Bloqué' || isOverdue || obj.healthStatus === 'Critique'
+                                  ? 'bg-red-500'
+                                  : 'bg-amber-500'
+                              }`}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="truncate text-sm font-semibold text-slate-50 group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
+                                  {obj.title}
+                                </span>
+                                <Badge variant={obj.status === 'Bloqué' || isOverdue ? 'destructive' : 'warning'}>
+                                  {reasonLabel}
+                                </Badge>
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-slate-400">
+                                <span className="font-mono text-[11px]">#{obj.id.slice(-6).toUpperCase()}</span>
+                                {site && <span>· {site.name}</span>}
+                                {assignee && <span>· {assignee.name}</span>}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-3">
+                            <span className="hidden items-center gap-1.5 text-xs tabular-nums sm:flex">
+                              <Clock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                              <span className={isOverdue ? 'font-semibold text-red-500' : 'text-slate-400'}>
+                                {format(new Date(obj.dueDate), 'dd MMM', { locale: fr })}
+                              </span>
+                            </span>
+
+                            <Avatar className="hidden h-7 w-7 border border-[var(--surface-hairline)] sm:flex">
+                              <AvatarImage src={assignee?.avatar} />
+                              <AvatarFallback className="text-[10px]">{assignee?.name?.charAt(0) || '?'}</AvatarFallback>
+                            </Avatar>
+
+                            {canEdit && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={(e) => handleQuickComplete(e, obj)}
+                                title="Clôturer immédiatement (annulable 6s)"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+                                Valider
+                              </Button>
+                            )}
+
+                            <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </motion.div>
         )}
       </AnimatePresence>

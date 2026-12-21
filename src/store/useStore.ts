@@ -108,22 +108,39 @@ export const useStore = create<AppState>()(
     }),
     {
       name: 'puma-task-storage',
-      merge: (persistedState: unknown, currentState) => ({
-        ...currentState,
-        ...(persistedState as object),
-        objectives: (persistedState as AppState)?.objectives || [],
-        users: (persistedState as AppState)?.users || [],
-        sites: (persistedState as AppState)?.sites || [],
-        workflowTemplates: (persistedState as AppState)?.workflowTemplates || [],
-        taskConfigurations: (persistedState as AppState)?.taskConfigurations || [],
-        notifications: (persistedState as AppState)?.notifications || []
-      }),
+      merge: (persistedState: unknown, currentState) => {
+        const persisted = (persistedState || {}) as Partial<AppState>;
+        return {
+          ...currentState,
+          ...persisted,
+          tasksFilters: {
+            ...currentState.tasksFilters,
+            ...(persisted.tasksFilters || {})
+          },
+          kanbanFilters: {
+            ...currentState.kanbanFilters,
+            ...(persisted.kanbanFilters || {})
+          },
+          dashboardPeriod: persisted.dashboardPeriod || currentState.dashboardPeriod,
+          seenTours: {
+            ...currentState.seenTours,
+            ...(persisted.seenTours || {})
+          },
+          objectives: persisted.objectives || [],
+          users: persisted.users || [],
+          sites: persisted.sites || [],
+          workflowTemplates: persisted.workflowTemplates || [],
+          taskConfigurations: persisted.taskConfigurations || [],
+          notifications: persisted.notifications || []
+        };
+      },
       partialize: (state) => ({
         companyInfo: state.companyInfo,
         currentUser: state.currentUser,
         isAuthenticated: state.isAuthenticated,
         tasksFilters: state.tasksFilters,
         kanbanFilters: state.kanbanFilters,
+        dashboardPeriod: state.dashboardPeriod,
         dashboardWidgetOrder: state.dashboardWidgetOrder,
         seenTours: state.seenTours
       })
