@@ -1,16 +1,22 @@
 import React, { useMemo, useState } from 'react';
-import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
+import { DragDropContext, Droppable, Draggable, DropResult, DragStart } from '@hello-pangea/dnd';
 import { useStore } from '../store/useStore';
 import { ObjectiveStatus, Objective } from '../types';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
+import { Drawer } from '../components/ui/Drawer';
 import { Avatar, AvatarFallback, AvatarImage } from '../components/ui/avatar';
-import { Calendar as CalendarIcon, Plus, EyeOff, Eye, X } from 'lucide-react';
+import { Calendar as CalendarIcon, Plus, EyeOff, Eye, X, SlidersHorizontal, Lock } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { NewTaskModal } from '../components/NewTaskModal';
 import { TaskDetailsModal } from '../components/TaskDetailsModal';
 import { canViewObjective, getVisibleSites } from '../lib/scope';
+import {
+  canTransitionObjectiveStatus,
+  isObjectiveLaunched,
+  isObjectiveLockedTerminal
+} from '../lib/workflowStateMachine';
 import { InfoTooltip } from '../components/ui/InfoTooltip';
 
 const COLUMNS: { id: ObjectiveStatus; title: string; dotColor: string; barColor: string; wipSoftLimit: number }[] = [
@@ -41,8 +47,10 @@ export function Kanban() {
   } = useStore();
 
   const [localObjectives, setLocalObjectives] = useState<Objective[]>(objectives || []);
-  const [modalStatus, setModalStatus] = useState<ObjectiveStatus | null>(null);
+  const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+  const [isFiltersDrawerOpen, setIsFiltersDrawerOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [draggingStatus, setDraggingStatus] = useState<ObjectiveStatus | null>(null);
 
   const userScope = getScope(currentUser);
   const visibleSites = useMemo(() => getVisibleSites(sites, currentUser, userScope), [sites, currentUser, userScope]);
@@ -55,7 +63,6 @@ export function Kanban() {
     setLocalObjectives(objectives || []);
   }, [objectives]);
 
-  // Unique tags available for 1-click quick filtering
   const availableTags = useMemo(() => {
     const tagSet = new Set<string>();
     (localObjectives || []).forEach((o) => {
@@ -64,7 +71,13 @@ export function Kanban() {
     return Array.from(tagSet).sort();
   }, [localObjectives]);
 
-  const onDragEnd = (result: DropResult) => {
+  const onDragStart = (start: DragStart) => {
+    const task = localObjectives.find((o) => o.id === start.draggableId);
+    setDraggingStatus(task ? task.status : (start.source.droppableId as ObjectiveStatus));
+  };
+
+  const onDragEnd = async (result: DropResult) => {
+    setDraggingStatus(null);
     if (!canEdit) return;
     const { destination, source, draggableId } = result;
     if (!destination) return;
@@ -72,25 +85,38 @@ export function Kanban() {
 
     const newStatus = destination.droppableId as ObjectiveStatus;
     const prevStatus = source.droppableId as ObjectiveStatus;
-    const newObjectives = Array.from(localObjectives);
-    const index = newObjectives.findIndex((o) => o.id === draggableId);
-    if (index > -1) {
-      const targetTask = newObjectives[index];
-      const moved = { ...targetTask, status: newStatus };
-      newObjectives.splice(index, 1);
-      newObjectives.splice(destination.index, 0, moved);
-      // Optimistic UI update
-      setLocalObjectives(newObjectives);
-      updateObjectiveStatus(draggableId, newStatus);
+    const targetIndex = localObjectives.findIndex((o) => o.id === draggableId);
+    if (targetIndex === -1) return;
 
-      if (newStatus !== prevStatus) {
-        showToast({
-          message: `« ${targetTask.title} » déplacé vers ${newStatus}`,
-          type: 'success',
-          undoLabel: 'Annuler',
-          onUndo: () => updateObjectiveStatus(draggableId, prevStatus)
-        });
-      }
+    const targetTask = localObjectives[targetIndex];
+    const transition = canTransitionObjectiveStatus(targetTask.status, newStatus);
+    if (!transition.allowed) {
+      showToast({
+        message: transition.error || 'Action impossible : une tâche lancée ne peut pas revenir à un état antérieur.',
+        type: 'error',
+        durationMs: 6000
+      });
+      return;
+    }
+
+    const previousSnapshot = localObjectives;
+    const nextObjectives = Array.from(localObjectives);
+    const moved = { ...targetTask, status: newStatus };
+    nextObjectives.splice(targetIndex, 1);
+    nextObjectives.splice(destination.index, 0, moved);
+    setLocalObjectives(nextObjectives);
+
+    const ok = await updateObjectiveStatus(draggableId, newStatus);
+    if (!ok) {
+      setLocalObjectives(previousSnapshot);
+      return;
+    }
+
+    if (newStatus !== prevStatus) {
+      showToast({
+        message: `« ${targetTask.title} » avancé vers « ${newStatus} »`,
+        type: 'success'
+      });
     }
   };
 
@@ -157,12 +183,48 @@ export function Kanban() {
     ? COLUMNS.filter((c) => (objectivesByColumn[c.id] || []).length > 0)
     : COLUMNS;
 
-  const hasActiveFilters =
-    siteFilter !== 'all' || assigneeFilter !== 'all' || priorityFilter !== 'all' || tagFilter !== 'all';
+  const activeFilterChips: Array<{ id: string; label: string; onRemove: () => void }> = [];
+  if (siteFilter !== 'all') {
+    const sName = visibleSites.find((s) => s.id === siteFilter)?.name || siteFilter;
+    activeFilterChips.push({
+      id: 'site',
+      label: `Site : ${sName}`,
+      onRemove: () => setKanbanFilters({ siteFilter: 'all' })
+    });
+  }
+  if (assigneeFilter !== 'all') {
+    const uName = users.find((u) => u.id === assigneeFilter)?.name || assigneeFilter;
+    activeFilterChips.push({
+      id: 'assignee',
+      label: `Porteur : ${uName}`,
+      onRemove: () => setKanbanFilters({ assigneeFilter: 'all' })
+    });
+  }
+  if (priorityFilter !== 'all') {
+    activeFilterChips.push({
+      id: 'priority',
+      label: `Priorité : ${priorityFilter}`,
+      onRemove: () => setKanbanFilters({ priorityFilter: 'all' })
+    });
+  }
+  if (tagFilter !== 'all') {
+    activeFilterChips.push({
+      id: 'tag',
+      label: `Tag : #${tagFilter}`,
+      onRemove: () => setKanbanFilters({ tagFilter: 'all' })
+    });
+  }
+  if (hideEmptyColumns) {
+    activeFilterChips.push({
+      id: 'empty',
+      label: 'Colonnes vides masquées',
+      onRemove: () => setKanbanFilters({ hideEmptyColumns: false })
+    });
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 animate-in fade-in duration-200">
-      {/* Header */}
+      {/* Header: Single Primary CTA + Drawer Filters Trigger */}
       <div
         data-tour="kanban-header"
         className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
@@ -171,133 +233,83 @@ export function Kanban() {
           <h1 className="flex items-center text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">
             Flux Kanban
             <InfoTooltip
-              title="Pilotage visuel Kanban"
-              definition="Colonnes de hauteur égale à défilement indépendant avec indicateur de charge et annulation (Undo 6s) après déplacement."
-              howTo="Glissez une carte vers une autre colonne, cliquez sur « + » dans une colonne pour créer une opération directement au bon statut, ou filtrez par responsable/priorité."
-              impact="Visualise instantanément la charge en cours et fluidifie les passages d'étapes."
+              title="Pilotage visuel Kanban à sens unique"
+              definition="Colonnes pleine largeur à défilement indépendant. Toute tâche lancée avance exclusivement vers l'étape suivante."
+              howTo="Glissez une carte vers une colonne suivante pour faire progresser son statut. Cliquez sur une carte pour ouvrir son tiroir détaillé."
+              impact="Garantit l'intégrité du workflow : aucun retour en arrière possible une fois l'opération engagée."
             />
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Glisser-déposer fluide avec annulation rapide · {displayObjectives.length} opération(s) affichée(s)
+            Workflow à sens unique verrouillé · {displayObjectives.length} opération(s) affichée(s)
           </p>
         </div>
 
-        {canCreate && (
-          <Button onClick={() => setModalStatus('Nouveau')}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Nouvelle opération
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setIsFiltersDrawerOpen(true)}
+            className="h-10"
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+            Filtres
+            {activeFilterChips.length > 0 && (
+              <Badge variant="success" className="ml-1 px-1.5 py-0 text-[10px] tabular-nums">
+                {activeFilterChips.length}
+              </Badge>
+            )}
           </Button>
-        )}
-      </div>
 
-      {/* Quick Filters Bar: Site, Assignee, Priority, Tag + Hide Empty Columns */}
-      <div className="liquid-glass flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-2xl p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Filtrer par site"
-            value={siteFilter}
-            onChange={(e) => setKanbanFilters({ siteFilter: e.target.value })}
-            className="liquid-input h-9 cursor-pointer rounded-xl px-3 text-xs font-medium"
-          >
-            <option value="all">Tous sites ({visibleSites.length})</option>
-            {visibleSites.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filtrer par responsable"
-            value={assigneeFilter}
-            onChange={(e) => setKanbanFilters({ assigneeFilter: e.target.value })}
-            className="liquid-input h-9 cursor-pointer rounded-xl px-3 text-xs font-medium"
-          >
-            <option value="all">Tous responsables</option>
-            {(users || []).map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filtrer par priorité"
-            value={priorityFilter}
-            onChange={(e) => setKanbanFilters({ priorityFilter: e.target.value })}
-            className="liquid-input h-9 cursor-pointer rounded-xl px-3 text-xs font-medium"
-          >
-            <option value="all">Toutes priorités</option>
-            <option value="Urgent">Urgent</option>
-            <option value="Haute">Haute</option>
-            <option value="Normale">Normale</option>
-            <option value="Faible">Faible</option>
-          </select>
-
-          {availableTags.length > 0 && (
-            <select
-              aria-label="Filtrer par tag"
-              value={tagFilter}
-              onChange={(e) => setKanbanFilters({ tagFilter: e.target.value })}
-              className="liquid-input h-9 cursor-pointer rounded-xl px-3 text-xs font-medium"
-            >
-              <option value="all">Tous les tags</option>
-              {availableTags.map((tag) => (
-                <option key={tag} value={tag}>
-                  #{tag}
-                </option>
-              ))}
-            </select>
-          )}
-
-          {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={resetKanbanFilters}
-              className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-xl px-2.5 text-xs font-medium text-red-500 hover:bg-red-500/10"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" /> Réinitialiser
-            </button>
+          {canCreate && (
+            <Button type="button" onClick={() => setIsNewModalOpen(true)}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Nouvelle opération
+            </Button>
           )}
         </div>
-
-        <button
-          type="button"
-          onClick={() => setKanbanFilters({ hideEmptyColumns: !hideEmptyColumns })}
-          aria-pressed={hideEmptyColumns}
-          className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors ${
-            hideEmptyColumns
-              ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-              : 'border-[var(--surface-hairline)] bg-[var(--surface-subtle)] text-slate-300 hover:text-slate-50'
-          }`}
-        >
-          {hideEmptyColumns ? (
-            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-          ) : (
-            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
-          Masquer colonnes vides
-        </button>
       </div>
 
-      {/* Equal-Height Independent-Scroll Columns */}
+      {/* Compact Active Filter Chips (only rendered when filters are active) */}
+      {activeFilterChips.length > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {activeFilterChips.map((chip) => (
+            <span
+              key={chip.id}
+              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700"
+            >
+              {chip.label}
+              <button
+                type="button"
+                onClick={chip.onRemove}
+                aria-label={`Retirer le filtre ${chip.label}`}
+                className="cursor-pointer rounded-full p-0.5 hover:bg-emerald-500/20"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </span>
+          ))}
+          <button
+            type="button"
+            onClick={resetKanbanFilters}
+            className="cursor-pointer text-xs font-medium text-slate-400 hover:text-red-500"
+          >
+            Réinitialiser
+          </button>
+        </div>
+      )}
+
+      {/* Full-Width Equal-Height Independent-Scroll Columns */}
       <div data-tour="kanban-board" className="min-h-0 flex-1">
         {visibleColumns.length === 0 ? (
           <div className="liquid-glass flex h-full flex-col items-center justify-center rounded-2xl p-10 text-center">
             <p className="text-sm font-semibold text-slate-100">Aucune colonne avec des opérations correspondantes</p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-3"
-              onClick={() => {
-                resetKanbanFilters();
-              }}
-            >
+            <Button variant="outline" size="sm" className="mt-3" onClick={resetKanbanFilters}>
               Afficher toutes les colonnes
             </Button>
           </div>
         ) : (
-          <DragDropContext onDragEnd={onDragEnd}>
+          <DragDropContext onDragStart={onDragStart} onDragEnd={onDragEnd}>
             <div
               className={`grid h-full min-h-[460px] grid-cols-1 gap-4 md:grid-cols-2 ${
                 visibleColumns.length === 4
@@ -313,10 +325,17 @@ export function Kanban() {
                 const columnTasks = objectivesByColumn[column.id] || [];
                 const loadPct = snapPct((columnTasks.length / column.wipSoftLimit) * 100);
                 const isOverloaded = column.id !== 'Terminé' && columnTasks.length > column.wipSoftLimit;
+                const isBackwardDropBlocked =
+                  draggingStatus !== null && !canTransitionObjectiveStatus(draggingStatus, column.id).allowed;
 
                 return (
-                  <div key={column.id} className="liquid-glass flex min-h-0 flex-col overflow-hidden rounded-2xl">
-                    {/* Sticky Column Header with Count, Workload Bar & Direct "+" */}
+                  <div
+                    key={column.id}
+                    className={`liquid-glass flex min-h-0 flex-col overflow-hidden rounded-2xl transition-opacity ${
+                      isBackwardDropBlocked ? 'opacity-55' : ''
+                    }`}
+                  >
+                    {/* Sticky Column Header (zero duplicate "+" buttons) */}
                     <div className="shrink-0 border-b border-[var(--surface-hairline)] px-4 py-3">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -327,16 +346,11 @@ export function Kanban() {
                           </Badge>
                         </div>
 
-                        {canCreate && (
-                          <button
-                            type="button"
-                            onClick={() => setModalStatus(column.id)}
-                            aria-label={`Ajouter une opération dans ${column.title}`}
-                            title={`Nouvelle opération (${column.title})`}
-                            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-emerald-500"
-                          >
-                            <Plus className="h-4 w-4" aria-hidden="true" />
-                          </button>
+                        {isBackwardDropBlocked && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                            <Lock className="h-3 w-3" aria-hidden="true" />
+                            Retour verrouillé
+                          </span>
                         )}
                       </div>
 
@@ -351,18 +365,22 @@ export function Kanban() {
                     </div>
 
                     {/* Independent Vertical Scroll Column */}
-                    <Droppable droppableId={column.id}>
+                    <Droppable droppableId={column.id} isDropDisabled={isBackwardDropBlocked}>
                       {(provided, snapshot) => (
                         <div
                           ref={provided.innerRef}
                           {...provided.droppableProps}
                           className={`flex-1 space-y-2.5 overflow-y-auto p-3 transition-colors custom-scrollbar ${
-                            snapshot.isDraggingOver ? 'bg-emerald-500/[0.08] ring-2 ring-inset ring-emerald-500/35' : ''
+                            isBackwardDropBlocked
+                              ? 'bg-slate-200/35'
+                              : snapshot.isDraggingOver
+                                ? 'bg-emerald-500/[0.08] ring-2 ring-inset ring-emerald-500/35'
+                                : ''
                           }`}
                         >
                           {columnTasks.length === 0 && (
                             <div className="flex h-24 items-center justify-center rounded-xl border border-dashed border-[var(--surface-hairline)] text-xs text-slate-400">
-                              Déposer une opération ici
+                              {isBackwardDropBlocked ? 'Retour arrière impossible' : 'Déposer une opération ici'}
                             </div>
                           )}
 
@@ -370,13 +388,15 @@ export function Kanban() {
                             const assignee = users.find((u) => u.id === objective.assigneeId);
                             const isOverdue =
                               new Date(objective.dueDate) < new Date() && objective.status !== 'Terminé';
+                            const isLaunched = isObjectiveLaunched(objective.status);
+                            const isTerminal = isObjectiveLockedTerminal(objective.status);
 
                             return (
                               <Draggable
                                 key={objective.id}
                                 draggableId={objective.id}
                                 index={index}
-                                isDragDisabled={!canEdit}
+                                isDragDisabled={!canEdit || isTerminal}
                               >
                                 {(dragProvided, dragSnapshot) => (
                                   <div
@@ -398,17 +418,35 @@ export function Kanban() {
                                         : ''
                                     }`}
                                   >
-                                    {/* Strictly <= 5 clean info points: ID, Priority, Short Title, Due Date, Assignee Avatar */}
                                     <div className="mb-2 flex items-center justify-between gap-2">
                                       <span className="font-mono text-[11px] text-slate-400">
                                         #{objective.id.slice(-6).toUpperCase()}
                                       </span>
-                                      <Badge variant={getPriorityVariant(objective.priority)} className="text-[10px]">
-                                        {objective.priority}
-                                      </Badge>
+                                      <div className="flex items-center gap-1.5">
+                                        {isLaunched && (
+                                          <span
+                                            title={
+                                              isTerminal
+                                                ? 'Opération clôturée et verrouillée définitivement'
+                                                : 'Opération engagée : retour arrière verrouillé'
+                                            }
+                                            className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                                              isTerminal
+                                                ? 'bg-emerald-500/12 text-emerald-700'
+                                                : 'bg-blue-500/10 text-blue-700'
+                                            }`}
+                                          >
+                                            <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                                            {isTerminal ? 'Verrouillée' : 'Engagée'}
+                                          </span>
+                                        )}
+                                        <Badge variant={getPriorityVariant(objective.priority)} className="text-[10px]">
+                                          {objective.priority}
+                                        </Badge>
+                                      </div>
                                     </div>
 
-                                    <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-slate-50 transition-colors group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
+                                    <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-slate-50 transition-colors group-hover:text-emerald-600">
                                       {objective.title}
                                     </h3>
 
@@ -441,20 +479,6 @@ export function Kanban() {
                         </div>
                       )}
                     </Droppable>
-
-                    {/* Discrete Column Footer Quick-Add */}
-                    {canCreate && (
-                      <div className="shrink-0 border-t border-[var(--surface-hairline)] p-2">
-                        <button
-                          type="button"
-                          onClick={() => setModalStatus(column.id)}
-                          className="flex min-h-[36px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl text-xs font-medium text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50"
-                        >
-                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                          Ajouter dans {column.title}
-                        </button>
-                      </div>
-                    )}
                   </div>
                 );
               })}
@@ -463,11 +487,134 @@ export function Kanban() {
         )}
       </div>
 
-      <NewTaskModal
-        isOpen={modalStatus !== null}
-        defaultStatus={modalStatus || 'Nouveau'}
-        onClose={() => setModalStatus(null)}
-      />
+      {/* Filters Slide-Over Drawer (Task 1 — preserves 100% board area) */}
+      <Drawer
+        isOpen={isFiltersDrawerOpen}
+        onClose={() => setIsFiltersDrawerOpen(false)}
+        size="md"
+        headerLeft={
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600">
+            <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
+          </div>
+        }
+        title="Filtres & affichage Kanban"
+        subtitle="Affinez le tableau sans compresser les colonnes"
+        bodyClassName="p-6 space-y-5"
+        footer={
+          <div className="flex items-center justify-between gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={resetKanbanFilters}>
+              Réinitialiser
+            </Button>
+            <Button type="button" size="sm" onClick={() => setIsFiltersDrawerOpen(false)}>
+              Appliquer
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-1.5">
+          <label htmlFor="kanban-filter-site" className="text-xs font-semibold text-slate-300">
+            Site d’exploitation
+          </label>
+          <select
+            id="kanban-filter-site"
+            value={siteFilter}
+            onChange={(e) => setKanbanFilters({ siteFilter: e.target.value })}
+            className="liquid-input h-10 w-full cursor-pointer rounded-xl px-3 text-sm"
+          >
+            <option value="all">Tous sites ({visibleSites.length})</option>
+            {visibleSites.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="kanban-filter-assignee" className="text-xs font-semibold text-slate-300">
+            Responsable / porteur
+          </label>
+          <select
+            id="kanban-filter-assignee"
+            value={assigneeFilter}
+            onChange={(e) => setKanbanFilters({ assigneeFilter: e.target.value })}
+            className="liquid-input h-10 w-full cursor-pointer rounded-xl px-3 text-sm"
+          >
+            <option value="all">Tous responsables</option>
+            {(users || []).map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="kanban-filter-priority" className="text-xs font-semibold text-slate-300">
+            Priorité
+          </label>
+          <select
+            id="kanban-filter-priority"
+            value={priorityFilter}
+            onChange={(e) => setKanbanFilters({ priorityFilter: e.target.value })}
+            className="liquid-input h-10 w-full cursor-pointer rounded-xl px-3 text-sm"
+          >
+            <option value="all">Toutes priorités</option>
+            <option value="Urgent">Urgent</option>
+            <option value="Haute">Haute</option>
+            <option value="Normale">Normale</option>
+            <option value="Faible">Faible</option>
+          </select>
+        </div>
+
+        {availableTags.length > 0 && (
+          <div className="space-y-1.5">
+            <label htmlFor="kanban-filter-tag" className="text-xs font-semibold text-slate-300">
+              Tag métier
+            </label>
+            <select
+              id="kanban-filter-tag"
+              value={tagFilter}
+              onChange={(e) => setKanbanFilters({ tagFilter: e.target.value })}
+              className="liquid-input h-10 w-full cursor-pointer rounded-xl px-3 text-sm"
+            >
+              <option value="all">Tous les tags</option>
+              {availableTags.map((tag) => (
+                <option key={tag} value={tag}>
+                  #{tag}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <div className="border-t border-[var(--surface-hairline)] pt-4">
+          <button
+            type="button"
+            onClick={() => setKanbanFilters({ hideEmptyColumns: !hideEmptyColumns })}
+            aria-pressed={hideEmptyColumns}
+            className={`flex min-h-[44px] w-full cursor-pointer items-center justify-between rounded-xl border px-3.5 text-sm font-medium transition-colors ${
+              hideEmptyColumns
+                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700'
+                : 'border-[var(--surface-hairline)] bg-[var(--surface-subtle)] text-slate-200'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              {hideEmptyColumns ? (
+                <Eye className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <EyeOff className="h-4 w-4" aria-hidden="true" />
+              )}
+              Masquer les colonnes vides
+            </span>
+            <Badge variant={hideEmptyColumns ? 'success' : 'secondary'}>
+              {hideEmptyColumns ? 'Actif' : 'Off'}
+            </Badge>
+          </button>
+        </div>
+      </Drawer>
+
+      <NewTaskModal isOpen={isNewModalOpen} onClose={() => setIsNewModalOpen(false)} />
       <TaskDetailsModal taskId={selectedTaskId} isOpen={!!selectedTaskId} onClose={() => setSelectedTaskId(null)} />
     </div>
   );

@@ -11,6 +11,7 @@ export interface DrawerProps {
   headerRight?: React.ReactNode;
   footer?: React.ReactNode;
   size?: 'md' | 'lg' | 'xl' | '2xl';
+  zIndexClass?: string;
   className?: string;
   bodyClassName?: string;
   children: React.ReactNode;
@@ -37,6 +38,7 @@ export function Drawer({
   headerRight,
   footer,
   size = 'lg',
+  zIndexClass = 'z-50',
   className,
   bodyClassName,
   children
@@ -78,7 +80,10 @@ export function Drawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/45 dark:bg-black/65 backdrop-blur-sm animate-in fade-in duration-200"
+      className={cn(
+        'fixed inset-0 flex justify-end bg-slate-900/35 backdrop-blur-sm animate-in fade-in duration-200',
+        zIndexClass
+      )}
       role="dialog"
       aria-modal="true"
       onClick={onClose}

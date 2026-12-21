@@ -156,13 +156,13 @@ export function VisualWorkflowBuilder({ isOpen, onClose, templateToEdit }: Visua
       role="dialog"
       aria-modal="true"
       aria-label="Éditeur visuel de workflow"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-md animate-in fade-in duration-200 sm:p-6 dark:bg-black/70"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-md animate-in fade-in duration-200 sm:p-6"
     >
       <div className="liquid-glass-strong flex h-full w-full max-w-[1520px] flex-col overflow-hidden rounded-3xl">
         {/* Header */}
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--surface-hairline)] px-6 py-4">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-500/12 text-emerald-600">
               <Layout className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
@@ -175,10 +175,10 @@ export function VisualWorkflowBuilder({ isOpen, onClose, templateToEdit }: Visua
             <div
               className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
                 errorCount > 0
-                  ? 'border-red-500/35 bg-red-500/10 text-red-600 dark:text-red-400'
+                  ? 'border-red-500/35 bg-red-500/10 text-red-600'
                   : warningCount > 0
-                    ? 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-400'
-                    : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                    ? 'border-amber-500/35 bg-amber-500/10 text-amber-700'
+                    : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700'
               }`}
             >
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
@@ -232,10 +232,10 @@ export function VisualWorkflowBuilder({ isOpen, onClose, templateToEdit }: Visua
                     className="liquid-glass group w-full cursor-pointer rounded-2xl p-3.5 text-left transition-all hover:border-emerald-500/40"
                   >
                     <div className="mb-1.5 flex items-center gap-2.5">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--surface-subtle)] text-slate-400 transition-colors group-hover:bg-emerald-500/12 group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
+                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--surface-subtle)] text-slate-400 transition-colors group-hover:bg-emerald-500/12 group-hover:text-emerald-600">
                         <Icon className="h-4 w-4" aria-hidden="true" />
                       </div>
-                      <span className="text-sm font-semibold text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
+                      <span className="text-sm font-semibold text-slate-100 group-hover:text-emerald-600">
                         {block.name}
                       </span>
                     </div>
@@ -377,12 +377,12 @@ export function VisualWorkflowBuilder({ isOpen, onClose, templateToEdit }: Visua
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-6 backdrop-blur-md dark:bg-black/65"
+                  className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-6 backdrop-blur-md"
                 >
                   <div className="liquid-glass-strong flex w-full max-w-xl flex-col overflow-hidden rounded-3xl">
                     <div className="flex items-center justify-between border-b border-[var(--surface-hairline)] p-5">
                       <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600">
                           {React.createElement(ICON_MAP[blockToConfigure.icon] || Layout, { className: 'h-5 w-5' })}
                         </div>
                         <div>
@@ -434,7 +434,7 @@ export function VisualWorkflowBuilder({ isOpen, onClose, templateToEdit }: Visua
                                     <Clock className="h-3 w-3" aria-hidden="true" /> {task.slaHours}h
                                   </span>
                                   {task.isValidationRequired && (
-                                    <span className="text-blue-600 dark:text-blue-400">Validation requise</span>
+                                    <span className="text-blue-600">Validation requise</span>
                                   )}
                                 </div>
                               </div>
@@ -622,7 +622,7 @@ export function VisualWorkflowBuilder({ isOpen, onClose, templateToEdit }: Visua
                   ) : (
                     <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] p-6 text-center">
                       <ShieldCheck className="mx-auto mb-2.5 h-8 w-8 text-emerald-500" aria-hidden="true" />
-                      <h3 className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">Processus conforme</h3>
+                      <h3 className="text-sm font-semibold text-emerald-700">Processus conforme</h3>
                       <p className="mt-1 text-xs text-slate-400">
                         Ce workflow respecte tous les standards industriels configurés.
                       </p>
@@ -641,10 +641,10 @@ export function VisualWorkflowBuilder({ isOpen, onClose, templateToEdit }: Visua
             <span
               className={`text-sm font-semibold ${
                 metrics.complexity === 'Simple'
-                  ? 'text-emerald-600 dark:text-emerald-400'
+                  ? 'text-emerald-600'
                   : metrics.complexity === 'Moyen'
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-red-600 dark:text-red-400'
+                    ? 'text-amber-600'
+                    : 'text-red-600'
               }`}
             >
               {metrics.complexity === 'Simple' ? 'Faible' : metrics.complexity === 'Moyen' ? 'Modérée' : 'Élevée'} (

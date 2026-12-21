@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react';
-import { X, Play, CheckCircle2, AlertTriangle, ChevronRight, Zap } from 'lucide-react';
+import { X, Play, CheckCircle2, AlertTriangle, ChevronRight, Zap, Lock } from 'lucide-react';
 import { Objective, ObjectiveStatus, StepStatus } from '../types';
 import { useStore } from '../store/useStore';
 import { Badge } from './ui/badge';
 import { motion } from 'framer-motion';
 import { InfoTooltip } from './ui/InfoTooltip';
 import { ConfirmDialog } from './ui/ConfirmDialog';
+import {
+  canTransitionObjectiveStatus,
+  isObjectiveLaunched,
+  isObjectiveLockedTerminal
+} from '../lib/workflowStateMachine';
 
 interface FocusModeViewProps {
   task: Objective;
@@ -24,9 +29,15 @@ export function FocusModeView({ task, onClose }: FocusModeViewProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose, isBlockDialogOpen]);
 
-  const handleStatusChange = (newStatus: ObjectiveStatus) => {
-    updateObjectiveStatus(task.id, newStatus);
-    if (newStatus === 'Terminé') {
+  const isTerminalLocked = isObjectiveLockedTerminal(task.status);
+  const isLaunched = isObjectiveLaunched(task.status);
+  const canStart = task.status !== 'En cours' && canTransitionObjectiveStatus(task.status, 'En cours').allowed;
+  const canComplete = task.status !== 'Terminé' && canTransitionObjectiveStatus(task.status, 'Terminé').allowed;
+  const canBlock = canTransitionObjectiveStatus(task.status, 'Bloqué').allowed;
+
+  const handleStatusChange = async (newStatus: ObjectiveStatus) => {
+    const ok = await updateObjectiveStatus(task.id, newStatus);
+    if (ok && newStatus === 'Terminé') {
       onClose();
     }
   };
@@ -50,7 +61,7 @@ export function FocusModeView({ task, onClose }: FocusModeViewProps) {
         {/* Top Bar */}
         <div className="mb-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/14 text-emerald-600 ring-1 ring-emerald-500/25 dark:text-emerald-400">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/14 text-emerald-600 ring-1 ring-emerald-500/25">
               <Zap className="h-6 w-6" aria-hidden="true" />
             </div>
             <div>
@@ -94,6 +105,12 @@ export function FocusModeView({ task, onClose }: FocusModeViewProps) {
               >
                 {task.priority}
               </Badge>
+              {isLaunched && (
+                <Badge variant="outline" className="gap-1 text-[11px]">
+                  <Lock className="h-3 w-3" aria-hidden="true" />
+                  {isTerminalLocked ? 'Verrouillée' : 'Engagée · sens unique'}
+                </Badge>
+              )}
             </div>
             <h1 className="mb-2 text-2xl font-bold leading-tight tracking-tight text-slate-50 sm:text-4xl">
               {task.title}
@@ -114,7 +131,7 @@ export function FocusModeView({ task, onClose }: FocusModeViewProps) {
                   impact="Permet de situer instantanément la proximité de la clôture."
                 />
               </span>
-              <span className="text-2xl font-bold text-emerald-600 tabular-nums dark:text-emerald-400">{progress}%</span>
+              <span className="text-2xl font-bold text-emerald-600 tabular-nums">{progress}%</span>
             </div>
             <div className="h-3 overflow-hidden rounded-full border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] p-0.5">
               <motion.div
@@ -134,21 +151,26 @@ export function FocusModeView({ task, onClose }: FocusModeViewProps) {
               {task.workflow &&
                 task.workflow.map((step) => {
                   const isDone = step.status === 'Validé';
+                  const stepLocked = isDone || isTerminalLocked;
                   return (
                     <button
                       key={step.id}
                       type="button"
+                      disabled={stepLocked}
+                      title={isDone ? 'Étape validée (verrouillée définitivement)' : undefined}
                       onClick={() => {
-                        const nextStatus = isDone ? 'En traitement' : 'Validé';
+                        if (stepLocked) return;
                         updateWorkflowStep(task.id, step.id, {
-                          status: nextStatus as StepStatus,
-                          completedAt: nextStatus === 'Validé' ? new Date().toISOString() : undefined
+                          status: 'Validé' as StepStatus,
+                          completedAt: new Date().toISOString()
                         });
                       }}
-                      className={`group flex w-full cursor-pointer items-center gap-4 rounded-2xl border p-4 text-left transition-all sm:p-5 ${
+                      className={`group flex w-full items-center gap-4 rounded-2xl border p-4 text-left transition-all sm:p-5 ${
                         isDone
-                          ? 'border-emerald-500/25 bg-emerald-500/[0.06] opacity-75'
-                          : 'border-[var(--surface-hairline)] bg-[var(--surface-subtle)] hover:border-emerald-500/40'
+                          ? 'cursor-not-allowed border-emerald-500/25 bg-emerald-500/[0.06] opacity-80'
+                          : isTerminalLocked
+                            ? 'cursor-not-allowed border-[var(--surface-hairline)] bg-[var(--surface-subtle)] opacity-60'
+                            : 'cursor-pointer border-[var(--surface-hairline)] bg-[var(--surface-subtle)] hover:border-emerald-500/40'
                       }`}
                     >
                       <div
@@ -171,19 +193,21 @@ export function FocusModeView({ task, onClose }: FocusModeViewProps) {
                         {step.type && (
                           <span
                             className={`text-[11px] font-medium ${
-                              step.customType ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+                              step.customType ? 'text-emerald-600' : 'text-slate-400'
                             }`}
                           >
                             {step.customType || step.type}
                           </span>
                         )}
                       </div>
-                      <ChevronRight
-                        className={`h-5 w-5 shrink-0 transition-colors ${
-                          isDone ? 'text-slate-500' : 'text-slate-400 group-hover:text-emerald-500'
-                        }`}
-                        aria-hidden="true"
-                      />
+                      {isDone ? (
+                        <Lock className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                      ) : (
+                        <ChevronRight
+                          className="h-5 w-5 shrink-0 text-slate-400 transition-colors group-hover:text-emerald-500"
+                          aria-hidden="true"
+                        />
+                      )}
                     </button>
                   );
                 })}
@@ -196,37 +220,45 @@ export function FocusModeView({ task, onClose }: FocusModeViewProps) {
           </div>
         </div>
 
-        {/* Bottom Primary Actions */}
-        <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {task.status !== 'En cours' ? (
-            <button
-              type="button"
-              onClick={() => handleStatusChange('En cours')}
-              className="group flex min-h-[64px] cursor-pointer items-center justify-center gap-3 rounded-2xl bg-blue-600 px-6 text-white shadow-lg transition-all hover:bg-blue-500 active:scale-[0.99] sm:col-span-2"
-            >
-              <Play className="h-5 w-5 fill-current" aria-hidden="true" />
-              <span className="text-base font-semibold sm:text-lg">Démarrer l’opération</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => handleStatusChange('Terminé')}
-              className="group flex min-h-[64px] cursor-pointer items-center justify-center gap-3 rounded-2xl bg-emerald-600 px-6 text-white shadow-lg transition-all hover:bg-emerald-500 active:scale-[0.99] sm:col-span-2"
-            >
-              <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-              <span className="text-base font-semibold sm:text-lg">Terminer l’opération</span>
-            </button>
-          )}
+        {/* Bottom Primary Actions (strictly forward-only) */}
+        {!isTerminalLocked && (
+          <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {canStart ? (
+              <button
+                type="button"
+                onClick={() => handleStatusChange('En cours')}
+                className={`group flex min-h-[64px] cursor-pointer items-center justify-center gap-3 rounded-2xl bg-blue-600 px-6 text-white shadow-lg transition-all hover:bg-blue-500 active:scale-[0.99] ${
+                  canBlock ? 'sm:col-span-2' : 'sm:col-span-3'
+                }`}
+              >
+                <Play className="h-5 w-5 fill-current" aria-hidden="true" />
+                <span className="text-base font-semibold sm:text-lg">Démarrer l’opération</span>
+              </button>
+            ) : canComplete ? (
+              <button
+                type="button"
+                onClick={() => handleStatusChange('Terminé')}
+                className={`group flex min-h-[64px] cursor-pointer items-center justify-center gap-3 rounded-2xl bg-emerald-600 px-6 text-white shadow-lg transition-all hover:bg-emerald-500 active:scale-[0.99] ${
+                  canBlock ? 'sm:col-span-2' : 'sm:col-span-3'
+                }`}
+              >
+                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                <span className="text-base font-semibold sm:text-lg">Terminer l’opération</span>
+              </button>
+            ) : null}
 
-          <button
-            type="button"
-            onClick={() => setIsBlockDialogOpen(true)}
-            className="liquid-glass flex min-h-[64px] cursor-pointer items-center justify-center gap-2 rounded-2xl px-4 text-sm font-semibold text-red-600 transition-colors hover:border-red-500/40 hover:bg-red-500/10 dark:text-red-400"
-          >
-            <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-            <span>Signaler un blocage</span>
-          </button>
-        </div>
+            {canBlock && (
+              <button
+                type="button"
+                onClick={() => setIsBlockDialogOpen(true)}
+                className="liquid-glass flex min-h-[64px] cursor-pointer items-center justify-center gap-2 rounded-2xl px-4 text-sm font-semibold text-red-600 transition-colors hover:border-red-500/40 hover:bg-red-500/10"
+              >
+                <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                <span>Signaler un blocage</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <ConfirmDialog

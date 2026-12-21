@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Search, Menu, Eye, EyeOff, ChevronRight, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useStore } from '../../store/useStore';
-import { ThemeToggle } from '../ThemeToggle';
 import { NotificationsDropdown } from './NotificationsDropdown';
 import { HelpMenuButton } from '../tutorial/HelpMenuButton';
 
@@ -119,8 +118,6 @@ export function Header() {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-        <HelpMenuButton />
-
         <button
           type="button"
           data-tour="header-privacy"
@@ -130,7 +127,7 @@ export function Header() {
           title={privacyMode ? 'Mode confidentialité actif — cliquer pour afficher' : 'Masquer montants et indicateurs sensibles'}
           className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl transition-colors ${
             privacyMode
-              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+              ? 'bg-emerald-500/15 text-emerald-700'
               : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50'
           }`}
         >
@@ -141,7 +138,6 @@ export function Header() {
           )}
         </button>
 
-        <ThemeToggle />
         <NotificationsDropdown />
 
         <div className="mx-1 hidden h-6 w-px bg-[var(--surface-hairline)] sm:block" />
@@ -163,11 +159,14 @@ export function Header() {
               className="h-9 w-9 rounded-full object-cover ring-1 ring-[var(--surface-hairline-strong)]"
             />
           ) : (
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-semibold text-emerald-700">
               {initials}
             </div>
           )}
         </button>
+
+        {/* Permanent Prominent Top-Right Help Trigger (Task 3) */}
+        <HelpMenuButton />
       </div>
     </header>
   );

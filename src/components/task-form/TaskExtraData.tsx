@@ -56,7 +56,7 @@ export function TaskExtraData({ tags, setTags, customFields, setCustomFields }: 
             {tags.map((tag) => (
               <span
                 key={tag}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/25 bg-violet-500/12 px-2.5 py-1 text-xs font-medium text-violet-700 dark:text-violet-300"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/25 bg-violet-500/12 px-2.5 py-1 text-xs font-medium text-violet-700"
               >
                 {tag}
                 <button

@@ -52,10 +52,10 @@ export function InfoTooltip({ title, definition, impact, howTo, method }: InfoTo
         title={`Comment ça marche : ${title}`}
         className={`relative ml-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full transition-all duration-150 ${
           isLearningMode
-            ? 'bg-blue-500/18 text-blue-600 dark:text-blue-300 ring-2 ring-blue-500/45 shadow-sm'
+            ? 'bg-blue-500/18 text-blue-600 ring-2 ring-blue-500/45 shadow-sm'
             : isOpen
-              ? 'bg-blue-500/15 text-blue-600 dark:text-blue-300'
-              : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-blue-600 dark:hover:text-blue-400'
+              ? 'bg-blue-500/15 text-blue-600'
+              : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-blue-600'
         }`}
       >
         {isLearningMode && (
@@ -80,7 +80,7 @@ export function InfoTooltip({ title, definition, impact, howTo, method }: InfoTo
         >
           <div className="mb-3 flex items-start justify-between gap-2 border-b border-[var(--surface-hairline)] pb-2.5">
             <div className="flex items-center gap-2">
-              <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-blue-500/15 text-blue-600 dark:text-blue-400">
+              <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-blue-500/15 text-blue-600">
                 <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
               </div>
               <h4 className="text-xs font-semibold text-slate-50 leading-snug">{title}</h4>
@@ -97,7 +97,7 @@ export function InfoTooltip({ title, definition, impact, howTo, method }: InfoTo
 
           <div className="space-y-2.5">
             <div>
-              <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+              <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-blue-600">
                 À quoi ça sert
               </p>
               <p className="text-xs leading-relaxed text-slate-200">{definition}</p>
@@ -105,7 +105,7 @@ export function InfoTooltip({ title, definition, impact, howTo, method }: InfoTo
 
             {howTo && (
               <div>
-                <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-violet-600 dark:text-violet-400">
+                <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-violet-600">
                   Comment l’utiliser
                 </p>
                 <p className="text-xs leading-relaxed text-slate-200">{howTo}</p>
@@ -113,7 +113,7 @@ export function InfoTooltip({ title, definition, impact, howTo, method }: InfoTo
             )}
 
             <div>
-              <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-600">
                 Impact métier
               </p>
               <p className="text-xs leading-relaxed text-slate-200">{impact}</p>

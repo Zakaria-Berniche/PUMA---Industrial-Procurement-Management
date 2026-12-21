@@ -8,7 +8,7 @@ import { Badge } from '../ui/badge';
 import { HELP_GUIDES, KEYBOARD_SHORTCUTS, PAGE_TOURS, resolvePageKey } from './tutorialData';
 
 /**
- * Level 3 Interactive Help Center Drawer ("Comment ça marche ?").
+ * Interactive Help Center Drawer ("Comment ça marche ?") with priority z-[125].
  * Displays contextual guides for the active page first, live search, step-by-step cards,
  * keyboard shortcuts, and quick launch buttons for Spotlight Tour & Mode Découverte.
  */
@@ -53,8 +53,9 @@ export function HelpCenterDrawer() {
       isOpen={helpDrawerOpen}
       onClose={() => setHelpDrawerOpen(false)}
       size="lg"
+      zIndexClass="z-[125]"
       headerLeft={
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/14 text-blue-600 dark:text-blue-400">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600/14 text-blue-700">
           <BookOpen className="h-5 w-5" aria-hidden="true" />
         </div>
       }
@@ -166,7 +167,7 @@ export function HelpCenterDrawer() {
                   <ol className="space-y-2.5 border-t border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-4 py-3.5">
                     {guide.steps.map((step, i) => (
                       <li key={i} className="flex items-start gap-2.5 text-xs leading-relaxed text-slate-200">
-                        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-[11px] font-bold text-emerald-700 tabular-nums dark:text-emerald-300">
+                        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-[11px] font-bold text-emerald-700 tabular-nums">
                           {i + 1}
                         </span>
                         <span>{step}</span>

@@ -46,6 +46,7 @@ import { FocusModeView } from '../components/FocusModeView';
 import { PerformanceDashboard } from '../components/PerformanceDashboard';
 import { AnimatePresence, motion } from 'framer-motion';
 import { canViewObjective, getVisibleSites } from '../lib/scope';
+import { canTransitionObjectiveStatus } from '../lib/workflowStateMachine';
 import { InfoTooltip } from '../components/ui/InfoTooltip';
 import type { DashboardPeriod } from '../store/slices/createUISlice';
 
@@ -264,16 +265,24 @@ export function Dashboard() {
     navigate('/tasks');
   };
 
-  const handleQuickComplete = (e: React.MouseEvent, obj: (typeof filteredObjectives)[number]) => {
+  const handleQuickComplete = async (e: React.MouseEvent, obj: (typeof filteredObjectives)[number]) => {
     e.stopPropagation();
-    const prevStatus = obj.status;
-    updateObjectiveStatus(obj.id, 'Terminé');
-    showToast({
-      message: `« ${obj.title} » marqué comme atteint`,
-      type: 'success',
-      undoLabel: 'Annuler',
-      onUndo: () => updateObjectiveStatus(obj.id, prevStatus)
-    });
+    const check = canTransitionObjectiveStatus(obj.status, 'Terminé');
+    if (!check.allowed) {
+      showToast({
+        message: check.error || 'Action impossible : cette opération est déjà verrouillée.',
+        type: 'error',
+        durationMs: 6000
+      });
+      return;
+    }
+    const ok = await updateObjectiveStatus(obj.id, 'Terminé');
+    if (ok) {
+      showToast({
+        message: `« ${obj.title} » clôturé et verrouillé définitivement`,
+        type: 'success'
+      });
+    }
   };
 
   const getDashboardTitle = () => {
@@ -297,8 +306,8 @@ export function Dashboard() {
       isPositive === null
         ? 'bg-[var(--surface-subtle)] text-slate-400'
         : isPositive
-          ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
-          : 'bg-red-500/12 text-red-600 dark:text-red-400';
+          ? 'bg-emerald-500/12 text-emerald-700'
+          : 'bg-red-500/12 text-red-600';
 
     return (
       <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${cls}`}>
@@ -337,10 +346,10 @@ export function Dashboard() {
         value: `${stats.healthRate}%`,
         subtitle: 'Opérations en zone verte',
         icon: ShieldCheck,
-        iconCls: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400',
+        iconCls: 'bg-emerald-500/12 text-emerald-600',
         valueCls:
           stats.healthRate >= (globalRules?.slaHealthyThresholdPct ?? 80)
-            ? 'text-emerald-600 dark:text-emerald-400'
+            ? 'text-emerald-600'
             : 'text-amber-500',
         strokeColor: '#10b981',
         trend: stats.trends.healthRate,
@@ -358,7 +367,7 @@ export function Dashboard() {
         value: String(stats.inProgress),
         subtitle: `Actives sur ${stats.total} opérations`,
         icon: Activity,
-        iconCls: 'bg-blue-500/12 text-blue-600 dark:text-blue-400',
+        iconCls: 'bg-blue-500/12 text-blue-600',
         valueCls: 'text-slate-50',
         strokeColor: '#3b82f6',
         trend: stats.trends.inProgress,
@@ -370,7 +379,7 @@ export function Dashboard() {
         value: String(stats.critical),
         subtitle: stats.critical > 0 ? 'Action prioritaire requise' : 'Aucune alerte critique',
         icon: AlertCircle,
-        iconCls: 'bg-red-500/12 text-red-600 dark:text-red-400',
+        iconCls: 'bg-red-500/12 text-red-600',
         valueCls: stats.critical > 0 ? 'text-red-500' : 'text-slate-50',
         strokeColor: '#ef4444',
         trend: stats.trends.critical,
@@ -389,7 +398,7 @@ export function Dashboard() {
         value: String(stats.completed),
         subtitle: 'Clôturées sur la période',
         icon: CheckCircle2,
-        iconCls: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400',
+        iconCls: 'bg-emerald-500/12 text-emerald-600',
         valueCls: 'text-slate-50',
         strokeColor: '#10b981',
         trend: stats.trends.completed,
@@ -505,7 +514,7 @@ export function Dashboard() {
                   onClick={() => setDashboardPeriod(p.id)}
                   className={`min-h-[34px] cursor-pointer rounded-lg px-2.5 text-xs font-medium transition-colors ${
                     dashboardPeriod === p.id
-                      ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs dark:text-emerald-300'
+                      ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs'
                       : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
@@ -537,7 +546,7 @@ export function Dashboard() {
               aria-label="Site actif de travail"
               value={currentUser.siteId || ''}
               onChange={(e) => setActiveSite(e.target.value)}
-              className="h-10 cursor-pointer rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 text-sm font-medium text-emerald-700 focus:outline-none dark:text-emerald-300"
+              className="h-10 cursor-pointer rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 text-sm font-medium text-emerald-700 focus:outline-none"
             >
               {currentUser.siteIds.map((sid) => {
                 const s = sites.find((site) => site.id === sid);
@@ -785,11 +794,6 @@ export function Dashboard() {
                     <p className="mt-1 max-w-md text-xs text-slate-400">
                       Aucune anomalie, blocage ou validation en attente sur la période sélectionnée.
                     </p>
-                    {canCreate && (
-                      <Button variant="outline" size="sm" className="mt-4" onClick={() => setIsModalOpen(true)}>
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Lancer une nouvelle opération
-                      </Button>
-                    )}
                   </div>
                 ) : (
                   <div className="divide-y divide-[var(--surface-hairline)]">
@@ -832,7 +836,7 @@ export function Dashboard() {
                             />
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="truncate text-sm font-semibold text-slate-50 group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
+                                <span className="truncate text-sm font-semibold text-slate-50 group-hover:text-emerald-600">
                                   {obj.title}
                                 </span>
                                 <Badge variant={obj.status === 'Bloqué' || isOverdue ? 'destructive' : 'warning'}>
@@ -866,10 +870,10 @@ export function Dashboard() {
                                 variant="outline"
                                 size="sm"
                                 onClick={(e) => handleQuickComplete(e, obj)}
-                                title="Clôturer immédiatement (annulable 6s)"
+                                title="Clôturer définitivement cette opération (irréversible)"
                               >
                                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
-                                Valider
+                                Clôturer
                               </Button>
                             )}
 

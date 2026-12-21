@@ -3,8 +3,6 @@
 @import './styles/shadcn-tailwind.css';
 @import '@fontsource-variable/geist';
 
-@custom-variant dark (&:is(.dark *));
-
 @theme {
   --font-sans: 'Geist Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -85,70 +83,6 @@
   --sidebar-accent-foreground: #047857;
   --sidebar-border: rgba(15, 23, 42, 0.08);
   --sidebar-ring: rgba(16, 185, 129, 0.4);
-}
-
-.dark {
-  /* Dark mode — Deep obsidian Liquid Glass with crisp WCAG AA contrast */
-  --slate-50: #f8fafc;
-  --slate-100: #f1f5f9;
-  --slate-200: #e2e8f0;
-  --slate-300: #cbd5e1;
-  --slate-400: #9ba8bd;
-  --slate-500: #8796ad;
-  --slate-600: #6b7b94;
-  --slate-700: #334155;
-  --slate-800: #1e293b;
-  --slate-900: #111827;
-  --slate-950: #090d16;
-
-  --surface-canvas: #0a0f1a;
-  --surface-glass: rgba(17, 24, 39, 0.74);
-  --surface-glass-strong: rgba(15, 23, 42, 0.93);
-  --surface-glass-hover: rgba(30, 41, 59, 0.8);
-  --surface-input: rgba(15, 23, 42, 0.62);
-  --surface-subtle: rgba(255, 255, 255, 0.048);
-  --surface-subtle-hover: rgba(255, 255, 255, 0.09);
-  --surface-hairline: rgba(255, 255, 255, 0.09);
-  --surface-hairline-strong: rgba(255, 255, 255, 0.16);
-  --shadow-glass: 0 1px 2px rgba(0, 0, 0, 0.34), 0 12px 32px -12px rgba(0, 0, 0, 0.6);
-  --shadow-glass-hover: 0 4px 16px rgba(0, 0, 0, 0.42), 0 20px 40px -14px rgba(0, 0, 0, 0.68);
-  --shadow-popover: 0 8px 20px rgba(0, 0, 0, 0.44), 0 24px 52px -12px rgba(0, 0, 0, 0.74);
-  --shadow-drawer: -16px 0 48px -12px rgba(0, 0, 0, 0.72);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.085);
-  --shimmer-base: rgba(255, 255, 255, 0.045);
-  --shimmer-peak: rgba(255, 255, 255, 0.1);
-
-  --background: #0b101b;
-  --foreground: #f8fafc;
-  --card: #111827;
-  --card-foreground: #f8fafc;
-  --popover: #0f172a;
-  --popover-foreground: #f8fafc;
-  --primary: #10b981;
-  --primary-foreground: #ffffff;
-  --secondary: #1e293b;
-  --secondary-foreground: #f8fafc;
-  --muted: #1e293b;
-  --muted-foreground: #94a3b8;
-  --accent: rgba(16, 185, 129, 0.14);
-  --accent-foreground: #6ee7b7;
-  --destructive: #ef4444;
-  --border: rgba(255, 255, 255, 0.08);
-  --input: rgba(255, 255, 255, 0.12);
-  --ring: rgba(16, 185, 129, 0.45);
-  --chart-1: #10b981;
-  --chart-2: #60a5fa;
-  --chart-3: #fbbf24;
-  --chart-4: #a78bfa;
-  --chart-5: #f87171;
-  --sidebar: rgba(13, 19, 32, 0.82);
-  --sidebar-foreground: #f8fafc;
-  --sidebar-primary: #10b981;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgba(16, 185, 129, 0.14);
-  --sidebar-accent-foreground: #6ee7b7;
-  --sidebar-border: rgba(255, 255, 255, 0.07);
-  --sidebar-ring: rgba(16, 185, 129, 0.45);
 }
 
 @layer base {

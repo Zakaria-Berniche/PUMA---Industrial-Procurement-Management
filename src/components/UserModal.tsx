@@ -143,7 +143,6 @@ export function UserModal({ isOpen, onClose, user }: UserModalProps) {
         avatar: formData.avatar,
         phone: formData.phone,
         position: formData.position,
-        themePreference: formData.themePreference,
         isActive: formData.isActive ?? true,
         allowedModules: filteredModules
       };
@@ -198,7 +197,7 @@ export function UserModal({ isOpen, onClose, user }: UserModalProps) {
     >
       <form id="user-drawer-form" onSubmit={handleSubmit} className="space-y-4">
         {formError && (
-          <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-600 dark:text-red-400">
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-600">
             {formError}
           </div>
         )}
@@ -361,7 +360,7 @@ export function UserModal({ isOpen, onClose, user }: UserModalProps) {
                     className="mt-0.5 h-4 w-4 accent-emerald-600"
                   />
                   <div className="flex flex-col">
-                    <span className="text-xs font-semibold text-slate-100 transition-colors group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
+                    <span className="text-xs font-semibold text-slate-100 transition-colors group-hover:text-emerald-600">
                       {mod.label}
                     </span>
                     <span className="text-[11px] leading-normal text-slate-400">{mod.description}</span>
@@ -390,7 +389,7 @@ export function UserModal({ isOpen, onClose, user }: UserModalProps) {
                 Définir
               </Button>
             </div>
-            {resetMessage && <p className="text-xs text-emerald-600 dark:text-emerald-400">{resetMessage}</p>}
+            {resetMessage && <p className="text-xs text-emerald-600">{resetMessage}</p>}
           </div>
         )}
       </form>

@@ -201,13 +201,13 @@ export const PAGE_TOURS: Record<string, PageTourConfig> = {
     pageKey: 'profile',
     routeMatch: '/profile',
     pageTitle: 'Mon profil',
-    introText: 'Personnalisez votre thème, vos notifications et sécurisez votre mot de passe.',
+    introText: 'Personnalisez vos informations, vos notifications et sécurisez votre mot de passe.',
     steps: [
       {
         id: 'prof-card',
         selector: '[data-tour="profile-card"]',
-        title: 'Informations & préférences visuelles',
-        description: 'Mettez à jour votre poste, téléphone, avatar et votre thème préféré (Clair, Sombre ou Système).',
+        title: 'Informations & notifications',
+        description: 'Mettez à jour votre poste, téléphone, avatar et vos canaux de notifications.',
         tip: 'Vos préférences sont synchronisées avec votre compte.'
       },
       {
@@ -225,16 +225,16 @@ export const HELP_GUIDES: HelpGuide[] = [
   {
     id: 'guide-navigation',
     title: 'Prendre en main l’interface PUMA',
-    summary: 'Comprendre la barre latérale, la recherche rapide et le confort visuel.',
+    summary: 'Comprendre la barre latérale rétractable, la recherche rapide et le confort visuel.',
     pageKeys: ['dashboard', 'tasks', 'kanban', 'calendar', 'analysis', 'profile', 'settings'],
     category: 'Demarrage',
     steps: [
-      'Utilisez le menu de gauche pour basculer entre Tableau de bord, Opérations, Kanban, Calendrier et Analyses.',
+      'Utilisez le menu de gauche (repliable avec Ctrl + B) pour basculer entre Tableau de bord, Opérations, Kanban, Calendrier et Analyses.',
       'Appuyez sur Ctrl + K à tout moment pour trouver une opération, un collaborateur ou une page sans quitter le clavier.',
-      'Cliquez sur l’icône Soleil/Lune en haut à droite pour passer du mode Clair au mode Sombre Liquid Glass.',
+      'Cliquez sur le bouton « Aide » toujours accessible en haut à droite pour ouvrir le centre de guides ou relancer une visite guidée.',
       'Activez l’icône Œil (Confidentialité) pour flouter instantanément les chiffres sensibles lors d’un partage d’écran.'
     ],
-    keywords: ['navigation', 'menu', 'recherche', 'ctrl+k', 'theme', 'clair', 'sombre', 'oeil', 'confidentialite']
+    keywords: ['navigation', 'menu', 'recherche', 'ctrl+k', 'aide', 'oeil', 'confidentialite']
   },
   {
     id: 'guide-create-task',
@@ -267,16 +267,16 @@ export const HELP_GUIDES: HelpGuide[] = [
   {
     id: 'guide-kanban',
     title: 'Piloter l’avancement sur le tableau Kanban',
-    summary: 'Organiser visuellement le flux entre Nouveau, En cours, Validation et Atteint.',
+    summary: 'Organiser visuellement le flux à sens unique entre Nouveau, En cours, Validation et Terminé.',
     pageKeys: ['kanban'],
     category: 'Pilotage',
     steps: [
-      'Filtrez éventuellement par site en haut à droite du tableau.',
-      'Glissez-déposez une carte d’une colonne vers une autre pour changer immédiatement son statut.',
-      'Sur mobile ou tablette, utilisez les boutons d’action rapide situés au bas de chaque carte.',
-      'Cliquez sur une carte pour ouvrir son détail complet sans quitter le Kanban.'
+      'Ouvrez le tiroir « Filtres » pour isoler un site, un porteur, une priorité ou un tag tout en gardant 100 % de la largeur.',
+      'Glissez-déposez une carte vers une colonne suivante pour faire avancer son statut : une tâche lancée ne peut plus revenir en arrière.',
+      'Les cartes engagées affichent un badge cadenas discret indiquant leur verrouillage en sens unique.',
+      'Cliquez sur une carte pour ouvrir son détail complet dans un tiroir sans quitter le Kanban.'
     ],
-    keywords: ['kanban', 'colonne', 'glisser', 'deposer', 'statut', 'drag']
+    keywords: ['kanban', 'colonne', 'glisser', 'deposer', 'statut', 'drag', 'verrouillage', 'sens unique']
   },
   {
     id: 'guide-sla-calendar',

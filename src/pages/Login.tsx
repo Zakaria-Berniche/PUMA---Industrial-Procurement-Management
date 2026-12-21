@@ -15,26 +15,26 @@ import {
 } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { Button } from '../components/ui/button';
-import { ThemeToggle } from '../components/ThemeToggle';
+import { HelpMenuButton } from '../components/tutorial/HelpMenuButton';
 
 const PLATFORM_PILLARS = [
   {
     icon: Workflow,
     title: 'Workflows & SLA temps réel',
     description: 'Séquences industrielles configurables, validations hiérarchiques et détection précoce des retards.',
-    accent: 'bg-emerald-500/14 text-emerald-600 dark:text-emerald-400'
+    accent: 'bg-emerald-500/14 text-emerald-600'
   },
   {
     icon: Building2,
     title: 'Gouvernance multi-sites & RBAC',
     description: 'Cloisonnement précis des opérations par usine, dépôt, carrière ou périmètre de direction.',
-    accent: 'bg-blue-500/14 text-blue-600 dark:text-blue-400'
+    accent: 'bg-blue-500/14 text-blue-600'
   },
   {
     icon: FileCheck2,
     title: 'Rapports PDF & audit sécurité',
     description: 'Synthèses COMEX et analyses N vs N-1 en un clic, adossées à une traçabilité serveur complète.',
-    accent: 'bg-amber-500/14 text-amber-600 dark:text-amber-400'
+    accent: 'bg-amber-500/14 text-amber-600'
   }
 ];
 
@@ -89,11 +89,9 @@ export function Login() {
       <div className="pointer-events-none absolute -top-28 -left-24 h-96 w-96 rounded-full bg-emerald-500/12 blur-3xl" aria-hidden="true" />
       <div className="pointer-events-none absolute -bottom-28 -right-24 h-96 w-96 rounded-full bg-blue-500/12 blur-3xl" aria-hidden="true" />
 
-      {/* Floating Theme Switcher */}
-      <div className="fixed right-4 top-4 z-20 sm:right-6 sm:top-6">
-        <div className="liquid-glass rounded-2xl p-1">
-          <ThemeToggle />
-        </div>
+      {/* Permanent Top-Right Help Trigger */}
+      <div className="fixed right-4 top-4 z-[120] sm:right-6 sm:top-6">
+        <HelpMenuButton />
       </div>
 
       {/* Main Responsive Split Container */}
@@ -108,7 +106,7 @@ export function Login() {
 
             <h1 className="text-4xl font-semibold leading-[1.12] tracking-tight text-slate-50">
               Pilotez vos opérations avec{' '}
-              <span className="text-emerald-600 dark:text-emerald-400">clarté et maîtrise</span>.
+              <span className="text-emerald-600">clarté et maîtrise</span>.
             </h1>
 
             <p className="max-w-md text-sm leading-relaxed text-slate-400">
@@ -159,7 +157,7 @@ export function Login() {
                     <img src={companyInfo.logo} alt={companyInfo.name} className="h-full w-full object-contain" />
                   </div>
                 ) : (
-                  <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                  <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-600">
                     <ShieldCheck className="h-7 w-7" aria-hidden="true" />
                   </div>
                 )}
@@ -177,7 +175,7 @@ export function Login() {
               {error && (
                 <div
                   role="alert"
-                  className="mb-5 flex items-start gap-2.5 rounded-2xl border border-red-500/30 bg-red-500/10 px-3.5 py-3 text-sm text-red-700 dark:text-red-300 animate-in fade-in slide-in-from-top-1 duration-150"
+                  className="mb-5 flex items-start gap-2.5 rounded-2xl border border-red-500/30 bg-red-500/10 px-3.5 py-3 text-sm text-red-700 animate-in fade-in slide-in-from-top-1 duration-150"
                 >
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   <p>{error}</p>
@@ -214,7 +212,7 @@ export function Login() {
                       Mot de passe
                     </label>
                     {capsLockOn && (
-                      <span role="status" className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                      <span role="status" className="text-[11px] font-medium text-amber-600">
                         Verr. Maj activé
                       </span>
                     )}

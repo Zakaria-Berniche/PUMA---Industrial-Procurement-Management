@@ -215,10 +215,10 @@ export function LdapSettings() {
         <div
           className={`flex items-start gap-3 rounded-2xl border p-4 text-sm ${
             feedback.type === 'success'
-              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700'
               : feedback.type === 'warning'
-                ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                : 'border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-300'
+                ? 'border-amber-500/30 bg-amber-500/10 text-amber-700'
+                : 'border-red-500/30 bg-red-500/10 text-red-600'
           }`}
         >
           {feedback.type === 'success' ? (
@@ -231,7 +231,7 @@ export function LdapSettings() {
       )}
 
       {config.envOverrides.length > 0 && (
-        <div className="rounded-xl border border-blue-500/25 bg-blue-500/10 p-3.5 text-xs text-blue-700 dark:text-blue-300">
+        <div className="rounded-xl border border-blue-500/25 bg-blue-500/10 p-3.5 text-xs text-blue-700">
           Variables d’environnement actives (prioritaires) :{' '}
           <span className="font-mono">{config.envOverrides.join(', ')}</span>
         </div>
@@ -294,7 +294,7 @@ export function LdapSettings() {
               Activer StartTLS (sur ldap://:389)
             </label>
 
-            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-300">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-amber-700">
               <input
                 type="checkbox"
                 checked={config.allowPlaintext}
@@ -307,7 +307,7 @@ export function LdapSettings() {
 
           {isPlaintextMode && (
             <div className="space-y-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
-              <div className="flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300">
+              <div className="flex items-start gap-2.5 text-xs text-amber-800">
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>
                   <strong>Exception L1 (port 389 en clair)</strong> : flux à restreindre strictement par pare-feu entre

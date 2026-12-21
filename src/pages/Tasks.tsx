@@ -1,8 +1,9 @@
-import React, { useMemo, useState, useRef, useEffect } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useStore } from '../store/useStore';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
+import { Drawer } from '../components/ui/Drawer';
 import { Avatar, AvatarFallback, AvatarImage } from '../components/ui/avatar';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
@@ -12,17 +13,22 @@ import {
   Plus,
   X,
   ChevronRight,
-  Columns3,
+  SlidersHorizontal,
   CheckCircle2,
   Play,
   Download,
-  Search
+  Lock
 } from 'lucide-react';
 import { NewTaskModal } from '../components/NewTaskModal';
 import { TaskDetailsModal } from '../components/TaskDetailsModal';
 import { generateObjectivePDF } from '../lib/pdfGenerator';
 import { TerrainView } from '../components/TerrainView';
 import { canViewObjective, getVisibleSites } from '../lib/scope';
+import {
+  canTransitionObjectiveStatus,
+  isObjectiveLaunched,
+  isObjectiveLockedTerminal
+} from '../lib/workflowStateMachine';
 import { InfoTooltip } from '../components/ui/InfoTooltip';
 import type { ObjectiveStatus } from '../types';
 
@@ -74,8 +80,8 @@ export function Tasks() {
   const setSiteFilter = (v: string) => setTasksFilters({ siteFilter: v });
   const setPriorityFilter = (v: string) => setTasksFilters({ priorityFilter: v });
 
-  const [localSearch, setLocalSearch] = useState(searchQuery);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isFiltersDrawerOpen, setIsFiltersDrawerOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [visibleCols, setVisibleCols] = useState<Record<OptionalColumnKey, boolean>>({
     site: true,
@@ -85,51 +91,25 @@ export function Tasks() {
     progress: true,
     dueDate: true
   });
-  const [isColsMenuOpen, setIsColsMenuOpen] = useState(false);
-  const colsMenuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    setLocalSearch(searchQuery);
-  }, [searchQuery]);
-
-  // 300ms debounced toolbar search synced with global query
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if (localSearch !== searchQuery) {
-        setSearchQuery(localSearch);
-      }
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [localSearch, searchQuery, setSearchQuery]);
-
-  useEffect(() => {
-    if (!isColsMenuOpen) return;
-    const onOutside = (e: MouseEvent) => {
-      if (colsMenuRef.current && !colsMenuRef.current.contains(e.target as Node)) {
-        setIsColsMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onOutside);
-    return () => document.removeEventListener('mousedown', onOutside);
-  }, [isColsMenuOpen]);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const urlTaskId = searchParams.get('taskId');
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(urlTaskId);
+  const [localSelectedTaskId, setLocalSelectedTaskId] = useState<string | null>(null);
+  const selectedTaskId = localSelectedTaskId ?? urlTaskId;
 
-  useEffect(() => {
-    if (urlTaskId) {
-      setSelectedTaskId(urlTaskId);
-    }
-  }, [urlTaskId]);
+  const setSelectedTaskId = (id: string | null) => {
+    setLocalSelectedTaskId(id);
+  };
 
   const handleCloseDetails = () => {
-    setSelectedTaskId(null);
-    setSearchParams((params) => {
-      const newParams = new URLSearchParams(params);
-      newParams.delete('taskId');
-      return newParams;
-    });
+    setLocalSelectedTaskId(null);
+    if (urlTaskId) {
+      setSearchParams((params) => {
+        const newParams = new URLSearchParams(params);
+        newParams.delete('taskId');
+        return newParams;
+      });
+    }
   };
 
   const filteredObjectives = useMemo(() => {
@@ -163,7 +143,6 @@ export function Tasks() {
   const canEdit = hasPermission?.(currentUser, 'tasks.edit') ?? false;
   const maskClass = privacyMode ? 'privacy-mask' : '';
 
-  // Active removable filter badges
   const activeFilterChips: Array<{ id: string; label: string; onRemove: () => void }> = [];
   if (filter !== 'all') {
     activeFilterChips.push({
@@ -191,12 +170,35 @@ export function Tasks() {
     activeFilterChips.push({
       id: 'search',
       label: `Recherche : « ${searchQuery.trim()} »`,
-      onRemove: () => {
-        setLocalSearch('');
-        setSearchQuery('');
-      }
+      onRemove: () => setSearchQuery('')
     });
   }
+
+  const drawerBadgeCount =
+    (siteFilter !== 'all' ? 1 : 0) +
+    (priorityFilter !== 'all' ? 1 : 0) +
+    Object.values(visibleCols).filter((v) => !v).length;
+
+  const selectedObjectives = useMemo(
+    () => filteredObjectives.filter((o) => selectedIds.has(o.id)),
+    [filteredObjectives, selectedIds]
+  );
+
+  const canBulkStart = useMemo(
+    () =>
+      selectedObjectives.some(
+        (o) => o.status !== 'En cours' && canTransitionObjectiveStatus(o.status, 'En cours').allowed
+      ),
+    [selectedObjectives]
+  );
+
+  const canBulkComplete = useMemo(
+    () =>
+      selectedObjectives.some(
+        (o) => o.status !== 'Terminé' && canTransitionObjectiveStatus(o.status, 'Terminé').allowed
+      ),
+    [selectedObjectives]
+  );
 
   const allSelected =
     filteredObjectives.length > 0 && filteredObjectives.every((o) => selectedIds.has(o.id));
@@ -218,25 +220,40 @@ export function Tasks() {
     });
   };
 
-  const handleBulkStatus = (newStatus: ObjectiveStatus) => {
-    if (!canEdit || selectedIds.size === 0) return;
-    const targets = filteredObjectives.filter((o) => selectedIds.has(o.id));
-    const snapshot = targets.map((o) => ({ id: o.id, prevStatus: o.status }));
+  const handleBulkStatus = async (newStatus: ObjectiveStatus) => {
+    if (!canEdit || selectedObjectives.length === 0) return;
 
-    targets.forEach((o) => updateObjectiveStatus(o.id, newStatus));
+    const eligible = selectedObjectives.filter(
+      (o) => o.status !== newStatus && canTransitionObjectiveStatus(o.status, newStatus).allowed
+    );
+    const skippedCount = selectedObjectives.length - eligible.length;
+
+    if (eligible.length === 0) {
+      showToast({
+        message: 'Action impossible : les tâches sélectionnées sont déjà engagées à une étape ultérieure ou verrouillées.',
+        type: 'error',
+        durationMs: 6000
+      });
+      return;
+    }
+
+    const results = await Promise.all(eligible.map((o) => updateObjectiveStatus(o.id, newStatus)));
+    const succeededCount = results.filter(Boolean).length;
     setSelectedIds(new Set());
 
-    showToast({
-      message: `${targets.length} opération(s) passée(s) en « ${newStatus} »`,
-      type: 'success',
-      undoLabel: 'Annuler',
-      onUndo: () => {
-        snapshot.forEach(({ id, prevStatus }) => updateObjectiveStatus(id, prevStatus));
-      }
-    });
+    if (succeededCount > 0) {
+      showToast({
+        message:
+          skippedCount > 0
+            ? `${succeededCount} opération(s) avancée(s) vers « ${newStatus} » (${skippedCount} déjà verrouillée(s) ignorée(s))`
+            : `${succeededCount} opération(s) avancée(s) vers « ${newStatus} »`,
+        type: 'success'
+      });
+    }
   };
 
-  const handleExportCsv = (rowsToExport = filteredObjectives) => {
+  const handleExportCsv = () => {
+    const rowsToExport = selectedObjectives.length > 0 ? selectedObjectives : filteredObjectives;
     const header = ['ID', 'Titre', 'Type', 'Site', 'Porteur', 'Statut', 'Priorité', 'Échéance'];
     const lines = [
       header.map(sanitizeCsvCell).join(','),
@@ -271,7 +288,7 @@ export function Tasks() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 pb-6 animate-in fade-in duration-200">
-      {/* Cockpit Sticky Header */}
+      {/* Cockpit Sticky Header: Single Primary CTA + Smart CSV + Drawer Filters Trigger */}
       <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2.5">
@@ -281,22 +298,42 @@ export function Tasks() {
             </Badge>
             <InfoTooltip
               title="Cockpit Opérations"
-              definition="Tableau haute densité à colonnes épinglées (ID et Actions fixes) avec sélection multiple et édition en tiroir."
-              howTo="Cliquez sur une ligne pour ouvrir son tiroir à droite sans perdre votre position, ou cochez plusieurs lignes pour des actions groupées."
+              definition="Tableau pleine largeur à colonnes épinglées (Opération et Actions fixes) avec filtres en tiroir et édition par panneau latéral."
+              howTo="Utilisez la barre de recherche supérieure pour filtrer instantanément, ou ouvrez le tiroir « Filtres & colonnes ». Cliquez sur une ligne pour ouvrir sa fiche."
               impact="Accélère le traitement quotidien tout en éliminant tout défilement horizontal global."
             />
           </div>
-          <p className="mt-1 text-sm text-slate-400">Suivi structuré, filtres combinés et édition par tiroir latéral</p>
+          <p className="mt-1 text-sm text-slate-400">
+            Suivi structuré pleine largeur, workflow à sens unique et édition par tiroir latéral
+          </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <Button variant="outline" size="sm" onClick={() => handleExportCsv()}>
-            <Download className="h-4 w-4" aria-hidden="true" />
-            CSV
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setIsFiltersDrawerOpen(true)}
+            className="h-10"
+            data-tour="tasks-filters"
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+            Filtres & colonnes
+            {drawerBadgeCount > 0 && (
+              <Badge variant="success" className="ml-1 px-1.5 py-0 text-[10px] tabular-nums">
+                {drawerBadgeCount}
+              </Badge>
+            )}
           </Button>
+
+          <Button type="button" variant="outline" size="sm" onClick={handleExportCsv} className="h-10">
+            <Download className="h-4 w-4" aria-hidden="true" />
+            {selectedObjectives.length > 0 ? `CSV (${selectedObjectives.length})` : 'CSV'}
+          </Button>
+
           {canCreate && (
             <div data-tour="tasks-new">
-              <Button onClick={() => setIsModalOpen(true)}>
+              <Button type="button" onClick={() => setIsModalOpen(true)}>
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 Nouvelle opération
               </Button>
@@ -305,123 +342,35 @@ export function Tasks() {
         </div>
       </div>
 
-      {/* Unified Toolbar: Debounced Search, Filters, Column Selector & Removable Filter Badges */}
-      <div data-tour="tasks-filters" className="liquid-glass shrink-0 space-y-3 rounded-2xl p-3">
-        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Local 300ms Debounced Search */}
-            <div className="relative w-full sm:w-64">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={localSearch}
-                onChange={(e) => setLocalSearch(e.target.value)}
-                placeholder="Rechercher titre, #ID, porteur…"
-                aria-label="Filtrer les opérations"
-                className="liquid-input h-10 w-full rounded-xl pl-9 pr-3 text-sm placeholder:text-slate-400"
-              />
-            </div>
-
-            {/* Segmented Status Filter */}
-            <div className="liquid-pill inline-flex rounded-xl p-1" role="group" aria-label="Filtre de statut">
-              {[
-                { id: 'all', label: 'Toutes' },
-                { id: 'active', label: 'En cours' },
-                { id: 'completed', label: 'Atteintes' }
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setFilter(tab.id)}
-                  className={`min-h-[34px] cursor-pointer rounded-lg px-3 text-xs font-medium transition-colors ${
-                    filter === tab.id
-                      ? 'bg-[var(--surface-glass-strong)] text-slate-50 shadow-xs'
-                      : 'text-slate-400 hover:text-slate-100'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Filtrer par site"
-              value={siteFilter}
-              onChange={(e) => setSiteFilter(e.target.value)}
-              className="liquid-input h-10 cursor-pointer rounded-xl px-3 text-xs font-medium"
+      {/* Lightweight Segmented Status Switch + Active Removable Filter Chips */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5">
+        <div className="liquid-pill inline-flex rounded-xl p-1" role="group" aria-label="Filtre de statut">
+          {[
+            { id: 'all', label: 'Toutes' },
+            { id: 'active', label: 'En cours' },
+            { id: 'completed', label: 'Atteintes' }
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilter(tab.id)}
+              className={`min-h-[34px] cursor-pointer rounded-lg px-3 text-xs font-medium transition-colors ${
+                filter === tab.id
+                  ? 'bg-[var(--surface-glass-strong)] text-slate-50 shadow-xs'
+                  : 'text-slate-400 hover:text-slate-100'
+              }`}
             >
-              <option value="all">Tous mes sites ({visibleSites.length})</option>
-              {visibleSites.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Filtrer par priorité"
-              value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value)}
-              className="liquid-input h-10 cursor-pointer rounded-xl px-3 text-xs font-medium"
-            >
-              <option value="all">Toutes priorités</option>
-              <option value="Faible">Faible</option>
-              <option value="Normale">Normale</option>
-              <option value="Haute">Haute</option>
-              <option value="Urgent">Urgent</option>
-            </select>
-
-            {/* Column Visibility Selector */}
-            <div className="relative hidden md:block" ref={colsMenuRef}>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setIsColsMenuOpen((p) => !p)}
-                aria-expanded={isColsMenuOpen}
-                className="h-10"
-              >
-                <Columns3 className="h-4 w-4" aria-hidden="true" />
-                Colonnes
-              </Button>
-
-              {isColsMenuOpen && (
-                <div className="liquid-glass-strong absolute right-0 z-30 mt-2 w-48 rounded-2xl p-2 animate-in fade-in zoom-in-95 duration-150">
-                  <p className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Colonnes affichées
-                  </p>
-                  {OPTIONAL_COLUMNS.map((col) => (
-                    <label
-                      key={col.key}
-                      className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium text-slate-200 hover:bg-[var(--surface-subtle)]"
-                    >
-                      <span>{col.label}</span>
-                      <input
-                        type="checkbox"
-                        checked={visibleCols[col.key]}
-                        onChange={(e) => setVisibleCols((prev) => ({ ...prev, [col.key]: e.target.checked }))}
-                        className="h-4 w-4 accent-emerald-600"
-                      />
-                    </label>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+              {tab.label}
+            </button>
+          ))}
         </div>
 
-        {/* Removable Active Filter Badges */}
         {activeFilterChips.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--surface-hairline)] pt-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {activeFilterChips.map((chip) => (
               <span
                 key={chip.id}
-                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700"
               >
                 {chip.label}
                 <button
@@ -438,7 +387,6 @@ export function Tasks() {
               type="button"
               onClick={() => {
                 resetTasksFilters();
-                setLocalSearch('');
                 setSearchQuery('');
               }}
               className="cursor-pointer text-xs font-medium text-slate-400 hover:text-red-500"
@@ -461,28 +409,21 @@ export function Tasks() {
             <p className="mt-1 max-w-sm text-sm text-slate-400">
               {activeFilterChips.length > 0
                 ? 'Essayez d’élargir ou réinitialiser vos filtres actifs.'
-                : 'Commencez par créer votre première opération industrielle.'}
+                : 'Utilisez « Nouvelle opération » en haut à droite pour démarrer un dossier industriel.'}
             </p>
-            <div className="mt-4 flex items-center gap-2.5">
-              {activeFilterChips.length > 0 && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    resetTasksFilters();
-                    setLocalSearch('');
-                    setSearchQuery('');
-                  }}
-                >
-                  Réinitialiser les filtres
-                </Button>
-              )}
-              {canCreate && (
-                <Button size="sm" onClick={() => setIsModalOpen(true)}>
-                  <Plus className="h-4 w-4" aria-hidden="true" /> Nouvelle opération
-                </Button>
-              )}
-            </div>
+            {activeFilterChips.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-4"
+                onClick={() => {
+                  resetTasksFilters();
+                  setSearchQuery('');
+                }}
+              >
+                Réinitialiser les filtres
+              </Button>
+            )}
           </div>
         ) : (
           <div className="flex-1 overflow-auto custom-scrollbar">
@@ -521,6 +462,8 @@ export function Tasks() {
                   const pctStep = Math.round((pct / 100) * 20) * 5;
                   const isOverdue = new Date(objective.dueDate) < new Date() && objective.status !== 'Terminé';
                   const isSelected = selectedIds.has(objective.id);
+                  const isLaunched = isObjectiveLaunched(objective.status);
+                  const isTerminal = isObjectiveLockedTerminal(objective.status);
 
                   return (
                     <tr
@@ -542,7 +485,7 @@ export function Tasks() {
                             className="h-4 w-4 shrink-0 cursor-pointer accent-emerald-600"
                           />
                           <div className="min-w-0 max-w-[240px]">
-                            <p className="truncate text-sm font-semibold text-slate-50 group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
+                            <p className="truncate text-sm font-semibold text-slate-50 group-hover:text-emerald-600">
                               {objective.title}
                             </p>
                             <p className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
@@ -574,19 +517,33 @@ export function Tasks() {
 
                       {visibleCols.status && (
                         <td className="whitespace-nowrap px-4 py-3.5">
-                          <Badge
-                            variant={
-                              objective.status === 'Terminé'
-                                ? 'success'
-                                : objective.status === 'Bloqué' || objective.status === 'En retard'
-                                  ? 'destructive'
-                                  : objective.status === 'En validation'
-                                    ? 'warning'
-                                    : 'default'
-                            }
-                          >
-                            {objective.status}
-                          </Badge>
+                          <div className="inline-flex items-center gap-1.5">
+                            <Badge
+                              variant={
+                                objective.status === 'Terminé'
+                                  ? 'success'
+                                  : objective.status === 'Bloqué' || objective.status === 'En retard'
+                                    ? 'destructive'
+                                    : objective.status === 'En validation'
+                                      ? 'warning'
+                                      : 'default'
+                              }
+                            >
+                              {objective.status}
+                            </Badge>
+                            {isLaunched && (
+                              <span
+                                title={
+                                  isTerminal
+                                    ? 'Statut final verrouillé définitivement'
+                                    : 'Tâche lancée : retour arrière verrouillé'
+                                }
+                                className="inline-flex text-slate-400"
+                              >
+                                <Lock className="h-3 w-3" aria-hidden="true" />
+                              </span>
+                            )}
+                          </div>
                         </td>
                       )}
 
@@ -649,7 +606,7 @@ export function Tasks() {
                                 companyInfo
                               );
                             }}
-                            aria-label={`Télécharger le rapport PDF de ${objective.title}`}
+                            aria-label={`Ouvrir le rapport PDF de ${objective.title}`}
                             title="Rapport PDF"
                             className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-emerald-500"
                           >
@@ -683,8 +640,8 @@ export function Tasks() {
         <TerrainView objectives={filteredObjectives} onSelectTask={(id) => setSelectedTaskId(id)} />
       </div>
 
-      {/* Floating Contextual Bulk Action Bar */}
-      {selectedIds.size > 0 && (
+      {/* Floating Contextual Bulk Action Bar (strictly forward-only actions, no duplicate CSV button) */}
+      {selectedIds.size > 0 && canEdit && (canBulkStart || canBulkComplete) && (
         <div
           role="region"
           aria-label="Actions groupées"
@@ -694,24 +651,16 @@ export function Tasks() {
             {selectedIds.size} sélectionnée{selectedIds.size > 1 ? 's' : ''}
           </span>
           <span className="h-5 w-px bg-[var(--surface-hairline-strong)]" />
-          {canEdit && (
-            <>
-              <Button type="button" variant="outline" size="sm" onClick={() => handleBulkStatus('En cours')}>
-                <Play className="h-3.5 w-3.5 text-blue-500" aria-hidden="true" /> En cours
-              </Button>
-              <Button type="button" size="sm" onClick={() => handleBulkStatus('Terminé')}>
-                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Marquer atteint
-              </Button>
-            </>
+          {canBulkStart && (
+            <Button type="button" variant="outline" size="sm" onClick={() => handleBulkStatus('En cours')}>
+              <Play className="h-3.5 w-3.5 text-blue-500" aria-hidden="true" /> Lancer
+            </Button>
           )}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => handleExportCsv(filteredObjectives.filter((o) => selectedIds.has(o.id)))}
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV
-          </Button>
+          {canBulkComplete && (
+            <Button type="button" size="sm" onClick={() => handleBulkStatus('Terminé')}>
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Marquer atteint
+            </Button>
+          )}
           <button
             type="button"
             onClick={() => setSelectedIds(new Set())}
@@ -722,6 +671,105 @@ export function Tasks() {
           </button>
         </div>
       )}
+
+      {/* Slide-Over Filters & Column Visibility Drawer (Task 1) */}
+      <Drawer
+        isOpen={isFiltersDrawerOpen}
+        onClose={() => setIsFiltersDrawerOpen(false)}
+        size="md"
+        headerLeft={
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600">
+            <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
+          </div>
+        }
+        title="Filtres & colonnes"
+        subtitle="Personnalisez l’affichage du tableau sans encombrer la barre d’outils"
+        bodyClassName="p-6 space-y-6"
+        footer={
+          <div className="flex items-center justify-between gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                resetTasksFilters();
+                setVisibleCols({
+                  site: true,
+                  assignee: true,
+                  status: true,
+                  priority: true,
+                  progress: true,
+                  dueDate: true
+                });
+              }}
+            >
+              Réinitialiser
+            </Button>
+            <Button type="button" size="sm" onClick={() => setIsFiltersDrawerOpen(false)}>
+              Appliquer
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="tasks-filter-site" className="text-xs font-semibold text-slate-300">
+              Site d’exploitation
+            </label>
+            <select
+              id="tasks-filter-site"
+              value={siteFilter}
+              onChange={(e) => setSiteFilter(e.target.value)}
+              className="liquid-input h-10 w-full cursor-pointer rounded-xl px-3 text-sm"
+            >
+              <option value="all">Tous mes sites ({visibleSites.length})</option>
+              {visibleSites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="tasks-filter-priority" className="text-xs font-semibold text-slate-300">
+              Priorité
+            </label>
+            <select
+              id="tasks-filter-priority"
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value)}
+              className="liquid-input h-10 w-full cursor-pointer rounded-xl px-3 text-sm"
+            >
+              <option value="all">Toutes priorités</option>
+              <option value="Faible">Faible</option>
+              <option value="Normale">Normale</option>
+              <option value="Haute">Haute</option>
+              <option value="Urgent">Urgent</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="space-y-2 border-t border-[var(--surface-hairline)] pt-5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Colonnes affichées</p>
+          <div className="space-y-1">
+            {OPTIONAL_COLUMNS.map((col) => (
+              <label
+                key={col.key}
+                className="flex min-h-[40px] cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm font-medium text-slate-200 transition-colors hover:bg-[var(--surface-subtle)]"
+              >
+                <span>{col.label}</span>
+                <input
+                  type="checkbox"
+                  checked={visibleCols[col.key]}
+                  onChange={(e) => setVisibleCols((prev) => ({ ...prev, [col.key]: e.target.checked }))}
+                  className="h-4 w-4 accent-emerald-600"
+                />
+              </label>
+            ))}
+          </div>
+        </div>
+      </Drawer>
 
       <NewTaskModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
       <TaskDetailsModal taskId={selectedTaskId} isOpen={!!selectedTaskId} onClose={handleCloseDetails} />

@@ -446,7 +446,7 @@ export function ensureLocalAdmin(
       role: 'Admin' as const,
       department: 'IT',
       position: 'Administrateur Système',
-      themePreference: 'dark' as const,
+      themePreference: 'light' as const,
       createdAt: now,
       isActive: true,
       isLocal: true,

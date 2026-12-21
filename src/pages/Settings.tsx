@@ -252,13 +252,13 @@ export function Settings() {
                           onClick={() => setActiveTab(item.id)}
                           className={`flex min-h-[40px] w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors ${
                             isActive
-                              ? 'bg-emerald-500/14 text-emerald-700 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.22)] dark:text-emerald-300'
+                              ? 'bg-emerald-500/14 text-emerald-700 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.22)]'
                               : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50'
                           }`}
                         >
                           <Icon
                             className={`h-4 w-4 shrink-0 ${
-                              isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+                              isActive ? 'text-emerald-600' : 'text-slate-400'
                             }`}
                             aria-hidden="true"
                           />

@@ -46,7 +46,7 @@ export function NotificationsSettings() {
     <Card>
       <CardHeader>
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600">
             <Bell className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>

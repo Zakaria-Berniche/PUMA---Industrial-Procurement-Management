@@ -92,7 +92,7 @@ export function TerrainView({ objectives, onSelectTask }: TerrainViewProps) {
               <button
                 type="button"
                 onClick={() => onSelectTask(task.id)}
-                className="flex min-h-[44px] items-center gap-1 rounded-xl px-3 text-sm font-medium text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10"
+                className="flex min-h-[44px] items-center gap-1 rounded-xl px-3 text-sm font-medium text-emerald-600 hover:bg-emerald-500/10"
               >
                 Ouvrir
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />

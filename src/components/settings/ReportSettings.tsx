@@ -57,7 +57,7 @@ export const ReportSettings: React.FC = () => {
       <Card>
         <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600 dark:text-blue-400">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600">
               <FileText className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>

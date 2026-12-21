@@ -11,7 +11,6 @@ export interface CompanyInfo {
 export interface SelfProfilePatch {
   phone?: string;
   position?: string;
-  themePreference?: 'light' | 'dark' | 'system';
   avatar?: string;
   notificationPreferences?: User['notificationPreferences'];
   dashboardWidgetOrder?: string[];

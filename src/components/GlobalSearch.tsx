@@ -175,10 +175,10 @@ export function GlobalSearch() {
   if (!isOpen) return null;
 
   const badgeForType = (type: CommandItem['type']) => {
-    if (type === 'page') return { label: 'Page', cls: 'bg-blue-500/12 text-blue-700 dark:text-blue-300' };
-    if (type === 'task') return { label: 'Opération', cls: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300' };
-    if (type === 'action') return { label: 'Action', cls: 'bg-amber-500/12 text-amber-700 dark:text-amber-300' };
-    return { label: 'Membre', cls: 'bg-purple-500/12 text-purple-700 dark:text-purple-300' };
+    if (type === 'page') return { label: 'Page', cls: 'bg-blue-500/12 text-blue-700' };
+    if (type === 'task') return { label: 'Opération', cls: 'bg-emerald-500/12 text-emerald-700' };
+    if (type === 'action') return { label: 'Action', cls: 'bg-amber-500/12 text-amber-700' };
+    return { label: 'Membre', cls: 'bg-purple-500/12 text-purple-700' };
   };
 
   return (
@@ -186,7 +186,7 @@ export function GlobalSearch() {
       role="dialog"
       aria-modal="true"
       aria-label="Palette de commandes et recherche PUMA"
-      className="fixed inset-0 z-[90] flex items-start justify-center bg-black/45 px-4 pt-[12vh] backdrop-blur-md animate-in fade-in duration-150 dark:bg-black/65"
+      className="fixed inset-0 z-[90] flex items-start justify-center bg-black/45 px-4 pt-[12vh] backdrop-blur-md animate-in fade-in duration-150"
       onClick={(e) => {
         if (e.target === e.currentTarget) setIsOpen(false);
       }}
@@ -229,7 +229,7 @@ export function GlobalSearch() {
                   }}
                   className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors ${
                     isSelected
-                      ? 'bg-emerald-500/14 text-emerald-700 ring-1 ring-emerald-500/25 dark:text-emerald-300'
+                      ? 'bg-emerald-500/14 text-emerald-700 ring-1 ring-emerald-500/25'
                       : 'text-slate-200 hover:bg-[var(--surface-subtle)] hover:text-slate-50'
                   }`}
                 >

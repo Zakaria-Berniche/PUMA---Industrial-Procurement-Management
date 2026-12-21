@@ -1,16 +1,18 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ComparisonMatrix, ComparisonOption } from '../../types';
 import { useStore } from '../../store/useStore';
-import { Plus, Trash2, Download, CheckCircle2, BarChart3, Save, Info, Lightbulb, X } from 'lucide-react';
+import { Plus, Trash2, Download, CheckCircle2, BarChart3, Save, Info, Lightbulb } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
+import { Drawer } from '../ui/Drawer';
 import { presentPdf } from '../../lib/pdfUtils';
 
 interface ComparisonMatrixProps {
+  isOpen?: boolean;
   taskId?: string;
   initialMatrix?: ComparisonMatrix;
   onClose: () => void;
@@ -20,7 +22,7 @@ function snapPct(v: number): number {
   return Math.round(Math.max(0, Math.min(100, v)) / 5) * 5;
 }
 
-export function ComparisonMatrixModule({ taskId: initialTaskId, initialMatrix, onClose }: ComparisonMatrixProps) {
+export function ComparisonMatrixModule({ isOpen = true, taskId: initialTaskId, initialMatrix, onClose }: ComparisonMatrixProps) {
   const { addComparisonMatrix, updateComparisonMatrix, objectives, analysisSettings, reportConfig } = useStore();
   const [searchParams] = useSearchParams();
   const taskId = initialTaskId || searchParams.get('taskId');
@@ -43,14 +45,6 @@ export function ComparisonMatrixModule({ taskId: initialTaskId, initialMatrix, o
         updatedAt: new Date().toISOString()
       }
   );
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
 
   const matrixWithScores = useMemo(() => {
     const updatedOptions = matrix.options.map((opt) => {
@@ -167,62 +161,44 @@ export function ComparisonMatrixModule({ taskId: initialTaskId, initialMatrix, o
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Matrice de comparaison"
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-3 backdrop-blur-md sm:p-5 dark:bg-black/70"
-    >
-      <div className="liquid-glass-strong flex h-full w-full max-w-7xl flex-col overflow-hidden rounded-3xl animate-in zoom-in-95 duration-200">
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--surface-hairline)] px-6 py-4">
-          <div className="flex min-w-0 items-center gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-blue-500/12 text-blue-600 dark:text-blue-400">
-              <BarChart3 className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="truncate text-lg font-semibold text-slate-50">{matrix.title}</h2>
-              <div className="mt-1 flex flex-wrap items-center gap-2.5">
-                {linkedTask && <Badge variant="default">Lié à : {linkedTask.title}</Badge>}
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-medium text-slate-400">Objet :</span>
-                  <input
-                    value={matrix.productName || ''}
-                    title="Nom du produit ou service"
-                    placeholder="Nom du produit / service…"
-                    onChange={(e) => setMatrix({ ...matrix, productName: e.target.value })}
-                    className="liquid-input h-8 w-56 rounded-lg px-2.5 text-xs placeholder:text-slate-400"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={exportPDF}>
-              <Download className="h-4 w-4" aria-hidden="true" /> PDF
-            </Button>
-            <Button type="button" size="sm" onClick={handleSave}>
-              <Save className="h-4 w-4" aria-hidden="true" /> Enregistrer
-            </Button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Fermer le module de comparaison"
-              title="Fermer (Échap)"
-              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50"
-            >
-              <X className="h-5 w-5" aria-hidden="true" />
-            </button>
-          </div>
+    <Drawer
+      isOpen={isOpen}
+      onClose={onClose}
+      size="2xl"
+      headerLeft={
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-blue-500/12 text-blue-600">
+          <BarChart3 className="h-5 w-5" aria-hidden="true" />
         </div>
-
-        {/* Main Content */}
-        <div className="flex-1 overflow-auto p-5 custom-scrollbar sm:p-6">
-          <div className="mx-auto space-y-6">
+      }
+      title={matrix.title}
+      subtitle={
+        <span className="mt-1 flex flex-wrap items-center gap-2">
+          {linkedTask && <Badge variant="default">Lié à : {linkedTask.title}</Badge>}
+          <input
+            value={matrix.productName || ''}
+            title="Nom du produit ou service"
+            placeholder="Objet / produit comparé…"
+            onChange={(e) => setMatrix({ ...matrix, productName: e.target.value })}
+            className="liquid-input h-8 w-56 rounded-lg px-2.5 text-xs placeholder:text-slate-400"
+          />
+        </span>
+      }
+      bodyClassName="p-5 sm:p-6 space-y-6"
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <Button type="button" variant="outline" size="sm" onClick={exportPDF}>
+            <Download className="h-4 w-4" aria-hidden="true" /> Ouvrir PDF
+          </Button>
+          <Button type="button" size="sm" onClick={handleSave}>
+            <Save className="h-4 w-4" aria-hidden="true" /> Enregistrer la matrice
+          </Button>
+        </div>
+      }
+    >
+      <div className="mx-auto space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-500/15 text-xs font-bold text-blue-600 dark:text-blue-400">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-500/15 text-xs font-bold text-blue-600">
                   1
                 </span>
                 <h3 className="text-sm font-semibold text-slate-100">Tableau comparatif pondéré</h3>
@@ -275,7 +251,7 @@ export function ComparisonMatrixModule({ taskId: initialTaskId, initialMatrix, o
                               </div>
                               <span
                                 className={`text-xs font-semibold tabular-nums ${
-                                  opt.score > 70 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+                                  opt.score > 70 ? 'text-emerald-600' : 'text-slate-400'
                                 }`}
                               >
                                 {opt.score}%
@@ -305,7 +281,7 @@ export function ComparisonMatrixModule({ taskId: initialTaskId, initialMatrix, o
                         onClick={handleAddOption}
                         aria-label="Ajouter une option à comparer"
                         title="Ajouter une colonne"
-                        className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-emerald-500/14 text-emerald-600 transition-colors hover:bg-emerald-600 hover:text-white dark:text-emerald-400"
+                        className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-emerald-500/14 text-emerald-600 transition-colors hover:bg-emerald-600 hover:text-white"
                       >
                         <Plus className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -406,9 +382,7 @@ export function ComparisonMatrixModule({ taskId: initialTaskId, initialMatrix, o
                 </div>
               </div>
             </div>
-          </div>
-        </div>
       </div>
-    </div>
+    </Drawer>
   );
 }

@@ -162,7 +162,7 @@ export function UsersSettings() {
                               title={`${shortcut.label} : ${hasAccess ? 'Autorisé' : 'Interdit'}`}
                               className={`rounded-lg border p-1.5 transition-colors ${
                                 hasAccess
-                                  ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                  ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-600'
                                   : 'border-[var(--surface-hairline)] bg-[var(--surface-subtle)] text-slate-400 opacity-35'
                               }`}
                             >
@@ -203,7 +203,7 @@ export function UsersSettings() {
                         className={
                           isActive
                             ? 'text-red-500 hover:bg-red-500/10'
-                            : 'text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400'
+                            : 'text-emerald-600 hover:bg-emerald-500/10'
                         }
                         onClick={() => setUserToToggle(user)}
                       >

@@ -138,7 +138,7 @@ export function NotificationsDropdown() {
         title="Notifications"
         className={`relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl transition-colors ${
           isOpen
-            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+            ? 'bg-emerald-500/15 text-emerald-600'
             : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50'
         }`}
       >
@@ -164,7 +164,7 @@ export function NotificationsDropdown() {
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-semibold text-slate-50">Notifications</h3>
               {unreadCount > 0 && (
-                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 tabular-nums">
                   {unreadCount}
                 </span>
               )}
@@ -173,7 +173,7 @@ export function NotificationsDropdown() {
               <button
                 type="button"
                 onClick={markAllNotificationsAsRead}
-                className="flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-emerald-600 transition-colors hover:bg-emerald-500/10 dark:text-emerald-400"
+                className="flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-emerald-600 transition-colors hover:bg-emerald-500/10"
               >
                 <Check className="h-3.5 w-3.5" aria-hidden="true" />
                 Tout lire
@@ -189,7 +189,7 @@ export function NotificationsDropdown() {
                 onClick={() => setFilter(cat)}
                 className={`cursor-pointer whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
                   filter === cat
-                    ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs ring-1 ring-[var(--surface-hairline-strong)] dark:text-emerald-300'
+                    ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs ring-1 ring-[var(--surface-hairline-strong)]'
                     : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-100'
                 }`}
               >

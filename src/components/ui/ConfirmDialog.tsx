@@ -115,7 +115,7 @@ function ConfirmDialogContent({
 
   return (
     <div
-      className="fixed inset-0 z-[85] flex items-center justify-center bg-black/55 p-4 backdrop-blur-md animate-in fade-in duration-150 dark:bg-black/70"
+      className="fixed inset-0 z-[85] flex items-center justify-center bg-black/55 p-4 backdrop-blur-md animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
@@ -174,7 +174,7 @@ function ConfirmDialogContent({
           {confirmTextMatch && (
             <div className="space-y-1.5 rounded-xl border border-red-500/25 bg-red-500/[0.06] p-3">
               <label htmlFor="confirm-dialog-match" className="block text-xs text-slate-300">
-                Saisissez <strong className="font-mono text-red-500 dark:text-red-400">{confirmTextMatch}</strong> pour
+                Saisissez <strong className="font-mono text-red-500">{confirmTextMatch}</strong> pour
                 confirmer :
               </label>
               <input

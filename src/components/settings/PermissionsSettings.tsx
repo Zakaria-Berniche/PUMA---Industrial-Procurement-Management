@@ -102,7 +102,7 @@ export function PermissionsSettings() {
             onClick={() => setActiveTab('matrix')}
             className={`min-h-[36px] cursor-pointer rounded-lg px-4 py-1.5 text-xs font-medium transition-colors ${
               activeTab === 'matrix'
-                ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs dark:text-emerald-300'
+                ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs'
                 : 'text-slate-400 hover:text-slate-100'
             }`}
           >
@@ -113,7 +113,7 @@ export function PermissionsSettings() {
             onClick={() => setActiveTab('audit')}
             className={`min-h-[36px] cursor-pointer rounded-lg px-4 py-1.5 text-xs font-medium transition-colors ${
               activeTab === 'audit'
-                ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs dark:text-emerald-300'
+                ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs'
                 : 'text-slate-400 hover:text-slate-100'
             }`}
           >
@@ -161,7 +161,7 @@ export function PermissionsSettings() {
                 onClick={() => setActiveGroup('all')}
                 className={`cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
                   activeGroup === 'all'
-                    ? 'bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300'
+                    ? 'bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30'
                     : 'bg-[var(--surface-subtle)] text-slate-400 hover:text-slate-100'
                 }`}
               >
@@ -174,7 +174,7 @@ export function PermissionsSettings() {
                   onClick={() => setActiveGroup(key)}
                   className={`cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
                     activeGroup === key
-                      ? 'bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300'
+                      ? 'bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30'
                       : 'bg-[var(--surface-subtle)] text-slate-400 hover:text-slate-100'
                   }`}
                 >
@@ -194,13 +194,13 @@ export function PermissionsSettings() {
           </div>
 
           {showSuccess && (
-            <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
+            <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700">
               <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
               Les permissions ont été sauvegardées et appliquées côté serveur.
             </div>
           )}
           {saveError && (
-            <div className="flex items-center gap-2 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">
+            <div className="flex items-center gap-2 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600">
               <XCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
               {saveError}
             </div>
@@ -232,7 +232,7 @@ export function PermissionsSettings() {
                         <tr className="border-b border-[var(--surface-hairline)] bg-emerald-500/[0.06]">
                           <td
                             colSpan={5}
-                            className="sticky left-0 z-10 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400"
+                            className="sticky left-0 z-10 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-emerald-700"
                           >
                             {group.label}
                           </td>
@@ -497,7 +497,7 @@ function AuditLogsViewer() {
         </div>
 
         {error && (
-          <div className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">
+          <div className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
             {error}
           </div>
@@ -553,7 +553,7 @@ function AuditLogsViewer() {
                       </Badge>
                     </td>
                     <td className="px-4 py-3">
-                      <div className="font-medium text-emerald-600 dark:text-emerald-400">
+                      <div className="font-medium text-emerald-600">
                         {log.actorEmail || log.actorId || 'Système'}
                       </div>
                       <div className="text-[10px] text-slate-400">

@@ -535,7 +535,7 @@ function upsertAdUser(db: Database.Database, config: LdapStoredConfig, entry: En
     siteIds: resolvedSiteId ? [resolvedSiteId] : [],
     phone: phone || undefined,
     position: title || undefined,
-    themePreference: 'dark',
+    themePreference: 'light',
     createdAt: now,
     lastLogin: now,
     isActive: true,

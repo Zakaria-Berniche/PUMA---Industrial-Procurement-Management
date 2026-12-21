@@ -35,7 +35,7 @@ export function WorkflowSettings() {
       <Card>
         <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600">
               <Zap className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
@@ -62,7 +62,7 @@ export function WorkflowSettings() {
               >
                 <div className="min-w-0 space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-sm font-semibold text-slate-50 transition-colors group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
+                    <h3 className="text-sm font-semibold text-slate-50 transition-colors group-hover:text-emerald-600">
                       {template.name}
                     </h3>
                     <Badge
@@ -96,7 +96,7 @@ export function WorkflowSettings() {
                       setEditingTemplate(template);
                       setIsWorkflowModalOpen(true);
                     }}
-                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-emerald-500/12 hover:text-emerald-600 dark:hover:text-emerald-400"
+                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-emerald-500/12 hover:text-emerald-600"
                   >
                     <Edit2 className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -128,7 +128,7 @@ export function WorkflowSettings() {
       <Card className="overflow-hidden">
         <CardHeader className="border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)]">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600 dark:text-blue-400">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600">
               <Library className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
@@ -156,7 +156,7 @@ export function WorkflowSettings() {
                       <Badge variant="secondary">{config.type}</Badge>
                     </td>
                     <td className="px-5 py-3.5">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600 tabular-nums dark:text-amber-400">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600 tabular-nums">
                         <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                         {config.defaultSlaHours}h
                       </span>

@@ -15,29 +15,35 @@ import {
   WorkflowTemplate
 } from '../../types';
 import { api } from '../../lib/api';
+import {
+  canTransitionObjectiveStatus,
+  canTransitionStepStatus,
+  isObjectiveLockedTerminal
+} from '../../lib/workflowStateMachine';
 import { NotificationSlice } from './createNotificationSlice';
 import { AuthSlice } from './createAuthSlice';
 import { DataSlice } from './createDataSlice';
+import { UISlice } from './createUISlice';
 
 export interface ObjectiveSlice {
   objectives: Objective[];
   addObjective: (objective: Objective) => Promise<void>;
-  updateObjectiveStatus: (objectiveId: string, status: ObjectiveStatus) => Promise<void>;
-  updateObjective: (objective: Objective) => Promise<void>;
+  updateObjectiveStatus: (objectiveId: string, status: ObjectiveStatus) => Promise<boolean>;
+  updateObjective: (objective: Objective) => Promise<boolean>;
   addAttachment: (objectiveId: string, attachment: Omit<ObjectiveAttachment, 'id'>) => Promise<void>;
   addComment: (taskId: string, content: string, stepId?: string) => Promise<void>;
   
   // Nouvelles méthodes industrielles
-  toggleMicroStep: (objectiveId: string, stepId: string, microStepId: string) => Promise<void>;
-  setStepBlocking: (objectiveId: string, stepId: string, reason: BlockingReason | null, comment?: string) => Promise<void>;
+  toggleMicroStep: (objectiveId: string, stepId: string, microStepId: string) => Promise<boolean>;
+  setStepBlocking: (objectiveId: string, stepId: string, reason: BlockingReason | null, comment?: string) => Promise<boolean>;
   logStepTime: (objectiveId: string, stepId: string, minutes: number) => Promise<void>;
-  updateWorkflowStep: (taskId: string, stepId: string, updates: Partial<WorkflowStep>) => Promise<void>;
+  updateWorkflowStep: (taskId: string, stepId: string, updates: Partial<WorkflowStep>) => Promise<boolean>;
   deleteObjective: (taskId: string) => Promise<void>;
-  cancelObjective: (taskId: string) => Promise<void>;
+  cancelObjective: (taskId: string) => Promise<boolean>;
   recalculateRisks: () => void;
 }
 
-type CombinedState = ObjectiveSlice & NotificationSlice & AuthSlice & DataSlice;
+type CombinedState = ObjectiveSlice & NotificationSlice & AuthSlice & DataSlice & UISlice;
 
 const flattenWorkflow = (blocks: WorkflowBlock[]): WorkflowStep[] => {
   return (blocks || []).flatMap(block => block.tasks);
@@ -367,7 +373,17 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
   updateObjectiveStatus: async (objectiveId, status) => {
     const state = get();
     const oldObjective = state.objectives.find(o => o.id === objectiveId);
-    if (!oldObjective) return;
+    if (!oldObjective) return false;
+
+    const transition = canTransitionObjectiveStatus(oldObjective.status, status);
+    if (!transition.allowed) {
+      state.showToast({
+        message: transition.error || 'Action impossible : une tâche lancée ne peut pas revenir à un état antérieur.',
+        type: 'error',
+        durationMs: 6000
+      });
+      return false;
+    }
 
     const auditEntry: AuditLogEntry = {
       id: `log_${Date.now()}`,
@@ -391,25 +407,62 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
         return o;
       })
     }));
-    
+
     const updated = get().objectives.find(o => o.id === objectiveId);
     if (updated) {
       try {
         await api.put(`/tasks/${objectiveId}`, updated);
+        return true;
       } catch (err) {
         // Rollback on failure
         console.error('Rollback updateObjectiveStatus:', err);
         set((state) => ({
           objectives: state.objectives.map((o) => o.id === objectiveId ? oldObjective : o)
         }));
+        get().showToast({
+          message: err instanceof Error ? err.message : 'Transition de statut refusée par le serveur.',
+          type: 'error',
+          durationMs: 6000
+        });
+        return false;
       }
     }
+    return false;
   },
 
   updateObjective: async (updatedObjective) => {
     const state = get();
     const oldObjective = state.objectives.find((o) => o.id === updatedObjective.id);
-    if (!oldObjective) return;
+    if (!oldObjective) return false;
+
+    const statusCheck = canTransitionObjectiveStatus(oldObjective.status, updatedObjective.status);
+    if (!statusCheck.allowed) {
+      state.showToast({
+        message: statusCheck.error || 'Action impossible : une tâche lancée ne peut pas revenir à un état antérieur.',
+        type: 'error',
+        durationMs: 6000
+      });
+      return false;
+    }
+
+    const oldStepMap = new Map<string, StepStatus>();
+    for (const step of flattenWorkflow(oldObjective.blocks)) {
+      oldStepMap.set(step.id, step.status);
+    }
+    for (const nextStep of flattenWorkflow(updatedObjective.blocks)) {
+      const prevStatus = oldStepMap.get(nextStep.id);
+      if (prevStatus) {
+        const stepCheck = canTransitionStepStatus(prevStatus, nextStep.status);
+        if (!stepCheck.allowed) {
+          state.showToast({
+            message: stepCheck.error || 'Action impossible : une étape engagée ne peut pas revenir à un état antérieur.',
+            type: 'error',
+            durationMs: 6000
+          });
+          return false;
+        }
+      }
+    }
 
     const auditEntry: AuditLogEntry = {
       id: `log_${Date.now()}`,
@@ -417,7 +470,7 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
       userId: state.currentUser?.id || 'system',
       userName: state.currentUser?.name || 'Système',
       action: 'MISE_À_JOUR',
-      details: 'Informations de l\'opération modifiées'
+      details: "Informations de l'opération modifiées"
     };
 
     // Recalculate workflow from blocks if blocks changed
@@ -437,12 +490,19 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
     }));
     try {
       await api.put(`/tasks/${updatedObjective.id}`, finalObjective);
+      return true;
     } catch (err) {
       // Rollback on failure
       console.error('Rollback updateObjective:', err);
       set((state) => ({
         objectives: state.objectives.map((o) => o.id === updatedObjective.id ? oldObjective : o)
       }));
+      get().showToast({
+        message: err instanceof Error ? err.message : 'Mise à jour refusée par le serveur.',
+        type: 'error',
+        durationMs: 6000
+      });
+      return false;
     }
   },
 
@@ -480,7 +540,26 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
   toggleMicroStep: async (objectiveId, stepId, microStepId) => {
     const state = get();
     const objective = state.objectives.find((o) => o.id === objectiveId);
-    if (!objective) return;
+    if (!objective) return false;
+
+    if (isObjectiveLockedTerminal(objective.status)) {
+      state.showToast({
+        message: `Action impossible : une tâche au statut « ${objective.status} » est verrouillée définitivement.`,
+        type: 'error',
+        durationMs: 6000
+      });
+      return false;
+    }
+
+    const existingStep = flattenWorkflow(objective.blocks).find((s) => s.id === stepId);
+    if (existingStep?.status === 'Validé') {
+      state.showToast({
+        message: 'Action impossible : une étape validée est verrouillée et ne peut plus être modifiée.',
+        type: 'error',
+        durationMs: 6000
+      });
+      return false;
+    }
 
     const updatedBlocks = objective.blocks.map(block => ({
       ...block,
@@ -522,12 +601,45 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
     set((state) => ({
       objectives: state.objectives.map((o) => (o.id === objectiveId ? updatedObjective : o))
     }));
-    await api.put(`/tasks/${objectiveId}`, updatedObjective).catch(console.error);
+    try {
+      await api.put(`/tasks/${objectiveId}`, updatedObjective);
+      return true;
+    } catch (err) {
+      console.error('Rollback toggleMicroStep:', err);
+      set((state) => ({
+        objectives: state.objectives.map((o) => (o.id === objectiveId ? objective : o))
+      }));
+      return false;
+    }
   },
 
   setStepBlocking: async (objectiveId, stepId, reason, comment) => {
-    const objective = get().objectives.find((o) => o.id === objectiveId);
-    if (!objective) return;
+    const state = get();
+    const objective = state.objectives.find((o) => o.id === objectiveId);
+    if (!objective) return false;
+
+    if (isObjectiveLockedTerminal(objective.status)) {
+      state.showToast({
+        message: `Action impossible : une tâche au statut « ${objective.status} » est verrouillée définitivement.`,
+        type: 'error',
+        durationMs: 6000
+      });
+      return false;
+    }
+
+    const existingStep = flattenWorkflow(objective.blocks).find((s) => s.id === stepId);
+    const nextStepStatus = (reason ? 'Bloqué' : 'En traitement') as StepStatus;
+    if (existingStep) {
+      const stepCheck = canTransitionStepStatus(existingStep.status, nextStepStatus);
+      if (!stepCheck.allowed) {
+        state.showToast({
+          message: stepCheck.error || 'Action impossible : cette étape est verrouillée.',
+          type: 'error',
+          durationMs: 6000
+        });
+        return false;
+      }
+    }
 
     const updatedBlocks = objective.blocks.map(block => ({
       ...block,
@@ -535,7 +647,7 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
         if (task.id === stepId) {
           return {
             ...task,
-            status: (reason ? 'Bloqué' : 'En traitement') as StepStatus,
+            status: nextStepStatus,
             blockingReason: reason || undefined,
             blockingComment: comment
           };
@@ -544,17 +656,36 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
       })
     }));
 
+    const nextObjectiveStatus: ObjectiveStatus =
+      reason && canTransitionObjectiveStatus(objective.status, 'Bloqué').allowed
+        ? 'Bloqué'
+        : objective.status;
+
     const updatedObjective = { 
       ...objective, 
       blocks: updatedBlocks,
       workflow: flattenWorkflow(updatedBlocks),
-      status: (reason ? 'Bloqué' : objective.status) as ObjectiveStatus
+      status: nextObjectiveStatus
     };
     
     set((state) => ({
       objectives: state.objectives.map((o) => (o.id === objectiveId ? updatedObjective : o))
     }));
-    await api.put(`/tasks/${objectiveId}`, updatedObjective).catch(console.error);
+    try {
+      await api.put(`/tasks/${objectiveId}`, updatedObjective);
+      return true;
+    } catch (err) {
+      console.error('Rollback setStepBlocking:', err);
+      set((state) => ({
+        objectives: state.objectives.map((o) => (o.id === objectiveId ? objective : o))
+      }));
+      get().showToast({
+        message: err instanceof Error ? err.message : 'Modification refusée par le serveur.',
+        type: 'error',
+        durationMs: 6000
+      });
+      return false;
+    }
   },
 
   logStepTime: async (objectiveId, stepId, minutes) => {
@@ -588,8 +719,31 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
   },
 
   updateWorkflowStep: async (taskId, stepId, updates) => {
-    const objective = get().objectives.find((o) => o.id === taskId);
-    if (!objective) return;
+    const state = get();
+    const objective = state.objectives.find((o) => o.id === taskId);
+    if (!objective) return false;
+
+    if (isObjectiveLockedTerminal(objective.status)) {
+      state.showToast({
+        message: `Action impossible : une tâche au statut « ${objective.status} » est verrouillée définitivement.`,
+        type: 'error',
+        durationMs: 6000
+      });
+      return false;
+    }
+
+    const existingStep = flattenWorkflow(objective.blocks).find((s) => s.id === stepId);
+    if (existingStep && updates.status) {
+      const stepCheck = canTransitionStepStatus(existingStep.status, updates.status);
+      if (!stepCheck.allowed) {
+        state.showToast({
+          message: stepCheck.error || 'Action impossible : une étape engagée ne peut pas revenir à un état antérieur.',
+          type: 'error',
+          durationMs: 6000
+        });
+        return false;
+      }
+    }
 
     const updatedBlocks = objective.blocks.map(block => ({
       ...block,
@@ -601,19 +755,22 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
     const totalTasks = allTasks.length;
 
     let newStatus = objective.status;
-    if (newStatus === 'Nouveau' && (updates.status === 'En traitement' || updates.status === 'Validé' || updates.status === 'Fait')) {
+    if (newStatus === 'Nouveau' && (updates.status === 'En traitement' || updates.status === 'Validé' || updates.status === 'Fait' || updates.status === 'Bloqué')) {
       newStatus = 'En cours';
     }
 
-    // AUTO-COMPLETION / VALIDATION
+    // AUTO-COMPLETION / VALIDATION (strictly forward-only)
     const hasPendingValidation = allTasks.some(t => t.status === 'Fait' || t.status === 'Bloqué');
-    if (hasPendingValidation && newStatus !== 'Terminé' && newStatus !== 'Annulé') {
+    if (hasPendingValidation && canTransitionObjectiveStatus(newStatus, 'En validation').allowed && newStatus !== 'Terminé' && newStatus !== 'Annulé') {
       newStatus = 'En validation';
     }
 
     if (totalTasks > 0 && completedTasks === totalTasks && newStatus !== 'Terminé') {
       const hasValidationStep = allTasks.some(t => t.isValidationRequired || t.type === 'Validation');
-      newStatus = hasValidationStep ? 'En validation' : 'Terminé';
+      const candidate: ObjectiveStatus = hasValidationStep ? 'En validation' : 'Terminé';
+      if (canTransitionObjectiveStatus(newStatus, candidate).allowed) {
+        newStatus = candidate;
+      }
     }
 
     const updatedObjective: Objective = { 
@@ -626,7 +783,21 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
     set((state) => ({
       objectives: state.objectives.map((o) => (o.id === taskId ? updatedObjective : o))
     }));
-    await api.put(`/tasks/${taskId}`, updatedObjective).catch(console.error);
+    try {
+      await api.put(`/tasks/${taskId}`, updatedObjective);
+      return true;
+    } catch (err) {
+      console.error('Rollback updateWorkflowStep:', err);
+      set((state) => ({
+        objectives: state.objectives.map((o) => (o.id === taskId ? objective : o))
+      }));
+      get().showToast({
+        message: err instanceof Error ? err.message : 'Transition refusée par le serveur.',
+        type: 'error',
+        durationMs: 6000
+      });
+      return false;
+    }
   },
 
   deleteObjective: async (taskId) => {
@@ -653,7 +824,17 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
   cancelObjective: async (taskId) => {
     const state = get();
     const objective = state.objectives.find(o => o.id === taskId);
-    if (!objective) return;
+    if (!objective) return false;
+
+    const check = canTransitionObjectiveStatus(objective.status, 'Annulé');
+    if (!check.allowed) {
+      state.showToast({
+        message: check.error || 'Action impossible : cette tâche est déjà verrouillée.',
+        type: 'error',
+        durationMs: 6000
+      });
+      return false;
+    }
 
     const updatedObjective = { 
       ...objective, 
@@ -671,7 +852,21 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
     set((state) => ({
       objectives: state.objectives.map((o) => (o.id === taskId ? updatedObjective : o))
     }));
-    await api.put(`/tasks/${taskId}`, updatedObjective).catch(console.error);
+    try {
+      await api.put(`/tasks/${taskId}`, updatedObjective);
+      return true;
+    } catch (err) {
+      console.error('Rollback cancelObjective:', err);
+      set((state) => ({
+        objectives: state.objectives.map((o) => (o.id === taskId ? objective : o))
+      }));
+      get().showToast({
+        message: err instanceof Error ? err.message : 'Annulation refusée par le serveur.',
+        type: 'error',
+        durationMs: 6000
+      });
+      return false;
+    }
   },
 
   addComment: async (taskId, content, stepId) => {

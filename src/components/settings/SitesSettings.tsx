@@ -78,7 +78,7 @@ export function SitesSettings() {
                   className="liquid-surface flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4 transition-colors hover:border-[var(--surface-hairline-strong)]"
                 >
                   <div className="flex min-w-0 items-center gap-3.5">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600">
                       <Building2 className="h-5 w-5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0">
@@ -114,7 +114,7 @@ export function SitesSettings() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"
+                        className="text-emerald-600 hover:bg-emerald-500/10"
                         onClick={async () => {
                           await restoreSite(site.id);
                           showToast({ message: `Site « ${site.name} » restauré`, type: 'success' });
@@ -127,7 +127,7 @@ export function SitesSettings() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="text-amber-600 hover:bg-amber-500/10 dark:text-amber-400"
+                        className="text-amber-600 hover:bg-amber-500/10"
                         onClick={() => setSiteToArchive(site)}
                       >
                         <Archive className="h-3.5 w-3.5" aria-hidden="true" />

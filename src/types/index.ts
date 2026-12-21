@@ -78,7 +78,6 @@ export interface User {
   avatar?: string;
   phone?: string;
   position?: string;
-  themePreference?: 'light' | 'dark' | 'system';
   createdAt?: string;
   lastLogin?: string;
   isActive?: boolean;

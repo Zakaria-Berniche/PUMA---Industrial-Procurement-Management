@@ -80,16 +80,6 @@ export const createAuthSlice: StateCreator<AuthSlice & any, [], [], AuthSlice> =
         ...(data.user.dashboardWidgetOrder ? { dashboardWidgetOrder: data.user.dashboardWidgetOrder } : {})
       });
 
-      const userTheme = localStorage.getItem(`puma_theme_${data.user.id}`) || data.user.themePreference || 'dark';
-      const root = window.document.documentElement;
-      root.classList.remove('light', 'dark');
-      if (userTheme === 'system') {
-        const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-        root.classList.add(systemTheme);
-      } else {
-        root.classList.add(userTheme);
-      }
-
       setTimeout(() => {
         get().initializeStore();
       }, 0);
@@ -120,11 +110,6 @@ export const createAuthSlice: StateCreator<AuthSlice & any, [], [], AuthSlice> =
       effectivePermissions: null,
       effectiveScope: null
     });
-
-    const root = window.document.documentElement;
-    root.classList.remove('light', 'dark');
-    const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    root.classList.add(systemTheme);
   },
 
   setCurrentUser: (user) => set({ currentUser: user }),

@@ -147,8 +147,8 @@ export function SmtpSettings() {
         <div
           className={`flex items-start gap-3 rounded-2xl border p-4 text-sm ${
             feedback.type === 'success'
-              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-              : 'border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-300'
+              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700'
+              : 'border-red-500/30 bg-red-500/10 text-red-600'
           }`}
         >
           {feedback.type === 'success' ? (
@@ -161,7 +161,7 @@ export function SmtpSettings() {
       )}
 
       {config.envOverrides.length > 0 && (
-        <div className="rounded-xl border border-blue-500/25 bg-blue-500/10 p-3.5 text-xs text-blue-700 dark:text-blue-300">
+        <div className="rounded-xl border border-blue-500/25 bg-blue-500/10 p-3.5 text-xs text-blue-700">
           Variables d’environnement actives (prioritaires) :{' '}
           <span className="font-mono">{config.envOverrides.join(', ')}</span>
         </div>

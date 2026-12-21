@@ -5,11 +5,11 @@ import { useStore } from '../../store/useStore';
 import { PAGE_TOURS, resolvePageKey } from './tutorialData';
 
 /**
- * Consistent Help button in Header (WCAG 2.2 Consistent Help).
- * Gives one-click access to:
+ * Consistent Prominent Help button in Topbar (Task 3 + WCAG 2.2 Consistent Help).
+ * Always visible at top-right with highest layer priority (z-[120]) for:
  *  1) Interactive Spotlight Tour for the active page
  *  2) Mode Découverte ("Cliquez pour comprendre" — highlights clickable InfoTooltips)
- *  3) Help Center Drawer ("Comment ça marche ?")
+ *  3) Help Center Drawer ("Comment ça marche ?", z-[125])
  */
 export function HelpMenuButton() {
   const location = useLocation();
@@ -62,7 +62,7 @@ export function HelpMenuButton() {
   }, [isOpen]);
 
   return (
-    <div className="relative" ref={menuRef} data-tour="header-help">
+    <div className="relative z-[110]" ref={menuRef} data-tour="header-help">
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
@@ -70,16 +70,16 @@ export function HelpMenuButton() {
         aria-haspopup="menu"
         aria-label="Aide et didacticiels interactifs"
         title="Aide & didacticiels (Shift + ?)"
-        className={`flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition-colors ${
+        className={`flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold shadow-sm transition-all ${
           isOpen || isLearningMode
-            ? 'bg-blue-500/15 text-blue-600 ring-1 ring-blue-500/30 dark:text-blue-300'
-            : 'text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50'
+            ? 'bg-blue-700 text-white ring-2 ring-blue-500/35'
+            : 'bg-blue-600 text-white hover:bg-blue-700'
         }`}
       >
-        <HelpCircle className="h-[18px] w-[18px]" aria-hidden="true" />
-        <span className="hidden md:inline">Aide</span>
+        <HelpCircle className="h-[17px] w-[17px] shrink-0" aria-hidden="true" />
+        <span>Aide</span>
         {isLearningMode && (
-          <span className="h-1.5 w-1.5 rounded-full bg-blue-500" aria-hidden="true" />
+          <span className="h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />
         )}
       </button>
 
@@ -87,7 +87,7 @@ export function HelpMenuButton() {
         <div
           role="menu"
           aria-label="Menu d'aide et didacticiels"
-          className="liquid-glass-strong absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-2xl p-2 animate-in fade-in slide-in-from-top-2 duration-150"
+          className="liquid-glass-strong absolute right-0 z-[120] mt-2 w-80 overflow-hidden rounded-2xl p-2 shadow-2xl animate-in fade-in slide-in-from-top-2 duration-150"
         >
           <div className="mb-1.5 flex items-center justify-between border-b border-[var(--surface-hairline)] px-3 py-2">
             <div>
@@ -110,7 +110,7 @@ export function HelpMenuButton() {
                 }}
                 className="flex w-full cursor-pointer items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-[var(--surface-subtle)]"
               >
-                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/14 text-emerald-600 dark:text-emerald-400">
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/14 text-emerald-600">
                   <Compass className="h-4 w-4" aria-hidden="true" />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -136,7 +136,7 @@ export function HelpMenuButton() {
                 className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
                   isLearningMode
                     ? 'bg-blue-600 text-white'
-                    : 'bg-blue-500/14 text-blue-600 dark:text-blue-400'
+                    : 'bg-blue-500/14 text-blue-600'
                 }`}
               >
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
@@ -147,7 +147,7 @@ export function HelpMenuButton() {
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                       isLearningMode
-                        ? 'bg-blue-500/18 text-blue-600 dark:text-blue-300'
+                        ? 'bg-blue-500/18 text-blue-600'
                         : 'bg-[var(--surface-subtle)] text-slate-400'
                     }`}
                   >
@@ -169,7 +169,7 @@ export function HelpMenuButton() {
               }}
               className="flex w-full cursor-pointer items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-[var(--surface-subtle)]"
             >
-              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/14 text-violet-600 dark:text-violet-400">
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/14 text-violet-600">
                 <BookOpen className="h-4 w-4" aria-hidden="true" />
               </div>
               <div className="min-w-0 flex-1">

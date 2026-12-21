@@ -8,9 +8,7 @@ import {
   LogOut,
   Calendar as CalendarIcon,
   BarChart3,
-  X,
-  PanelLeftClose,
-  PanelLeftOpen
+  X
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useStore } from '../../store/useStore';
@@ -80,13 +78,6 @@ export function Sidebar() {
   const workspaceItems = navItems.filter((item) => item.group === 'workspace' && hasPermission(currentUser, item.permission));
   const adminItems = navItems.filter((item) => item.group === 'admin' && hasPermission(currentUser, item.permission));
 
-  const initials = (currentUser?.name || 'U')
-    .split(' ')
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
-
   const renderNavLink = (item: NavItem, collapsed: boolean) => {
     const showAlertBadge = item.path === '/tasks' && urgentTaskCount > 0;
     return (
@@ -102,7 +93,7 @@ export function Sidebar() {
             'relative flex min-h-[44px] items-center rounded-xl text-sm font-medium transition-all duration-150',
             collapsed ? 'justify-center px-0' : 'gap-3 px-3.5 py-2.5',
             isActive
-              ? 'bg-emerald-500/14 text-emerald-700 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.24)] dark:text-emerald-300'
+              ? 'bg-emerald-500/14 text-emerald-700 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.24)]'
               : 'text-slate-400 hover:bg-[var(--surface-subtle-hover)] hover:text-slate-50'
           )
         }
@@ -118,13 +109,13 @@ export function Sidebar() {
             <item.icon
               className={cn(
                 'h-[18px] w-[18px] shrink-0 transition-colors',
-                isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+                isActive ? 'text-emerald-600' : 'text-slate-400'
               )}
               aria-hidden="true"
             />
             {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
             {showAlertBadge && !collapsed && (
-              <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-bold text-red-600 tabular-nums dark:text-red-400">
+              <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-bold text-red-600 tabular-nums">
                 {urgentTaskCount > 99 ? '99+' : urgentTaskCount}
               </span>
             )}
@@ -170,7 +161,7 @@ export function Sidebar() {
           )}
         </NavLink>
 
-        {isMobileDrawer ? (
+        {isMobileDrawer && (
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
@@ -179,35 +170,8 @@ export function Sidebar() {
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
-        ) : (
-          !collapsed && (
-            <button
-              type="button"
-              onClick={toggleSidebarCollapsed}
-              aria-label="Réduire la barre latérale (Ctrl+B)"
-              title="Réduire la barre latérale (Ctrl+B)"
-              className="hidden h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50 lg:flex"
-            >
-              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
-            </button>
-          )
         )}
       </div>
-
-      {/* Expand button when collapsed */}
-      {!isMobileDrawer && collapsed && (
-        <div className="flex justify-center border-b border-[var(--sidebar-border)] py-2">
-          <button
-            type="button"
-            onClick={toggleSidebarCollapsed}
-            aria-label="Déplier la barre latérale (Ctrl+B)"
-            title="Déplier la barre latérale (Ctrl+B)"
-            className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50"
-          >
-            <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-      )}
 
       {/* Navigation */}
       <nav
@@ -235,41 +199,8 @@ export function Sidebar() {
         )}
       </nav>
 
-      {/* Account footer */}
-      <div className={cn('shrink-0 space-y-2 border-t border-[var(--sidebar-border)]', collapsed ? 'p-2.5' : 'p-3.5')}>
-        <NavLink
-          to="/profile"
-          onClick={() => setMobileMenuOpen(false)}
-          title={collapsed ? `${currentUser?.name || 'Mon profil'} (${currentUser?.role || ''})` : undefined}
-          className={({ isActive }) =>
-            cn(
-              'flex min-h-[46px] items-center rounded-xl transition-colors',
-              collapsed ? 'justify-center p-1' : 'gap-3 px-2.5 py-2',
-              isActive
-                ? 'bg-emerald-500/12 ring-1 ring-emerald-500/25'
-                : 'hover:bg-[var(--surface-subtle)]'
-            )
-          }
-        >
-          {currentUser?.avatar ? (
-            <img
-              src={currentUser.avatar}
-              alt={currentUser.name}
-              className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-[var(--surface-hairline-strong)]"
-            />
-          ) : (
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-              {initials}
-            </div>
-          )}
-          {!collapsed && (
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-slate-50">{currentUser?.name}</p>
-              <p className="truncate text-xs text-slate-400">{currentUser?.role}</p>
-            </div>
-          )}
-        </NavLink>
-
+      {/* Session footer (single Logout action; Profile trigger lives exclusively in Topbar) */}
+      <div className={cn('shrink-0 border-t border-[var(--sidebar-border)]', collapsed ? 'p-2.5' : 'p-3.5')}>
         <button
           type="button"
           onClick={() => {
@@ -306,7 +237,7 @@ export function Sidebar() {
       {/* Mobile slide-over navigation */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-50 flex bg-black/45 backdrop-blur-sm animate-in fade-in duration-200 lg:hidden"
+          className="fixed inset-0 z-50 flex bg-slate-900/35 backdrop-blur-sm animate-in fade-in duration-200 lg:hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Menu de navigation"

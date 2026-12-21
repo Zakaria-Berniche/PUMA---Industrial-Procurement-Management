@@ -113,11 +113,11 @@ export function SpotlightTour() {
       <div
         role="region"
         aria-label={`Découvrir ${pageTourConfig.pageTitle}`}
-        className="fixed bottom-5 right-5 z-40 w-[340px] max-w-[calc(100vw-2rem)] animate-in fade-in slide-in-from-bottom-4 duration-300"
+        className="fixed bottom-5 right-5 z-[115] w-[340px] max-w-[calc(100vw-2rem)] animate-in fade-in slide-in-from-bottom-4 duration-300"
       >
         <div className="liquid-glass-strong rounded-2xl p-4">
           <div className="flex items-start gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600">
               <Compass className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="min-w-0 flex-1">
@@ -157,25 +157,25 @@ export function SpotlightTour() {
 
   return (
     <div
-      className="pointer-events-none fixed inset-0 z-[95]"
+      className="pointer-events-none fixed inset-0 z-[120]"
       role="dialog"
       aria-modal="true"
       aria-label={`Visite guidée : ${currentStep.title}`}
     >
       {/* Soft backdrop scrim */}
       <div
-        className="pointer-events-auto fixed inset-0 bg-black/45 backdrop-blur-[1.5px] transition-opacity dark:bg-black/60"
+        className="pointer-events-auto fixed inset-0 bg-slate-900/35 backdrop-blur-[1.5px] transition-opacity"
         onClick={() => closeTour(true)}
       />
 
       {/* Floating Liquid Glass Tour Card (auto-docks top or bottom without clipping) */}
       <div
-        className={`liquid-glass-strong pointer-events-auto fixed left-1/2 z-[97] w-[min(460px,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl p-5 transition-all duration-200 animate-in fade-in zoom-in-95 ${
+        className={`liquid-glass-strong pointer-events-auto fixed left-1/2 z-[122] w-[min(460px,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl p-5 transition-all duration-200 animate-in fade-in zoom-in-95 ${
           dockTop ? 'top-20' : 'bottom-6'
         }`}
       >
         <div className="mb-3 flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/14 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 tabular-nums dark:text-emerald-300">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/14 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 tabular-nums">
             <Compass className="h-3.5 w-3.5" aria-hidden="true" />
             {activeTourConfig.pageTitle} · {activeTourStepIndex + 1} / {totalSteps}
           </span>
@@ -205,7 +205,7 @@ export function SpotlightTour() {
         <p className="mt-1.5 text-sm leading-relaxed text-slate-300">{currentStep.description}</p>
 
         {currentStep.tip && (
-          <div className="mt-3 flex items-start gap-2 rounded-xl border border-blue-500/20 bg-blue-500/[0.07] p-3 text-xs leading-relaxed text-blue-700 dark:text-blue-300">
+          <div className="mt-3 flex items-start gap-2 rounded-xl border border-blue-500/20 bg-blue-500/[0.07] p-3 text-xs leading-relaxed text-blue-700">
             <Lightbulb className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{currentStep.tip}</span>
           </div>

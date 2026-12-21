@@ -10,6 +10,12 @@ import { SpotlightTour } from '../components/tutorial/SpotlightTour';
 import { NewTaskModal } from '../components/NewTaskModal';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { presentPdf } from '../lib/pdfUtils';
+import {
+  canTransitionObjectiveStatus,
+  canTransitionStepStatus,
+  isObjectiveLaunched,
+  isObjectiveLockedTerminal
+} from '../lib/workflowStateMachine';
 import type jsPDF from 'jspdf';
 import { Dashboard } from '../pages/Dashboard';
 import { Tasks } from '../pages/Tasks';
@@ -229,15 +235,24 @@ describe('Store hydration & 6-module UI smoke tests', () => {
   it('toggles Collapsible Sidebar, renders Fullscreen Workflow Builder, guards ConfirmDialog, and opens PDF in new tab', () => {
     seedAuthenticatedStore();
 
-    // 1. Collapsible Sidebar
+    // 1. Collapsible Sidebar toggle lives uniquely in Header (zero duplicate in Sidebar)
     useStore.setState({ sidebarCollapsed: false });
-    const { getByLabelText, unmount: unmountSidebar } = render(
+    const { getByLabelText, unmount: unmountHeader } = render(
+      <MemoryRouter>
+        <Header />
+      </MemoryRouter>
+    );
+    fireEvent.click(getByLabelText(/Réduire le menu latéral/i));
+    expect(useStore.getState().sidebarCollapsed).toBe(true);
+    unmountHeader();
+
+    const { queryByLabelText: querySidebarLabel, unmount: unmountSidebar } = render(
       <MemoryRouter>
         <Sidebar />
       </MemoryRouter>
     );
-    fireEvent.click(getByLabelText(/Réduire la barre latérale/i));
-    expect(useStore.getState().sidebarCollapsed).toBe(true);
+    expect(querySidebarLabel(/Réduire la barre latérale/i)).toBeNull();
+    expect(querySidebarLabel(/Déplier la barre latérale/i)).toBeNull();
     unmountSidebar();
 
     // 2. Fullscreen Workflow Builder Modal ("Nouvelle opération industrielle")
@@ -295,5 +310,53 @@ describe('Store hydration & 6-module UI smoke tests', () => {
     clickSpy.mockRestore();
     URL.createObjectURL = origCreateObjectURL;
     URL.revokeObjectURL = origRevokeObjectURL;
+  });
+
+  it('enforces forward-only state machine, permanent Help button, zero dark mode, and zero duplicate Kanban CTAs', async () => {
+    // 1. Forward-only state machine checks
+    expect(canTransitionObjectiveStatus('Nouveau', 'En cours').allowed).toBe(true);
+    expect(canTransitionObjectiveStatus('En cours', 'En validation').allowed).toBe(true);
+    expect(canTransitionObjectiveStatus('En validation', 'Terminé').allowed).toBe(true);
+
+    expect(canTransitionObjectiveStatus('En cours', 'Nouveau').allowed).toBe(false);
+    expect(canTransitionObjectiveStatus('En validation', 'En cours').allowed).toBe(false);
+    expect(canTransitionObjectiveStatus('Terminé', 'En validation').allowed).toBe(false);
+    expect(canTransitionObjectiveStatus('Annulé', 'En cours').allowed).toBe(false);
+
+    expect(canTransitionStepStatus('En traitement', 'Non démarré').allowed).toBe(false);
+    expect(canTransitionStepStatus('Fait', 'En traitement').allowed).toBe(false);
+    expect(canTransitionStepStatus('Validé', 'Fait').allowed).toBe(false);
+    expect(isObjectiveLaunched('En cours')).toBe(true);
+    expect(isObjectiveLaunched('Nouveau')).toBe(false);
+    expect(isObjectiveLockedTerminal('Terminé')).toBe(true);
+
+    // 2. Store blocks backward regression and displays error toast
+    seedAuthenticatedStore();
+    const ok = await useStore.getState().updateObjectiveStatus('obj-1', 'Nouveau');
+    expect(ok).toBe(false);
+    expect(useStore.getState().objectives.find((o) => o.id === 'obj-1')?.status).toBe('En cours');
+    expect(useStore.getState().toast?.type).toBe('error');
+
+    // 3. Permanent visible Help button + zero dark mode toggle in Header
+    const { getByLabelText, queryByLabelText, unmount: unmountHeader } = render(
+      <MemoryRouter>
+        <Header />
+      </MemoryRouter>
+    );
+    expect(getByLabelText(/Aide et didacticiels interactifs/i)).toHaveTextContent('Aide');
+    expect(queryByLabelText(/thème|sombre|nuit/i)).toBeNull();
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    unmountHeader();
+
+    // 4. Kanban renders strictly ONE primary "Nouvelle opération" CTA and zero column "+ Ajouter dans" duplicates
+    const { getAllByRole, queryByText, unmount: unmountKanban } = render(
+      <MemoryRouter>
+        <Kanban />
+      </MemoryRouter>
+    );
+    const newOpButtons = getAllByRole('button', { name: /Nouvelle opération/i });
+    expect(newOpButtons).toHaveLength(1);
+    expect(queryByText(/Ajouter dans/i)).toBeNull();
+    unmountKanban();
   });
 });

@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
-import { Edit2, Trash2, Plus, Clock, ListChecks, Search } from 'lucide-react';
+import { Edit2, Trash2, Plus, Clock, ListChecks, Search, Sliders } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { TaskConfiguration, OperationalUnitType } from '../../types';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { Drawer } from '../ui/Drawer';
 
 export function OperationalUnitsSettings() {
   const { taskConfigurations, addTaskConfiguration, updateTaskConfiguration, deleteTaskConfiguration, showToast } =
@@ -76,145 +77,20 @@ export function OperationalUnitsSettings() {
               className="liquid-input min-h-[38px] w-52 rounded-xl pl-9 pr-3 text-xs placeholder:text-slate-400"
             />
           </div>
-          {!isEditing && (
-            <Button
-              size="sm"
-              onClick={() => {
-                setIsEditing('new');
-                setFormData({ type: 'Analyse', category: 'ANALYSE BESOIN', defaultSlaHours: 24, defaultMicroSteps: [] });
-              }}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Nouvelle tâche
-            </Button>
-          )}
+          <Button
+            size="sm"
+            onClick={() => {
+              setIsEditing('new');
+              setFormData({ type: 'Analyse', category: 'ANALYSE BESOIN', defaultSlaHours: 24, defaultMicroSteps: [] });
+            }}
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Nouvelle tâche
+          </Button>
         </div>
       </CardHeader>
 
       <CardContent>
-        {isEditing && (
-          <div className="liquid-surface mb-6 space-y-4 rounded-2xl border-emerald-500/30 p-5 animate-in zoom-in-95 duration-150">
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-300">Titre de la tâche</label>
-                <input
-                  type="text"
-                  value={formData.title || ''}
-                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-sm placeholder:text-slate-400"
-                  placeholder="Ex. Vérifier demande interne"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-300">Catégorie</label>
-                <select
-                  value={formData.category || ''}
-                  title="Catégorie"
-                  onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                  className="liquid-input min-h-[40px] w-full cursor-pointer rounded-xl px-3 text-sm"
-                >
-                  <option value="ANALYSE BESOIN">ANALYSE BESOIN</option>
-                  <option value="CONSULTATION FOURNISSEURS">CONSULTATION FOURNISSEURS</option>
-                  <option value="ANALYSE & COMPARAISON">ANALYSE & COMPARAISON</option>
-                  <option value="NÉGOCIATION">NÉGOCIATION</option>
-                  <option value="VALIDATION">VALIDATION</option>
-                  <option value="COMMANDE">COMMANDE</option>
-                  <option value="SUIVI LIVRAISON">SUIVI LIVRAISON</option>
-                  <option value="RÉCEPTION">RÉCEPTION</option>
-                  <option value="CLÔTURE">CLÔTURE</option>
-                  <option value="GESTION BLOQUAGE">GESTION BLOQUAGE</option>
-                  <option value="ADMINISTRATIVES">ADMINISTRATIVES</option>
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-300">Type métier</label>
-                <select
-                  value={formData.type || ''}
-                  title="Sélectionner le type de tâche"
-                  onChange={(e) => setFormData({ ...formData, type: e.target.value as OperationalUnitType })}
-                  className="liquid-input min-h-[40px] w-full cursor-pointer rounded-xl px-3 text-sm"
-                >
-                  <option value="Analyse">Analyse</option>
-                  <option value="Consultation">Consultation</option>
-                  <option value="Validation">Validation</option>
-                  <option value="Négociation">Négociation</option>
-                  <option value="Administratif">Administratif</option>
-                  <option value="Logistique">Logistique</option>
-                  <option value="Contrôle">Contrôle</option>
-                  <option value="Autre">Autre</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300">SLA par défaut (heures)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    title="SLA en heures"
-                    value={formData.defaultSlaHours || 0}
-                    onChange={(e) => setFormData({ ...formData, defaultSlaHours: parseInt(e.target.value, 10) || 0 })}
-                    className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-sm tabular-nums"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300">Domaine / sous-type personnalisé (optionnel)</label>
-                  <input
-                    type="text"
-                    value={formData.customType || ''}
-                    onChange={(e) => setFormData({ ...formData, customType: e.target.value })}
-                    placeholder="Ex. QHSE, Douane, Maintenance préventive…"
-                    className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-sm placeholder:text-slate-400"
-                  />
-                </div>
-                <div className="flex items-center gap-6 pt-1">
-                  <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-200">
-                    <input
-                      type="checkbox"
-                      checked={formData.requireNote || false}
-                      onChange={(e) => setFormData({ ...formData, requireNote: e.target.checked })}
-                      className="h-4 w-4 accent-emerald-600"
-                    />
-                    Exiger une note
-                  </label>
-                  <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-200">
-                    <input
-                      type="checkbox"
-                      checked={formData.requirePhoto || false}
-                      onChange={(e) => setFormData({ ...formData, requirePhoto: e.target.checked })}
-                      className="h-4 w-4 accent-emerald-600"
-                    />
-                    Exiger une photo
-                  </label>
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-300">Micro-étapes (une par ligne)</label>
-                <textarea
-                  title="Micro-étapes"
-                  value={(formData.defaultMicroSteps || []).join('\n')}
-                  onChange={(e) =>
-                    setFormData({ ...formData, defaultMicroSteps: e.target.value.split('\n').filter((s) => s.trim()) })
-                  }
-                  className="liquid-input min-h-[96px] w-full rounded-xl p-3 text-sm placeholder:text-slate-400"
-                  placeholder={'Vérifier stock\nDemander devis…'}
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2.5 pt-2">
-              <Button type="button" variant="ghost" size="sm" onClick={() => setIsEditing(null)}>
-                Annuler
-              </Button>
-              <Button type="button" size="sm" onClick={handleSave}>
-                Enregistrer
-              </Button>
-            </div>
-          </div>
-        )}
-
         <div className="space-y-6">
           {Object.entries(groupedConfigs).map(([category, configs]) => (
             <div key={category} className="space-y-3">
@@ -262,7 +138,7 @@ export function OperationalUnitsSettings() {
                           setFormData(config);
                           setIsEditing(config.id);
                         }}
-                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-emerald-500/12 hover:text-emerald-600 dark:hover:text-emerald-400"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-emerald-500/12 hover:text-emerald-600"
                       >
                         <Edit2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -289,6 +165,140 @@ export function OperationalUnitsSettings() {
           )}
         </div>
       </CardContent>
+
+      {/* Slide-Over Edit/Create Drawer (Task 1) */}
+      <Drawer
+        isOpen={Boolean(isEditing)}
+        onClose={() => {
+          setIsEditing(null);
+          setFormData({});
+        }}
+        size="lg"
+        headerLeft={
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600">
+            <Sliders className="h-5 w-5" aria-hidden="true" />
+          </div>
+        }
+        title={isEditing === 'new' ? 'Nouvelle unité opérationnelle' : 'Modifier l’unité opérationnelle'}
+        subtitle="Configurez les délais SLA, justificatifs requis et micro-étapes standards"
+        bodyClassName="p-6 space-y-4"
+        footer={
+          <div className="flex justify-end">
+            <Button type="button" size="sm" onClick={handleSave} disabled={!formData.title?.trim()}>
+              Enregistrer l’unité
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold text-slate-300">Titre de la tâche</label>
+          <input
+            type="text"
+            value={formData.title || ''}
+            onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+            className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-sm placeholder:text-slate-400"
+            placeholder="Ex. Vérifier demande interne"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold text-slate-300">Catégorie</label>
+          <select
+            value={formData.category || ''}
+            title="Catégorie"
+            onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+            className="liquid-input min-h-[40px] w-full cursor-pointer rounded-xl px-3 text-sm"
+          >
+            <option value="ANALYSE BESOIN">ANALYSE BESOIN</option>
+            <option value="CONSULTATION FOURNISSEURS">CONSULTATION FOURNISSEURS</option>
+            <option value="ANALYSE & COMPARAISON">ANALYSE & COMPARAISON</option>
+            <option value="NÉGOCIATION">NÉGOCIATION</option>
+            <option value="VALIDATION">VALIDATION</option>
+            <option value="COMMANDE">COMMANDE</option>
+            <option value="SUIVI LIVRAISON">SUIVI LIVRAISON</option>
+            <option value="RÉCEPTION">RÉCEPTION</option>
+            <option value="CLÔTURE">CLÔTURE</option>
+            <option value="GESTION BLOQUAGE">GESTION BLOQUAGE</option>
+            <option value="ADMINISTRATIVES">ADMINISTRATIVES</option>
+          </select>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold text-slate-300">Type métier</label>
+          <select
+            value={formData.type || ''}
+            title="Sélectionner le type de tâche"
+            onChange={(e) => setFormData({ ...formData, type: e.target.value as OperationalUnitType })}
+            className="liquid-input min-h-[40px] w-full cursor-pointer rounded-xl px-3 text-sm"
+          >
+            <option value="Analyse">Analyse</option>
+            <option value="Consultation">Consultation</option>
+            <option value="Validation">Validation</option>
+            <option value="Négociation">Négociation</option>
+            <option value="Administratif">Administratif</option>
+            <option value="Logistique">Logistique</option>
+            <option value="Contrôle">Contrôle</option>
+            <option value="Autre">Autre</option>
+          </select>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold text-slate-300">SLA par défaut (heures)</label>
+          <input
+            type="number"
+            min={0}
+            title="SLA en heures"
+            value={formData.defaultSlaHours || 0}
+            onChange={(e) => setFormData({ ...formData, defaultSlaHours: parseInt(e.target.value, 10) || 0 })}
+            className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-sm tabular-nums"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold text-slate-300">Domaine / sous-type personnalisé (optionnel)</label>
+          <input
+            type="text"
+            value={formData.customType || ''}
+            onChange={(e) => setFormData({ ...formData, customType: e.target.value })}
+            placeholder="Ex. QHSE, Douane, Maintenance préventive…"
+            className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-sm placeholder:text-slate-400"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-6 pt-1">
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-200">
+            <input
+              type="checkbox"
+              checked={formData.requireNote || false}
+              onChange={(e) => setFormData({ ...formData, requireNote: e.target.checked })}
+              className="h-4 w-4 accent-emerald-600"
+            />
+            Exiger une note
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-200">
+            <input
+              type="checkbox"
+              checked={formData.requirePhoto || false}
+              onChange={(e) => setFormData({ ...formData, requirePhoto: e.target.checked })}
+              className="h-4 w-4 accent-emerald-600"
+            />
+            Exiger une photo
+          </label>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold text-slate-300">Micro-étapes (une par ligne)</label>
+          <textarea
+            title="Micro-étapes"
+            value={(formData.defaultMicroSteps || []).join('\n')}
+            onChange={(e) =>
+              setFormData({ ...formData, defaultMicroSteps: e.target.value.split('\n').filter((s) => s.trim()) })
+            }
+            className="liquid-input min-h-[110px] w-full rounded-xl p-3 text-sm placeholder:text-slate-400"
+            placeholder={'Vérifier stock\nDemander devis…'}
+          />
+        </div>
+      </Drawer>
 
       <ConfirmDialog
         isOpen={!!configToDelete}

@@ -16,7 +16,6 @@ import {
   Briefcase,
   Calendar,
   Clock,
-  Palette,
   Bell,
   AlertCircle,
   CheckCircle2,
@@ -33,7 +32,6 @@ export function Profile() {
   const [formData, setFormData] = useState({
     phone: currentUser?.phone || '',
     position: currentUser?.position || '',
-    themePreference: currentUser?.themePreference || 'system',
     avatar: currentUser?.avatar || ''
   });
 
@@ -119,7 +117,6 @@ export function Profile() {
     const result = await updateSelfProfile({
       phone: formData.phone,
       position: formData.position,
-      themePreference: formData.themePreference as 'light' | 'dark' | 'system',
       avatar: formData.avatar,
       notificationPreferences: {
         ...(currentUser.notificationPreferences || {}),
@@ -180,7 +177,7 @@ export function Profile() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">Mon Profil</h1>
-          <p className="mt-1 text-sm text-slate-400">Gérez vos coordonnées, préférences d'affichage et sécurité du compte</p>
+          <p className="mt-1 text-sm text-slate-400">Gérez vos coordonnées, notifications et sécurité du compte</p>
         </div>
         <Button onClick={handleSubmit} disabled={isSaving}>
           <Save className="h-4 w-4" aria-hidden="true" />
@@ -191,7 +188,7 @@ export function Profile() {
       {showSuccess && (
         <div
           role="status"
-          className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-400"
+          className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700"
         >
           <CheckCircle2 className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
           Votre profil a été mis à jour.
@@ -201,7 +198,7 @@ export function Profile() {
       {profileError && (
         <div
           role="alert"
-          className="flex items-center gap-2.5 rounded-2xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400"
+          className="flex items-center gap-2.5 rounded-2xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-sm text-red-600"
         >
           <AlertCircle className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
           {profileError}
@@ -217,14 +214,14 @@ export function Profile() {
                 type="button"
                 onClick={handleAvatarClick}
                 aria-label="Changer votre photo de profil"
-                className="group relative mb-4 flex h-28 w-28 cursor-pointer items-center justify-center overflow-hidden rounded-full bg-emerald-500/15 text-2xl font-bold text-emerald-700 ring-2 ring-[var(--surface-hairline-strong)] dark:text-emerald-300"
+                className="group relative mb-4 flex h-28 w-28 cursor-pointer items-center justify-center overflow-hidden rounded-full bg-emerald-500/15 text-2xl font-bold text-emerald-700 ring-2 ring-[var(--surface-hairline-strong)]"
               >
                 {formData.avatar ? (
                   <img src={formData.avatar} alt={currentUser.name} className="h-full w-full object-cover" />
                 ) : (
                   <span aria-hidden="true">{initials}</span>
                 )}
-                <span className="absolute inset-0 flex flex-col items-center justify-center bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100">
+                <span className="absolute inset-0 flex flex-col items-center justify-center bg-slate-900/55 text-white opacity-0 transition-opacity group-hover:opacity-100">
                   <Camera className="mb-1 h-5 w-5" aria-hidden="true" />
                   <span className="text-xs font-medium">Modifier</span>
                 </span>
@@ -368,41 +365,12 @@ export function Profile() {
           <Card>
             <CardHeader className="border-b border-[var(--surface-hairline)] pb-4">
               <CardTitle className="flex items-center gap-2">
-                <Palette className="h-4.5 w-4.5 text-emerald-500" aria-hidden="true" />
-                Apparence & Notifications
+                <Bell className="h-4.5 w-4.5 text-emerald-600" aria-hidden="true" />
+                Notifications
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-5 pt-5">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-sm font-medium text-slate-100">Thème préféré</p>
-                  <p className="text-xs text-slate-400">Synchronisé avec votre profil utilisateur</p>
-                </div>
-                <div className="liquid-pill inline-flex self-start rounded-xl p-1">
-                  {(
-                    [
-                      { id: 'light', label: 'Clair' },
-                      { id: 'dark', label: 'Sombre' },
-                      { id: 'system', label: 'Système' }
-                    ] as const
-                  ).map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setFormData({ ...formData, themePreference: t.id })}
-                      className={`min-h-[36px] rounded-lg px-3 text-xs font-medium transition-colors ${
-                        formData.themePreference === t.id
-                          ? 'bg-[var(--surface-glass-strong)] text-emerald-600 dark:text-emerald-400 shadow-sm'
-                          : 'text-slate-400 hover:text-slate-100'
-                      }`}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2 border-t border-[var(--surface-hairline)] pt-4">
+            <CardContent className="space-y-4 pt-5">
+              <div className="space-y-2">
                 <p className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-400">
                   <Bell className="h-3.5 w-3.5" aria-hidden="true" />
                   Canaux de notification
@@ -558,7 +526,7 @@ export function Profile() {
                         {pwdChecks.map((chk) => (
                           <span
                             key={chk.label}
-                            className={chk.ok ? 'font-medium text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}
+                            className={chk.ok ? 'font-medium text-emerald-600' : 'text-slate-400'}
                           >
                             {chk.ok ? '✓' : '○'} {chk.label}
                           </span>

@@ -262,17 +262,7 @@ export default function Analysis() {
     setSearchParams({});
   };
 
-  if (isCreating || selectedMatrixId) {
-    return (
-      <div className="h-full min-h-[600px] animate-in fade-in duration-200">
-        <ComparisonMatrixModule
-          taskId={searchParams.get('taskId') || undefined}
-          initialMatrix={selectedMatrix}
-          onClose={handleCloseEditor}
-        />
-      </div>
-    );
-  }
+  const isMatrixDrawerOpen = isCreating || Boolean(selectedMatrixId);
 
   const renderDeltaPill = (curr: number, prev: number, invertGood = false) => {
     const abs = curr - prev;
@@ -282,8 +272,8 @@ export default function Analysis() {
       good === null
         ? 'bg-[var(--surface-subtle)] text-slate-400'
         : good
-          ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
-          : 'bg-red-500/12 text-red-600 dark:text-red-400';
+          ? 'bg-emerald-500/12 text-emerald-700'
+          : 'bg-red-500/12 text-red-600';
 
     return (
       <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${cls}`}>
@@ -326,7 +316,7 @@ export default function Analysis() {
               onClick={() => setActiveTab('analytics')}
               className={`flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
                 activeTab === 'analytics'
-                  ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs dark:text-emerald-300'
+                  ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs'
                   : 'text-slate-400 hover:text-slate-100'
               }`}
             >
@@ -337,7 +327,7 @@ export default function Analysis() {
               onClick={() => setActiveTab('matrices')}
               className={`flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
                 activeTab === 'matrices'
-                  ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs dark:text-emerald-300'
+                  ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs'
                   : 'text-slate-400 hover:text-slate-100'
               }`}
             >
@@ -383,7 +373,7 @@ export default function Analysis() {
                     onClick={() => setCompareWindow(w.id)}
                     className={`min-h-[34px] cursor-pointer rounded-lg px-3 text-xs font-medium transition-colors ${
                       compareWindow === w.id
-                        ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs dark:text-emerald-300'
+                        ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs'
                         : 'text-slate-400 hover:text-slate-100'
                     }`}
                   >
@@ -467,7 +457,7 @@ export default function Analysis() {
             <Card>
               <CardContent className="p-5">
                 <p className="text-xs font-medium text-slate-400">Opérations atteintes</p>
-                <div className={`mt-2 text-3xl font-semibold text-emerald-600 tabular-nums dark:text-emerald-400 ${maskClass}`}>
+                <div className={`mt-2 text-3xl font-semibold text-emerald-600 tabular-nums ${maskClass}`}>
                   {kpiN.termines}
                 </div>
                 <div className="mt-2">{renderDeltaPill(kpiN.termines, kpiPrev.termines)}</div>
@@ -476,7 +466,7 @@ export default function Analysis() {
             <Card>
               <CardContent className="p-5">
                 <p className="text-xs font-medium text-slate-400">Taux de santé SLA</p>
-                <div className={`mt-2 text-3xl font-semibold text-blue-600 tabular-nums dark:text-blue-400 ${maskClass}`}>
+                <div className={`mt-2 text-3xl font-semibold text-blue-600 tabular-nums ${maskClass}`}>
                   {kpiN.slaOk}%
                 </div>
                 <div className="mt-2">{renderDeltaPill(kpiN.slaOk, kpiPrev.slaOk)}</div>
@@ -586,10 +576,10 @@ export default function Analysis() {
                             {row.prevTotal}
                           </td>
                           <td className="px-5 py-3.5 text-right">{renderDeltaPill(row.total, row.prevTotal)}</td>
-                          <td className={`px-5 py-3.5 text-right font-semibold text-emerald-600 tabular-nums dark:text-emerald-400 ${maskClass}`}>
+                          <td className={`px-5 py-3.5 text-right font-semibold text-emerald-600 tabular-nums ${maskClass}`}>
                             {row.completionRate}%
                           </td>
-                          <td className={`px-5 py-3.5 text-right font-semibold text-blue-600 tabular-nums dark:text-blue-400 ${maskClass}`}>
+                          <td className={`px-5 py-3.5 text-right font-semibold text-blue-600 tabular-nums ${maskClass}`}>
                             {row.slaOk}%
                           </td>
                         </tr>
@@ -638,7 +628,7 @@ export default function Analysis() {
                   className="liquid-glass group cursor-pointer rounded-2xl p-5 transition-all hover:border-emerald-500/35"
                 >
                   <div className="mb-3 flex items-start justify-between gap-2">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600 dark:text-blue-400">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600">
                       <BarChart3 className="h-5 w-5" aria-hidden="true" />
                     </div>
                     <button
@@ -681,14 +671,23 @@ export default function Analysis() {
               <div className="liquid-glass col-span-full flex flex-col items-center justify-center rounded-2xl py-16 text-center">
                 <BarChart3 className="mb-3 h-10 w-10 text-slate-400/50" aria-hidden="true" />
                 <h3 className="text-base font-semibold text-slate-100">Aucune matrice trouvée</h3>
-                <p className="mt-1 text-sm text-slate-400">Créez une matrice pondérée pour comparer vos offres.</p>
-                <Button size="sm" className="mt-4" onClick={() => setIsCreating(true)}>
-                  <Plus className="h-4 w-4" aria-hidden="true" /> Nouvelle matrice
-                </Button>
+                <p className="mt-1 text-sm text-slate-400">
+                  Utilisez « Nouvelle matrice » en haut à droite pour comparer plusieurs offres.
+                </p>
               </div>
             )}
           </div>
         </div>
+      )}
+
+      {isMatrixDrawerOpen && (
+        <ComparisonMatrixModule
+          key={selectedMatrixId || 'new-matrix'}
+          isOpen={isMatrixDrawerOpen}
+          taskId={searchParams.get('taskId') || undefined}
+          initialMatrix={selectedMatrix}
+          onClose={handleCloseEditor}
+        />
       )}
 
       <ConfirmDialog

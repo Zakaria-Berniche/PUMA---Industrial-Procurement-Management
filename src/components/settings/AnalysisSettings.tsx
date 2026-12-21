@@ -62,7 +62,7 @@ export function AnalysisSettingsComponent() {
       <Card>
         <CardContent className="flex flex-col justify-between gap-4 p-6 md:flex-row md:items-center">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600 dark:text-blue-400">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600">
               <BarChart3 className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
@@ -76,12 +76,12 @@ export function AnalysisSettingsComponent() {
           <div className="liquid-surface flex items-center gap-5 rounded-xl px-5 py-2.5">
             <div className="text-center">
               <p className="text-[11px] font-medium text-slate-400">Critères</p>
-              <p className="text-lg font-bold text-blue-600 tabular-nums dark:text-blue-400">{criteria.length}</p>
+              <p className="text-lg font-bold text-blue-600 tabular-nums">{criteria.length}</p>
             </div>
             <div className="h-7 w-px bg-[var(--surface-hairline)]" />
             <div className="text-center">
               <p className="text-[11px] font-medium text-slate-400">Poids total</p>
-              <p className="text-lg font-bold text-emerald-600 tabular-nums dark:text-emerald-400">×{totalWeight}</p>
+              <p className="text-lg font-bold text-emerald-600 tabular-nums">×{totalWeight}</p>
             </div>
           </div>
         </CardContent>
@@ -194,7 +194,7 @@ export function AnalysisSettingsComponent() {
                       value={crit.weight}
                       title="Importance relative de ce critère"
                       onChange={(e) => updateCriteria(crit.id, { weight: parseInt(e.target.value, 10) })}
-                      className="liquid-input min-h-[38px] w-full cursor-pointer rounded-xl px-3 text-xs font-semibold text-emerald-600 dark:text-emerald-400"
+                      className="liquid-input min-h-[38px] w-full cursor-pointer rounded-xl px-3 text-xs font-semibold text-emerald-600"
                     >
                       <option value={5}>×5 (Critique)</option>
                       <option value={4}>×4 (Important)</option>
@@ -211,8 +211,8 @@ export function AnalysisSettingsComponent() {
                       onChange={(e) => updateCriteria(crit.id, { betterDirection: e.target.value as 'higher' | 'lower' })}
                       className={`liquid-input min-h-[38px] w-full cursor-pointer rounded-xl px-3 text-xs font-semibold disabled:opacity-45 ${
                         crit.betterDirection === 'lower'
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-blue-600 dark:text-blue-400'
+                          ? 'text-amber-600'
+                          : 'text-blue-600'
                       }`}
                     >
                       <option value="lower">Plus bas = meilleur</option>
@@ -260,11 +260,11 @@ export function AnalysisSettingsComponent() {
       </Card>
 
       <div className="flex items-start gap-3.5 rounded-2xl border border-blue-500/25 bg-blue-500/[0.06] p-5">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-500/15 text-blue-600">
           <Info className="h-5 w-5" aria-hidden="true" />
         </div>
         <div>
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-blue-600">
             Impact sur le scoring
           </h4>
           <p className="mt-1 max-w-3xl text-xs leading-relaxed text-slate-300">

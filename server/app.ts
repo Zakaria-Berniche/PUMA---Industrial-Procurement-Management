@@ -43,6 +43,7 @@ import {
 } from './schemas.js';
 import { SSEBroker } from './sse.js';
 import { handleTaskCreatedNotifications, handleTaskUpdatedNotifications } from './notifications.js';
+import { validateTaskUpdateTransitions } from './workflowStateMachine.js';
 import {
   authenticateWithLdap,
   defaultLdapClientFactory,
@@ -1752,6 +1753,28 @@ export function createApp({
           details: { method: 'PUT', targetSiteId: data.siteId }
         });
         return res.status(403).json({ error: 'Impossible de déplacer l’opération hors de votre périmètre' });
+      }
+
+      // Forward-only state machine enforcement: launched tasks/steps can never revert backward
+      const transitionCheck = validateTaskUpdateTransitions(oldTask, data);
+      if (!transitionCheck.allowed) {
+        recordSecurityAudit(db, {
+          eventType: 'TASK_REGRESSION_BLOCKED',
+          severity: 'warning',
+          status: 'denied',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'task',
+          targetId: req.params.id,
+          details: { fromStatus: oldTask.status, toStatus: data.status }
+        });
+        return res.status(409).json({
+          error:
+            transitionCheck.error ||
+            'Action impossible : une tâche lancée ne peut pas revenir à un état antérieur'
+        });
       }
 
       db.prepare(

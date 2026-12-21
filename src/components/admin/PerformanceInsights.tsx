@@ -65,7 +65,7 @@ export function PerformanceInsights() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-3xl font-bold text-amber-600 tabular-nums dark:text-amber-400">
+            <div className="text-3xl font-bold text-amber-600 tabular-nums">
               {totalRisky} <span className="text-sm font-medium text-slate-400">opérations</span>
             </div>
             <p className="mt-1 text-xs text-slate-400">Score de risque supérieur à 50 %</p>
@@ -79,7 +79,7 @@ export function PerformanceInsights() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-3xl font-bold text-emerald-600 tabular-nums dark:text-emerald-400">{slaEfficiency}%</div>
+            <div className="text-3xl font-bold text-emerald-600 tabular-nums">{slaEfficiency}%</div>
             <p className="mt-1 text-xs text-slate-400">Respect des délais théoriques</p>
           </CardContent>
         </Card>

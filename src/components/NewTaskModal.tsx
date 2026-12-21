@@ -425,7 +425,7 @@ export function NewTaskModal({ isOpen, onClose, defaultStatus = 'Nouveau', defau
       role="dialog"
       aria-modal="true"
       aria-label="Nouvelle opération industrielle — Workflow Builder"
-      className="fixed inset-0 z-[75] flex items-center justify-center bg-black/55 p-2 backdrop-blur-md animate-in fade-in duration-200 sm:p-4 dark:bg-black/75"
+      className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-900/35 p-2 backdrop-blur-md animate-in fade-in duration-200 sm:p-4"
     >
       <div
         ref={dialogRef}
@@ -434,7 +434,7 @@ export function NewTaskModal({ isOpen, onClose, defaultStatus = 'Nouveau', defau
         {/* Top Studio Bar */}
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--surface-hairline)] bg-[var(--surface-glass)] px-5 py-3.5">
           <div className="flex min-w-0 items-center gap-3.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/14 text-emerald-600 dark:text-emerald-400">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/14 text-emerald-600">
               <Zap className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
@@ -477,9 +477,6 @@ export function NewTaskModal({ isOpen, onClose, defaultStatus = 'Nouveau', defau
               </Badge>
             </div>
 
-            <Button type="button" variant="ghost" onClick={handleClose}>
-              Annuler
-            </Button>
             <Button type="submit" form="new-objective-form">
               <Zap className="h-4 w-4" aria-hidden="true" />
               Lancer l’opération
@@ -665,7 +662,7 @@ export function NewTaskModal({ isOpen, onClose, defaultStatus = 'Nouveau', defau
                           {/* Block Header */}
                           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--surface-hairline)] pb-2.5">
                             <div className="flex items-center gap-2.5">
-                              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
+                              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-bold text-emerald-600 tabular-nums">
                                 {bIdx + 1}
                               </span>
                               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-50">
@@ -735,7 +732,7 @@ export function NewTaskModal({ isOpen, onClose, defaultStatus = 'Nouveau', defau
                                     title="Validation hiérarchique obligatoire"
                                     className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors ${
                                       step.isValidationRequired
-                                        ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                                        ? 'bg-amber-500/15 text-amber-600'
                                         : 'bg-[var(--surface-subtle)] text-slate-400 hover:text-slate-200'
                                     }`}
                                   >

@@ -33,6 +33,7 @@ import { InfoTooltip } from './ui/InfoTooltip';
 import { Drawer } from './ui/Drawer';
 import { Button } from './ui/button';
 import { ConfirmDialog } from './ui/ConfirmDialog';
+import { isObjectiveLaunched, isObjectiveLockedTerminal } from '../lib/workflowStateMachine';
 
 interface TaskDetailsModalProps {
   taskId: string | null;
@@ -79,6 +80,9 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
     currentUser?.role === 'Responsable Global' ||
     currentUser?.role === 'Responsable Local';
   const isAdmin = currentUser?.role === 'Admin';
+
+  const isLaunched = isObjectiveLaunched(objective.status);
+  const isTerminalLocked = isObjectiveLockedTerminal(objective.status);
 
   const site = (sites || []).find((s) => s.id === objective.siteId);
   const assignee = (users || []).find((u) => u.id === objective.assigneeId);
@@ -144,6 +148,20 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
           <Badge variant={objective.status === 'Terminé' ? 'success' : objective.status === 'Bloqué' ? 'destructive' : 'default'}>
             {objective.status}
           </Badge>
+          {isLaunched && (
+            <Badge
+              variant={isTerminalLocked ? 'success' : 'secondary'}
+              className="gap-1 text-[10px]"
+              title={
+                isTerminalLocked
+                  ? 'Opération clôturée et verrouillée définitivement'
+                  : 'Opération engagée : workflow à sens unique'
+              }
+            >
+              <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+              {isTerminalLocked ? 'Verrouillée' : 'Engagée · sens unique'}
+            </Badge>
+          )}
           <Badge variant={getPriorityColor(objective.priority)}>{objective.priority}</Badge>
         </span>
       }
@@ -201,7 +219,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
               <Button
                 variant="outline"
                 size="sm"
-                className="border-amber-500/30 text-amber-600 hover:bg-amber-500/10 dark:text-amber-400"
+                className="border-amber-500/30 text-amber-600 hover:bg-amber-500/10"
                 onClick={() => setConfirmAction('cancel')}
               >
                 Annuler l’opération
@@ -212,17 +230,13 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
               <Button
                 variant="outline"
                 size="sm"
-                className="border-red-500/30 text-red-600 hover:bg-red-500/10 dark:text-red-400"
+                className="border-red-500/30 text-red-600 hover:bg-red-500/10"
                 onClick={() => setConfirmAction('delete')}
               >
                 Supprimer
               </Button>
             )}
           </div>
-
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            Fermer
-          </Button>
         </div>
       }
       bodyClassName="flex flex-col p-0"
@@ -250,7 +264,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
             type="button"
             onClick={() => setActiveTab(tab.id as TabType)}
             className={`relative flex min-h-[44px] cursor-pointer items-center gap-2 whitespace-nowrap px-4 py-3 text-xs font-medium transition-colors ${
-              activeTab === tab.id ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 hover:text-slate-100'
+              activeTab === tab.id ? 'text-emerald-600' : 'text-slate-400 hover:text-slate-100'
             }`}
           >
             <tab.icon className="h-4 w-4" aria-hidden="true" />
@@ -327,7 +341,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                           <h4
                             className={`truncate text-xs font-semibold uppercase tracking-wider ${
                               isBlockCompleted
-                                ? 'text-emerald-700 dark:text-emerald-300'
+                                ? 'text-emerald-700'
                                 : isExpanded
                                   ? 'text-slate-50'
                                   : 'text-slate-300'
@@ -420,8 +434,14 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
 
                                       <div className="flex items-center gap-2">
                                         {isDone ? (
-                                          <CheckCircle2 className="h-5 w-5 text-emerald-500" aria-hidden="true" />
-                                        ) : isTaskLocked ? (
+                                          <span
+                                            title="Étape validée et verrouillée"
+                                            className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold text-emerald-700"
+                                          >
+                                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                            Validée
+                                          </span>
+                                        ) : isTaskLocked || isTerminalLocked ? (
                                           <div className="rounded-lg border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] p-1.5 text-slate-400">
                                             <Lock className="h-4 w-4" aria-hidden="true" />
                                           </div>
@@ -448,7 +468,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                                                     type="button"
                                                     variant="outline"
                                                     size="sm"
-                                                    className="border-emerald-500/30 text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"
+                                                    className="border-emerald-500/30 text-emerald-600 hover:bg-emerald-500/10"
                                                     onClick={() => {
                                                       useStore.getState().updateWorkflowStep(objective.id, step.id, { status: 'Fait' });
                                                       setLastActionedStepId(step.id);
@@ -460,7 +480,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                                                     type="button"
                                                     variant="outline"
                                                     size="sm"
-                                                    className="border-red-500/30 text-red-600 hover:bg-red-500/10 dark:text-red-400"
+                                                    className="border-red-500/30 text-red-600 hover:bg-red-500/10"
                                                     onClick={() => {
                                                       useStore.getState().updateWorkflowStep(objective.id, step.id, { status: 'Bloqué' });
                                                       setLastActionedStepId(step.id);
@@ -498,7 +518,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                                           animate={{ opacity: 1, y: 0 }}
                                           className="mt-3 rounded-xl border border-blue-500/25 bg-blue-500/[0.07] p-3"
                                         >
-                                          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400">
+                                          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-blue-600">
                                             <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
                                             {step.requireNote || step.requirePhoto
                                               ? 'Justificatifs obligatoires'
@@ -563,7 +583,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                                     {(step.microSteps || []).length > 0 && (
                                       <div
                                         className={`mt-3 space-y-2 rounded-xl border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] p-3 ${
-                                          isTaskLocked ? 'pointer-events-none opacity-50' : ''
+                                          isTaskLocked || isDone || isTerminalLocked ? 'pointer-events-none opacity-55' : ''
                                         }`}
                                       >
                                         {(step.microSteps || []).map((ms) => (
@@ -662,7 +682,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                     <AvatarFallback>{assignee?.name?.charAt(0) || 'R'}</AvatarFallback>
                   </Avatar>
                   <div className="min-w-0">
-                    <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Porteur</p>
+                    <p className="text-[11px] font-medium text-emerald-600">Porteur</p>
                     <p className="truncate text-sm font-semibold text-slate-50">{assignee?.name || 'Non assigné'}</p>
                   </div>
                 </div>
@@ -681,7 +701,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                     <p className="text-[11px] text-slate-400">Échéance</p>
                     <p
                       className={`mt-0.5 text-xs font-semibold tabular-nums ${
-                        new Date(objective.dueDate) < new Date() ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'
+                        new Date(objective.dueDate) < new Date() ? 'text-red-500' : 'text-emerald-600'
                       }`}
                     >
                       {format(new Date(objective.dueDate), 'dd MMM yyyy')}

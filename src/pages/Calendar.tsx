@@ -3,6 +3,7 @@ import { useStore } from '../store/useStore';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
+import { Drawer } from '../components/ui/Drawer';
 import {
   startOfMonth,
   endOfMonth,
@@ -34,11 +35,12 @@ import {
   MapPin,
   User as UserIcon,
   ExternalLink,
-  X
+  Lock
 } from 'lucide-react';
 import { TaskDetailsModal } from '../components/TaskDetailsModal';
 import { NewTaskModal } from '../components/NewTaskModal';
 import { canViewObjective } from '../lib/scope';
+import { isObjectiveLaunched, isObjectiveLockedTerminal } from '../lib/workflowStateMachine';
 import { InfoTooltip } from '../components/ui/InfoTooltip';
 import type { Objective } from '../types';
 
@@ -52,15 +54,15 @@ function safeParseDate(iso?: string): Date | null {
 
 function getEventAccentClasses(obj: Objective): string {
   if (obj.status === 'Terminé') {
-    return 'border-l-[3px] border-l-emerald-500 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/18';
+    return 'border-l-[3px] border-l-emerald-500 bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/18';
   }
   if (obj.priority === 'Urgent' || obj.status === 'Bloqué' || obj.healthStatus === 'Critique') {
-    return 'border-l-[3px] border-l-red-500 bg-red-500/10 text-red-800 dark:text-red-200 hover:bg-red-500/18';
+    return 'border-l-[3px] border-l-red-500 bg-red-500/10 text-red-800 hover:bg-red-500/18';
   }
   if (obj.priority === 'Haute' || obj.status === 'En validation') {
-    return 'border-l-[3px] border-l-amber-500 bg-amber-500/12 text-amber-800 dark:text-amber-200 hover:bg-amber-500/20';
+    return 'border-l-[3px] border-l-amber-500 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20';
   }
-  return 'border-l-[3px] border-l-blue-500 bg-blue-500/10 text-blue-800 dark:text-blue-200 hover:bg-blue-500/18';
+  return 'border-l-[3px] border-l-blue-500 bg-blue-500/10 text-blue-800 hover:bg-blue-500/18';
 }
 
 export function CalendarView() {
@@ -100,16 +102,6 @@ export function CalendarView() {
     const timer = window.setInterval(() => setNowTime(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
-
-  // Close quick preview popover on Escape
-  useEffect(() => {
-    if (!previewTask) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPreviewTask(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [previewTask]);
 
   const navigatePrev = () => {
     if (scale === 'day') setCurrentDate((d) => subDays(d, 1));
@@ -183,7 +175,7 @@ export function CalendarView() {
   const getDayObjectives = (day: Date) => objectivesByDayStr[format(day, 'yyyy-MM-dd')] || [];
 
   const rescheduleObjectiveToDate = (obj: Objective, targetDate: Date) => {
-    if (!canEdit) return;
+    if (!canEdit || isObjectiveLockedTerminal(obj.status)) return;
     const prevDueDate = obj.dueDate;
     const orig = safeParseDate(obj.dueDate) || new Date();
     const updatedDate = new Date(
@@ -282,7 +274,7 @@ export function CalendarView() {
                 onClick={() => setScale(opt.id)}
                 className={`min-h-[34px] cursor-pointer rounded-lg px-3 text-xs font-medium transition-colors ${
                   scale === opt.id
-                    ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs dark:text-emerald-300'
+                    ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs'
                     : 'text-slate-400 hover:text-slate-100'
                 }`}
               >
@@ -303,146 +295,11 @@ export function CalendarView() {
         </div>
       </div>
 
-      {/* Main Split Layout */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Retractable Side Panel: Mini-Calendar + Today & Priority Deadlines */}
-        {sideOpen && (
-          <div className="flex min-h-0 flex-col gap-4 overflow-y-auto custom-scrollbar lg:col-span-3">
-            {/* Interactive Mini-Calendar */}
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-xs font-semibold capitalize text-slate-100">
-                  {format(currentDate, 'MMMM yyyy', { locale: fr })}
-                </CardTitle>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setCurrentDate((d) => subMonths(d, 1))}
-                    aria-label="Mois précédent (mini-calendrier)"
-                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50"
-                  >
-                    <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentDate((d) => addMonths(d, 1))}
-                    aria-label="Mois suivant (mini-calendrier)"
-                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50"
-                  >
-                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-              </CardHeader>
-              <CardContent className="pt-1">
-                <div className="mb-1 grid grid-cols-7 text-center text-[10px] font-medium text-slate-400">
-                  {['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((d, i) => (
-                    <span key={i}>{d}</span>
-                  ))}
-                </div>
-                <div className="grid grid-cols-7 gap-0.5 text-center">
-                  {monthDays.map((d) => {
-                    const hasItems = getDayObjectives(d).length > 0;
-                    const selected = isSameDay(d, currentDate);
-                    const today = isToday(d);
-                    return (
-                      <button
-                        key={d.toISOString()}
-                        type="button"
-                        onClick={() => setCurrentDate(d)}
-                        className={`relative flex h-7 w-full cursor-pointer items-center justify-center rounded-lg text-[11px] tabular-nums transition-colors ${
-                          selected
-                            ? 'bg-emerald-600 font-semibold text-white'
-                            : today
-                              ? 'bg-emerald-500/15 font-semibold text-emerald-600 dark:text-emerald-300'
-                              : isSameMonth(d, monthStart)
-                                ? 'text-slate-200 hover:bg-[var(--surface-subtle)]'
-                                : 'text-slate-400/40'
-                        }`}
-                      >
-                        {format(d, 'd')}
-                        {hasItems && !selected && (
-                          <span className="absolute bottom-0.5 h-1 w-1 rounded-full bg-emerald-500" aria-hidden="true" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="pb-2.5">
-                <CardTitle className="flex items-center justify-between text-sm">
-                  <span className="flex items-center gap-2">
-                    <CalendarIcon className="h-4 w-4 text-emerald-500" aria-hidden="true" />
-                    Aujourd’hui
-                  </span>
-                  <Badge variant="secondary" className="tabular-nums">
-                    {objectivesOfTheDay.length}
-                  </Badge>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 pt-0">
-                {objectivesOfTheDay.length === 0 ? (
-                  <p className="text-xs text-slate-400">Aucune échéance aujourd’hui.</p>
-                ) : (
-                  objectivesOfTheDay.map((obj) => (
-                    <button
-                      key={obj.id}
-                      type="button"
-                      onClick={() => setPreviewTask(obj)}
-                      className={`w-full cursor-pointer rounded-xl p-2.5 text-left transition-colors ${getEventAccentClasses(obj)}`}
-                    >
-                      <p className="line-clamp-1 text-xs font-semibold">{obj.title}</p>
-                      <p className="mt-1 flex items-center gap-1 text-[11px] opacity-80 tabular-nums">
-                        <Clock className="h-3 w-3" aria-hidden="true" />
-                        {format(parseISO(obj.dueDate), 'HH:mm', { locale: fr })}
-                      </p>
-                    </button>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="pb-2.5">
-                <CardTitle className="flex items-center justify-between text-sm">
-                  <span className="flex items-center gap-2">
-                    <AlertCircle className="h-4 w-4 text-red-500" aria-hidden="true" />
-                    Échéances prioritaires
-                  </span>
-                  <Badge variant="secondary" className="tabular-nums">
-                    {importantDeadlines.length}
-                  </Badge>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 pt-0">
-                {importantDeadlines.length === 0 ? (
-                  <p className="text-xs text-slate-400">Aucune échéance prioritaire en attente.</p>
-                ) : (
-                  importantDeadlines.map((obj) => (
-                    <button
-                      key={obj.id}
-                      type="button"
-                      onClick={() => setPreviewTask(obj)}
-                      className={`w-full cursor-pointer rounded-xl p-2.5 text-left transition-colors ${getEventAccentClasses(obj)}`}
-                    >
-                      <p className="line-clamp-1 text-xs font-semibold">{obj.title}</p>
-                      <p className="mt-1 text-[11px] opacity-80 tabular-nums">
-                        {format(parseISO(obj.dueDate), 'd MMM yyyy', { locale: fr })}
-                      </p>
-                    </button>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-          </div>
-        )}
-
-        {/* Main Multi-Scale Calendar Canvas */}
+      {/* Full-Width Multi-Scale Calendar Canvas (100% width; Mini-Calendar opens as Slide-Over Drawer) */}
+      <div className="flex min-h-0 flex-1 flex-col">
         <Card
           data-tour="calendar-grid"
-          className={`flex min-h-[520px] flex-col overflow-hidden ${sideOpen ? 'lg:col-span-9' : 'lg:col-span-12'}`}
+          className="flex min-h-[520px] flex-1 flex-col overflow-hidden"
         >
           <CardHeader className="flex shrink-0 flex-row items-center justify-between border-b border-[var(--surface-hairline)] py-3.5">
             <CardTitle className="text-base capitalize text-slate-50 sm:text-lg">{periodTitle}</CardTitle>
@@ -526,7 +383,7 @@ export function CalendarView() {
                             <button
                               key={obj.id}
                               type="button"
-                              draggable={canEdit}
+                              draggable={canEdit && !isObjectiveLockedTerminal(obj.status)}
                               onDragStart={(e) => {
                                 e.stopPropagation();
                                 e.dataTransfer.setData('text/plain', obj.id);
@@ -604,7 +461,7 @@ export function CalendarView() {
                           <button
                             key={obj.id}
                             type="button"
-                            draggable={canEdit}
+                            draggable={canEdit && !isObjectiveLockedTerminal(obj.status)}
                             onDragStart={(e) => e.dataTransfer.setData('text/plain', obj.id)}
                             onClick={(e) => {
                               e.stopPropagation();
@@ -663,11 +520,6 @@ export function CalendarView() {
                   <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                     Opérations planifiées ce jour ({getDayObjectives(currentDate).length})
                   </span>
-                  {canCreate && (
-                    <Button size="sm" variant="outline" onClick={() => setCreateDueDate(format(currentDate, 'yyyy-MM-dd'))}>
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Ajouter à cette date
-                    </Button>
-                  )}
                 </div>
 
                 <div className="mb-5 space-y-2">
@@ -765,62 +617,238 @@ export function CalendarView() {
         </Card>
       </div>
 
-      {/* Quick Preview Popover (First Click) with Direct Reschedule & "Ouvrir la fiche" Drawer Button */}
-      {previewTask && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Aperçu : ${previewTask.title}`}
-          onClick={() => setPreviewTask(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px] animate-in fade-in duration-150"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="liquid-glass-strong w-full max-w-md rounded-2xl p-5 animate-in zoom-in-95 duration-150"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                  <Badge variant={previewTask.priority === 'Urgent' ? 'destructive' : previewTask.priority === 'Haute' ? 'warning' : 'secondary'}>
-                    {previewTask.priority}
-                  </Badge>
-                  <Badge variant="outline">{previewTask.status}</Badge>
-                </div>
-                <h3 className="text-base font-semibold text-slate-50">{previewTask.title}</h3>
-              </div>
+      {/* Slide-Over Mini-Calendar & Priorities Drawer (Task 1 — 0 grid compression) */}
+      <Drawer
+        isOpen={sideOpen}
+        onClose={() => setSideOpen(false)}
+        size="md"
+        headerLeft={
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600">
+            <CalendarIcon className="h-5 w-5" aria-hidden="true" />
+          </div>
+        }
+        title="Mini-calendrier & priorités"
+        subtitle="Navigation rapide et échéances urgentes sans réduire la grille"
+        bodyClassName="p-5 space-y-4"
+      >
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-xs font-semibold capitalize text-slate-100">
+              {format(currentDate, 'MMMM yyyy', { locale: fr })}
+            </CardTitle>
+            <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setPreviewTask(null)}
-                aria-label="Fermer l'aperçu"
-                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50"
+                onClick={() => setCurrentDate((d) => subMonths(d, 1))}
+                aria-label="Mois précédent (mini-calendrier)"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50"
               >
-                <X className="h-4 w-4" aria-hidden="true" />
+                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrentDate((d) => addMonths(d, 1))}
+                aria-label="Mois suivant (mini-calendrier)"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50"
+              >
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
+          </CardHeader>
+          <CardContent className="pt-1">
+            <div className="mb-1 grid grid-cols-7 text-center text-[10px] font-medium text-slate-400">
+              {['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((d, i) => (
+                <span key={i}>{d}</span>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-0.5 text-center">
+              {monthDays.map((d) => {
+                const hasItems = getDayObjectives(d).length > 0;
+                const selected = isSameDay(d, currentDate);
+                const today = isToday(d);
+                return (
+                  <button
+                    key={d.toISOString()}
+                    type="button"
+                    onClick={() => setCurrentDate(d)}
+                    className={`relative flex h-8 w-full cursor-pointer items-center justify-center rounded-lg text-xs tabular-nums transition-colors ${
+                      selected
+                        ? 'bg-emerald-600 font-semibold text-white'
+                        : today
+                          ? 'bg-emerald-500/15 font-semibold text-emerald-600'
+                          : isSameMonth(d, monthStart)
+                            ? 'text-slate-200 hover:bg-[var(--surface-subtle)]'
+                            : 'text-slate-400/40'
+                    }`}
+                  >
+                    {format(d, 'd')}
+                    {hasItems && !selected && (
+                      <span className="absolute bottom-0.5 h-1 w-1 rounded-full bg-emerald-500" aria-hidden="true" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
 
-            <div className="mt-4 space-y-2 text-xs text-slate-300">
-              <p className="flex items-center gap-2 tabular-nums">
-                <Clock className="h-4 w-4 text-emerald-500" aria-hidden="true" />
-                Échéance :{' '}
-                <strong>
-                  {safeParseDate(previewTask.dueDate)
-                    ? format(safeParseDate(previewTask.dueDate)!, 'EEEE d MMMM yyyy', { locale: fr })
-                    : 'Non définie'}
-                </strong>
+        <Card>
+          <CardHeader className="pb-2.5">
+            <CardTitle className="flex items-center justify-between text-sm">
+              <span className="flex items-center gap-2">
+                <CalendarIcon className="h-4 w-4 text-emerald-500" aria-hidden="true" />
+                Aujourd’hui
+              </span>
+              <Badge variant="secondary" className="tabular-nums">
+                {objectivesOfTheDay.length}
+              </Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 pt-0">
+            {objectivesOfTheDay.length === 0 ? (
+              <p className="text-xs text-slate-400">Aucune échéance aujourd’hui.</p>
+            ) : (
+              objectivesOfTheDay.map((obj) => (
+                <button
+                  key={obj.id}
+                  type="button"
+                  onClick={() => {
+                    setSideOpen(false);
+                    setPreviewTask(obj);
+                  }}
+                  className={`w-full cursor-pointer rounded-xl p-2.5 text-left transition-colors ${getEventAccentClasses(obj)}`}
+                >
+                  <p className="line-clamp-1 text-xs font-semibold">{obj.title}</p>
+                  <p className="mt-1 flex items-center gap-1 text-[11px] opacity-80 tabular-nums">
+                    <Clock className="h-3 w-3" aria-hidden="true" />
+                    {format(parseISO(obj.dueDate), 'HH:mm', { locale: fr })}
+                  </p>
+                </button>
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2.5">
+            <CardTitle className="flex items-center justify-between text-sm">
+              <span className="flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 text-red-500" aria-hidden="true" />
+                Échéances prioritaires
+              </span>
+              <Badge variant="secondary" className="tabular-nums">
+                {importantDeadlines.length}
+              </Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 pt-0">
+            {importantDeadlines.length === 0 ? (
+              <p className="text-xs text-slate-400">Aucune échéance prioritaire en attente.</p>
+            ) : (
+              importantDeadlines.map((obj) => (
+                <button
+                  key={obj.id}
+                  type="button"
+                  onClick={() => {
+                    setSideOpen(false);
+                    setPreviewTask(obj);
+                  }}
+                  className={`w-full cursor-pointer rounded-xl p-2.5 text-left transition-colors ${getEventAccentClasses(obj)}`}
+                >
+                  <p className="line-clamp-1 text-xs font-semibold">{obj.title}</p>
+                  <p className="mt-1 text-[11px] opacity-80 tabular-nums">
+                    {format(parseISO(obj.dueDate), 'd MMM yyyy', { locale: fr })}
+                  </p>
+                </button>
+              ))
+            )}
+          </CardContent>
+        </Card>
+      </Drawer>
+
+      {/* Slide-Over Quick Preview Drawer (Task 1 — replaces centered modal & duplicate close button) */}
+      <Drawer
+        isOpen={Boolean(previewTask)}
+        onClose={() => setPreviewTask(null)}
+        size="md"
+        title={previewTask?.title || ''}
+        subtitle={
+          previewTask ? (
+            <span className="inline-flex flex-wrap items-center gap-1.5 pt-1">
+              <Badge
+                variant={
+                  previewTask.priority === 'Urgent'
+                    ? 'destructive'
+                    : previewTask.priority === 'Haute'
+                      ? 'warning'
+                      : 'secondary'
+                }
+              >
+                {previewTask.priority}
+              </Badge>
+              <Badge variant="outline">{previewTask.status}</Badge>
+              {isObjectiveLaunched(previewTask.status) && (
+                <Badge variant="secondary" className="gap-1 text-[10px]">
+                  <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                  {isObjectiveLockedTerminal(previewTask.status) ? 'Verrouillée' : 'Engagée'}
+                </Badge>
+              )}
+            </span>
+          ) : undefined
+        }
+        bodyClassName="p-6 space-y-5"
+        footer={
+          previewTask ? (
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  const id = previewTask.id;
+                  setPreviewTask(null);
+                  setSelectedTaskId(id);
+                }}
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Ouvrir la fiche complète
+              </Button>
+            </div>
+          ) : undefined
+        }
+      >
+        {previewTask && (
+          <>
+            <div className="liquid-surface space-y-3 rounded-2xl p-4 text-sm text-slate-300">
+              <p className="flex items-center gap-2.5 tabular-nums">
+                <Clock className="h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
+                <span>
+                  Échéance :{' '}
+                  <strong className="text-slate-50">
+                    {safeParseDate(previewTask.dueDate)
+                      ? format(safeParseDate(previewTask.dueDate)!, 'EEEE d MMMM yyyy', { locale: fr })
+                      : 'Non définie'}
+                  </strong>
+                </span>
               </p>
-              <p className="flex items-center gap-2">
-                <MapPin className="h-4 w-4 text-blue-500" aria-hidden="true" />
-                Site : {sites.find((s) => s.id === previewTask.siteId)?.name || 'Non spécifié'}
+              <p className="flex items-center gap-2.5">
+                <MapPin className="h-4 w-4 shrink-0 text-blue-500" aria-hidden="true" />
+                <span>Site : {sites.find((s) => s.id === previewTask.siteId)?.name || 'Non spécifié'}</span>
               </p>
-              <p className="flex items-center gap-2">
-                <UserIcon className="h-4 w-4 text-violet-500" aria-hidden="true" />
-                Porteur : {users.find((u) => u.id === previewTask.assigneeId)?.name || 'Non assigné'}
+              <p className="flex items-center gap-2.5">
+                <UserIcon className="h-4 w-4 shrink-0 text-violet-500" aria-hidden="true" />
+                <span>Porteur : {users.find((u) => u.id === previewTask.assigneeId)?.name || 'Non assigné'}</span>
               </p>
             </div>
 
-            {canEdit && (
-              <div className="mt-4 flex items-center justify-between rounded-xl border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-3 py-2">
-                <span className="text-xs text-slate-400">Décaler l’échéance :</span>
+            {previewTask.description && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Description</p>
+                <p className="text-sm leading-relaxed text-slate-300">{previewTask.description}</p>
+              </div>
+            )}
+
+            {canEdit && !isObjectiveLockedTerminal(previewTask.status) && (
+              <div className="flex items-center justify-between rounded-xl border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-3.5 py-3">
+                <span className="text-xs font-medium text-slate-400">Décaler l’échéance :</span>
                 <div className="flex items-center gap-1.5">
                   <Button
                     type="button"
@@ -841,26 +869,9 @@ export function CalendarView() {
                 </div>
               </div>
             )}
-
-            <div className="mt-5 flex items-center justify-end gap-2 border-t border-[var(--surface-hairline)] pt-3.5">
-              <Button type="button" variant="ghost" size="sm" onClick={() => setPreviewTask(null)}>
-                Fermer
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => {
-                  const id = previewTask.id;
-                  setPreviewTask(null);
-                  setSelectedTaskId(id);
-                }}
-              >
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Ouvrir la fiche
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Drawer>
 
       <NewTaskModal
         isOpen={createDueDate !== null}

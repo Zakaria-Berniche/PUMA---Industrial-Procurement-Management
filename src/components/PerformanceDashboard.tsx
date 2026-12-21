@@ -187,10 +187,10 @@ export function PerformanceDashboard() {
       {/* Header Quick Stats */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: 'Efficacité groupe', value: '87%', icon: Zap, color: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400', trend: '+4%' },
-          { label: 'Rentabilité SLA', value: '1.2x', icon: TrendingUp, color: 'bg-blue-500/12 text-blue-600 dark:text-blue-400', trend: '+12%' },
-          { label: 'Collaborateurs actifs', value: collaborators.length.toString(), icon: Users, color: 'bg-violet-500/12 text-violet-600 dark:text-violet-400', trend: 'Actif' },
-          { label: 'Distinctions acquises', value: totalBadges.toString(), icon: Medal, color: 'bg-amber-500/12 text-amber-600 dark:text-amber-400', trend: 'Auto' }
+          { label: 'Efficacité groupe', value: '87%', icon: Zap, color: 'bg-emerald-500/12 text-emerald-600', trend: '+4%' },
+          { label: 'Rentabilité SLA', value: '1.2x', icon: TrendingUp, color: 'bg-blue-500/12 text-blue-600', trend: '+12%' },
+          { label: 'Collaborateurs actifs', value: collaborators.length.toString(), icon: Users, color: 'bg-violet-500/12 text-violet-600', trend: 'Actif' },
+          { label: 'Distinctions acquises', value: totalBadges.toString(), icon: Medal, color: 'bg-amber-500/12 text-amber-600', trend: 'Auto' }
         ].map((stat, i) => (
           <motion.div
             initial={{ opacity: 0, y: 12 }}
@@ -207,7 +207,7 @@ export function PerformanceDashboard() {
                 <p className="truncate text-xs font-medium text-slate-400">{stat.label}</p>
                 <div className="mt-0.5 flex items-baseline gap-2">
                   <span className="text-2xl font-bold text-slate-50 tabular-nums">{stat.value}</span>
-                  <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{stat.trend}</span>
+                  <span className="text-xs font-semibold text-emerald-600">{stat.trend}</span>
                 </div>
               </div>
             </div>
@@ -262,11 +262,11 @@ export function PerformanceDashboard() {
                       <div
                         className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold tabular-nums ${
                           idx === 0
-                            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                            ? 'bg-amber-500/15 text-amber-600'
                             : idx === 1
                               ? 'bg-slate-400/15 text-slate-300'
                               : idx === 2
-                                ? 'bg-orange-500/15 text-orange-600 dark:text-orange-400'
+                                ? 'bg-orange-500/15 text-orange-600'
                                 : 'text-slate-400'
                         }`}
                       >
@@ -314,7 +314,7 @@ export function PerformanceDashboard() {
                       <div className="border-l border-[var(--surface-hairline)] pl-4 text-right">
                         <span
                           className={`text-lg font-bold tabular-nums ${
-                            member.iri > 80 ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600 dark:text-blue-400'
+                            member.iri > 80 ? 'text-emerald-600' : 'text-blue-600'
                           }`}
                         >
                           {member.iri}

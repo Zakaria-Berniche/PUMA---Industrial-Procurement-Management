@@ -115,7 +115,7 @@ export const CompanySettings: React.FC = () => {
       <Card>
         <CardHeader>
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600">
               <Building2 className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
@@ -261,7 +261,7 @@ export const CompanySettings: React.FC = () => {
                 onChange={(e) =>
                   setLocalRules({ ...localRules, validationThresholdDZD: parseInt(e.target.value, 10) || 0 })
                 }
-                className="liquid-input min-h-[40px] w-36 rounded-xl px-3 text-right text-sm font-semibold text-amber-600 tabular-nums dark:text-amber-400"
+                className="liquid-input min-h-[40px] w-36 rounded-xl px-3 text-right text-sm font-semibold text-amber-600 tabular-nums"
               />
               <span className="text-xs font-semibold text-slate-400">{localRules.defaultCurrency || 'DZD'}</span>
             </div>
@@ -303,7 +303,7 @@ export const CompanySettings: React.FC = () => {
             </p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="liquid-surface rounded-xl p-3.5">
-                <label htmlFor="sla-green" className="block text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                <label htmlFor="sla-green" className="block text-xs font-semibold text-emerald-600">
                   Objectif santé verte
                 </label>
                 <p className="mt-0.5 text-[11px] text-slate-400">Seuil KPI vert sur Dashboard</p>
@@ -373,7 +373,7 @@ export const CompanySettings: React.FC = () => {
       <Card>
         <CardHeader>
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600 dark:text-blue-400">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600">
               <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
@@ -530,7 +530,7 @@ export const CompanySettings: React.FC = () => {
               <AlertTriangle className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <CardTitle className="text-base text-red-600 dark:text-red-400">Zone de danger</CardTitle>
+              <CardTitle className="text-base text-red-600">Zone de danger</CardTitle>
               <CardDescription>Actions sensibles isolées nécessitant une confirmation explicite</CardDescription>
             </div>
           </div>
