@@ -16,6 +16,8 @@ import {
   isObjectiveLaunched,
   isObjectiveLockedTerminal
 } from '../lib/workflowStateMachine';
+import { computeSequentialStepSchedule, evaluateStepSla } from '../lib/slaUtils';
+import { TemplateLibraryDrawer } from '../components/TemplateLibraryDrawer';
 import type jsPDF from 'jspdf';
 import { Dashboard } from '../pages/Dashboard';
 import { Tasks } from '../pages/Tasks';
@@ -358,5 +360,131 @@ describe('Store hydration & 6-module UI smoke tests', () => {
     expect(newOpButtons).toHaveLength(1);
     expect(queryByText(/Ajouter dans/i)).toBeNull();
     unmountKanban();
+  });
+
+  it('computes sequential SLA deadlines, evaluates green/orange/red/paused badges, and clones templates by scope', () => {
+    const startIso = '2026-12-21T08:00:00.000Z';
+    const scheduled = computeSequentialStepSchedule(
+      [
+        {
+          id: 'b1',
+          title: 'DEMANDE',
+          type: 'Analyse',
+          status: 'Active',
+          order: 0,
+          tasks: [
+            {
+              id: 's1',
+              title: 'Expression du besoin',
+              type: 'Analyse',
+              status: 'En traitement',
+              isValidationRequired: false,
+              slaHours: 10,
+              microSteps: [],
+              order: 0
+            },
+            {
+              id: 's2',
+              title: 'Validation',
+              type: 'Validation',
+              status: 'Non démarré',
+              isValidationRequired: true,
+              slaHours: 24,
+              microSteps: [],
+              order: 1
+            }
+          ]
+        }
+      ],
+      startIso
+    );
+
+    expect(scheduled.totalSlaHours).toBe(34);
+    const step1 = scheduled.blocks[0].tasks[0];
+    const step2 = scheduled.blocks[0].tasks[1];
+    expect(step1.dueDate).toBe('2026-12-21T18:00:00.000Z');
+    expect(step2.startDate).toBe('2026-12-21T18:00:00.000Z');
+    expect(step2.dueDate).toBe('2026-12-22T18:00:00.000Z');
+
+    // SLA indicator thresholds: >25% green, <=25% orange, <0 red, En attente tiers paused
+    const baseMs = new Date(startIso).getTime();
+    expect(evaluateStepSla(step1, baseMs + 2 * 3_600_000).level).toBe('green'); // 80% remaining
+    expect(evaluateStepSla(step1, baseMs + 8 * 3_600_000).level).toBe('orange'); // 20% remaining
+    expect(evaluateStepSla(step1, baseMs + 12 * 3_600_000).level).toBe('red'); // overdue
+    expect(
+      evaluateStepSla(
+        {
+          ...step1,
+          status: 'En attente tiers',
+          waitingThirdParty: 'Douane',
+          slaPausedAt: new Date(baseMs + 3 * 3_600_000).toISOString()
+        },
+        baseMs + 50 * 3_600_000
+      ).level
+    ).toBe('paused');
+
+    // TemplateLibraryDrawer filters by scope and clones selected template
+    const onSelectTemplate = vi.fn();
+    const { getByRole, getByText, queryByText, unmount } = render(
+      <TemplateLibraryDrawer
+        isOpen
+        onClose={vi.fn()}
+        onSelectTemplate={onSelectTemplate}
+        templates={[
+          {
+            id: 'wt_loc_std_01',
+            code: 'LOC-STD-01',
+            scope: 'ACHATS LOCAUX',
+            name: 'Achat Local — Standard',
+            description: 'Cycle local',
+            type: 'Achat Standard',
+            estimatedTotalSlaHours: 172,
+            steps: [
+              {
+                id: 'u1',
+                title: 'Expression du besoin',
+                category: 'Demande',
+                serviceRole: 'Achats Locaux',
+                type: 'Analyse',
+                isValidationRequired: false,
+                slaHours: 8,
+                order: 0,
+                microSteps: ['Vérifier le stock']
+              }
+            ]
+          },
+          {
+            id: 'wt_cmx_imp_07',
+            code: 'CMX-IMP-07',
+            scope: 'COMEX',
+            name: 'COMEX — Importation Standard',
+            description: 'Cycle import',
+            type: 'Achat Stratégique',
+            estimatedTotalSlaHours: 480,
+            steps: [
+              {
+                id: 'u2',
+                title: 'Ouverture de Domiciliation Bancaire',
+                category: 'Finance',
+                serviceRole: 'COMEX / Banque',
+                type: 'Administratif',
+                isValidationRequired: true,
+                slaHours: 72,
+                order: 0,
+                microSteps: ['Déposer dossier banque']
+              }
+            ]
+          }
+        ]}
+      />
+    );
+
+    fireEvent.click(getByRole('button', { name: /^COMEX \(1\)$/ }));
+    expect(queryByText('LOC-STD-01')).toBeNull();
+    expect(getByText('Ouverture de Domiciliation Bancaire')).toBeInTheDocument();
+    fireEvent.click(getByRole('button', { name: /Cloner ce modèle/i }));
+    expect(onSelectTemplate).toHaveBeenCalledTimes(1);
+    expect(onSelectTemplate.mock.calls[0][0].code).toBe('CMX-IMP-07');
+    unmount();
   });
 });

@@ -4,6 +4,11 @@ import crypto from 'crypto';
 import path from 'path';
 import { runMigrations } from './migrations.js';
 import { createDefaultRbacPolicy, type PermissionAction, type Role, type SafeUser, VALID_PERMISSION_ACTIONS, VALID_ROLES } from './rbac.js';
+import {
+  buildSeedTaskConfigurations,
+  buildSeedWorkflowTemplates,
+  LEGACY_GENERIC_TEMPLATE_IDS
+} from './workflowTemplatesSeed.js';
 
 export interface UserDbRow {
   id: string;
@@ -192,98 +197,21 @@ function seedDefaults(db: Database.Database) {
     }
   }
 
-  const templateCount = (db.prepare('SELECT count(*) as count FROM workflow_templates').get() as { count: number }).count;
-  if (templateCount === 0) {
-    const templates = [
-      {
-        id: 'wt_standard',
-        name: 'Achat Standard',
-        description: 'Processus de base pour les achats courants.',
-        type: 'Achat Standard',
-        complexity: 'Simple',
-        estimatedTotalSlaHours: 350,
-        steps: [
-          { id: 'wt_std_1', title: 'Analyse du besoin', type: 'Analyse', isValidationRequired: false, slaHours: 24, order: 0 },
-          { id: 'wt_std_2', title: 'Consultation fournisseurs', type: 'Consultation', isValidationRequired: false, slaHours: 48, order: 1 },
-          { id: 'wt_std_3', title: 'Négociation & Choix', type: 'Négociation', isValidationRequired: true, slaHours: 24, order: 2 },
-          { id: 'wt_std_4', title: 'Validation Administrative', type: 'Validation', isValidationRequired: true, slaHours: 12, order: 3 },
-          { id: 'wt_std_5', title: 'Commande & Réception', type: 'Logistique', isValidationRequired: false, slaHours: 72, order: 4 }
-        ]
-      },
-      {
-        id: 'wt_urgent',
-        name: 'Achat Urgent',
-        description: 'Besoin critique production / arrêt machine.',
-        type: 'Achat Urgent',
-        complexity: 'Simple',
-        estimatedTotalSlaHours: 72,
-        steps: [
-          { id: 'wt_urg_1', title: 'Validation Urgence', type: 'Validation', isValidationRequired: true, slaHours: 2, order: 0 },
-          { id: 'wt_urg_2', title: 'Consultation Express', type: 'Consultation', isValidationRequired: false, slaHours: 4, order: 1 },
-          { id: 'wt_urg_3', title: 'Commande Immédiate', type: 'Administratif', isValidationRequired: false, slaHours: 2, order: 2 },
-          { id: 'wt_urg_4', title: 'Suivi & Livraison', type: 'Logistique', isValidationRequired: false, slaHours: 24, order: 3 }
-        ]
-      },
-      {
-        id: 'wt_maintenance',
-        name: 'Workflow Maintenance',
-        description: 'Pièces machines / réparation / atelier.',
-        type: 'Achat Maintenance',
-        complexity: 'Moyen',
-        estimatedTotalSlaHours: 200,
-        steps: [
-          { id: 'wt_maint_1', title: 'Analyse Panne / Pièce', type: 'Analyse', isValidationRequired: false, slaHours: 8, order: 0 },
-          { id: 'wt_maint_2', title: 'Validation Technique', type: 'Validation', isValidationRequired: true, slaHours: 4, order: 1 },
-          { id: 'wt_maint_3', title: 'Commande Pièce', type: 'Administratif', isValidationRequired: false, slaHours: 12, order: 2 },
-          { id: 'wt_maint_4', title: 'Réparation / Installation', type: 'Contrôle', isValidationRequired: true, slaHours: 24, order: 3 }
-        ]
-      },
-      {
-        id: 'wt_it',
-        name: 'Workflow Achat IT',
-        description: 'PC, serveurs, équipements réseau.',
-        type: 'Achat Projet',
-        complexity: 'Moyen',
-        estimatedTotalSlaHours: 250,
-        steps: [
-          { id: 'wt_it_1', title: 'Spécifications IT', type: 'Analyse', isValidationRequired: false, slaHours: 24, order: 0 },
-          { id: 'wt_it_2', title: 'Validation DSI', type: 'Validation', isValidationRequired: true, slaHours: 24, order: 1 },
-          { id: 'wt_it_3', title: 'Configuration & Inventaire', type: 'Contrôle', isValidationRequired: false, slaHours: 48, order: 2 }
-        ]
-      },
-      {
-        id: 'wt_capex',
-        name: 'Workflow CAPEX',
-        description: 'Investissements lourds et projets stratégiques.',
-        type: 'Achat Stratégique',
-        complexity: 'Complexe',
-        estimatedTotalSlaHours: 1200,
-        steps: [
-          { id: 'wt_capex_1', title: 'Cahier des charges', type: 'Analyse', isValidationRequired: true, slaHours: 120, order: 0 },
-          { id: 'wt_capex_2', title: "Appel d'offres", type: 'Consultation', isValidationRequired: false, slaHours: 240, order: 1 },
-          { id: 'wt_capex_3', title: 'Validation Direction', type: 'Validation', isValidationRequired: true, slaHours: 72, order: 2 },
-          { id: 'wt_capex_4', title: 'Signature Contrat', type: 'Administratif', isValidationRequired: true, slaHours: 120, order: 3 }
-        ]
-      },
-      {
-        id: 'wt_import',
-        name: 'Import / Logistique',
-        description: 'Achats internationaux et transit.',
-        type: 'Achat Stratégique',
-        complexity: 'Complexe',
-        estimatedTotalSlaHours: 1500,
-        steps: [
-          { id: 'wt_imp_1', title: 'Sourcing International', type: 'Consultation', isValidationRequired: false, slaHours: 120, order: 0 },
-          { id: 'wt_imp_2', title: 'Douane & Documents', type: 'Logistique', isValidationRequired: true, slaHours: 120, order: 1 },
-          { id: 'wt_imp_3', title: 'Transit & Réception', type: 'Logistique', isValidationRequired: false, slaHours: 168, order: 2 }
-        ]
-      }
-    ];
+  // Enrich task_configurations idempotently with all 57 operational units & checklists from the 12 templates
+  const insertUnitConfig = db.prepare('INSERT OR IGNORE INTO task_configurations (id, data) VALUES (?, ?)');
+  for (const unitConfig of buildSeedTaskConfigurations()) {
+    insertUnitConfig.run(unitConfig.id, JSON.stringify(unitConfig));
+  }
 
-    const insertTemplate = db.prepare('INSERT OR IGNORE INTO workflow_templates (id, data) VALUES (?, ?)');
-    for (const t of templates) {
-      insertTemplate.run(t.id, JSON.stringify(t));
-    }
+  // Replace the 6 legacy generic workflow templates with the 12 Achats Locaux & COMEX templates (idempotent; preserves any custom templates)
+  const deleteLegacyTpl = db.prepare('DELETE FROM workflow_templates WHERE id = ?');
+  for (const legacyId of LEGACY_GENERIC_TEMPLATE_IDS) {
+    deleteLegacyTpl.run(legacyId);
+  }
+
+  const insertTemplate = db.prepare('INSERT OR IGNORE INTO workflow_templates (id, data) VALUES (?, ?)');
+  for (const tpl of buildSeedWorkflowTemplates()) {
+    insertTemplate.run(tpl.id, JSON.stringify(tpl));
   }
 
   // Seed each default setting independently (fixes partial settings table)
@@ -313,9 +241,34 @@ function seedDefaults(db: Database.Database) {
         Contrôle: 24,
         Autre: 24
       },
-      urgentModeSlaHours: 4
+      urgentModeSlaHours: 4,
+      departments: ['Achat', 'COMEX', 'Production', 'Maintenance', 'Logistique', 'Qualité', 'Direction', 'Comptabilité / Finance', 'IT / DSI']
     })
   );
+
+  // Non-destructively ensure COMEX & Comptabilité / Finance exist in persisted global_rules.departments
+  const rulesRow = db.prepare('SELECT data FROM settings WHERE id = ?').get('global_rules') as { data: string } | undefined;
+  if (rulesRow) {
+    try {
+      const parsed = JSON.parse(rulesRow.data) as Record<string, unknown>;
+      const existingDepts = Array.isArray(parsed.departments) ? (parsed.departments as string[]) : [];
+      const requiredDepts = ['Achat', 'COMEX', 'Comptabilité / Finance'];
+      const merged = [...existingDepts];
+      let changed = false;
+      for (const d of requiredDepts) {
+        if (!merged.includes(d)) {
+          merged.push(d);
+          changed = true;
+        }
+      }
+      if (changed) {
+        parsed.departments = merged;
+        db.prepare('UPDATE settings SET data = ? WHERE id = ?').run(JSON.stringify(parsed), 'global_rules');
+      }
+    } catch {
+      // Ignore malformed settings JSON
+    }
+  }
 
   insertSetting.run(
     'report_config',

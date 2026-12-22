@@ -8,7 +8,8 @@ import {
   ObjectiveStatus,
   HealthStatus,
   WorkflowBlock,
-  FunctionalBlock
+  FunctionalBlock,
+  WorkflowTemplate
 } from '../types';
 import {
   Users,
@@ -26,8 +27,12 @@ import {
   RotateCcw,
   Layers,
   CheckCircle2,
-  ChevronRight
+  ChevronRight,
+  BookCopy,
+  ListChecks
 } from 'lucide-react';
+import { format } from 'date-fns';
+import { fr } from 'date-fns/locale';
 import { useForm, FormProvider, Resolver, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -37,7 +42,9 @@ import { TaskGeneralInfo } from './task-form/TaskGeneralInfo';
 import { TaskOrganization } from './task-form/TaskOrganization';
 import { TaskFinancials } from './task-form/TaskFinancials';
 import { TaskExtraData } from './task-form/TaskExtraData';
+import { TemplateLibraryDrawer } from './TemplateLibraryDrawer';
 import { getVisibleSites } from '../lib/scope';
+import { computeSequentialStepSchedule } from '../lib/slaUtils';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
 
@@ -72,6 +79,7 @@ interface NewTaskModalProps {
   onClose: () => void;
   defaultStatus?: ObjectiveStatus;
   defaultDueDate?: string;
+  initialTemplateId?: string;
 }
 
 const TABS = [
@@ -100,7 +108,13 @@ const generateId = (prefix: string) => `${prefix}${Date.now()}_${Math.random().t
  * Right studio pane: interactive visual Workflow Builder (templates, functional blocks,
  * inline SLA/validation editing, reordering, and live complexity metrics).
  */
-export function NewTaskModal({ isOpen, onClose, defaultStatus = 'Nouveau', defaultDueDate }: NewTaskModalProps) {
+export function NewTaskModal({
+  isOpen,
+  onClose,
+  defaultStatus = 'Nouveau',
+  defaultDueDate,
+  initialTemplateId
+}: NewTaskModalProps) {
   const {
     users,
     sites,
@@ -116,7 +130,8 @@ export function NewTaskModal({ isOpen, onClose, defaultStatus = 'Nouveau', defau
   } = useStore();
 
   const [activeTab, setActiveTab] = useState<TabId>('general');
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(initialTemplateId || '');
+  const [templateDrawerOpen, setTemplateDrawerOpen] = useState(false);
   const [customBlocks, setCustomBlocks] = useState<WorkflowBlock[] | null>(null);
   const [blockPickerOpen, setBlockPickerOpen] = useState(false);
   const [newStepDraft, setNewStepDraft] = useState<Record<string, string>>({});
@@ -167,15 +182,36 @@ export function NewTaskModal({ isOpen, onClose, defaultStatus = 'Nouveau', defau
   const watchedType = useWatch({ control, name: 'objectiveType' });
   const watchedPriority = useWatch({ control, name: 'priority' });
   const watchedQuoteAmount = useWatch({ control, name: 'quoteAmount' });
+  const watchedStartDate = useWatch({ control, name: 'startDate' });
 
   const [tags, setTags] = useState<string[]>([]);
   const [customFields, setCustomFields] = useState<{ key: string; value: string }[]>([]);
+
+  const effectiveTemplateId = selectedTemplateId || initialTemplateId || '';
+  const selectedTemplate = useMemo(
+    () => workflowTemplates.find((t) => t.id === effectiveTemplateId) || null,
+    [workflowTemplates, effectiveTemplateId]
+  );
 
   useEffect(() => {
     if (!isOpen) return;
     if (defaultSiteId) setValue('siteId', defaultSiteId);
     if (defaultDueDate) setValue('dueDate', defaultDueDate);
-  }, [isOpen, defaultSiteId, defaultDueDate, setValue]);
+    if (initialTemplateId) {
+      const tpl = workflowTemplates.find((t) => t.id === initialTemplateId);
+      if (tpl) {
+        setValue('objectiveType', tpl.type);
+        if (tpl.scope === 'COMEX') setValue('department', 'COMEX');
+        else if (tpl.scope === 'ACHATS LOCAUX') setValue('department', 'Achat');
+        const totalHours =
+          tpl.estimatedTotalSlaHours ?? (tpl.steps || []).reduce((acc, s) => acc + (s.slaHours || 24), 0);
+        if (!defaultDueDate) {
+          const computedDue = new Date(Date.now() + totalHours * 3_600_000);
+          setValue('dueDate', computedDue.toISOString().split('T')[0]);
+        }
+      }
+    }
+  }, [isOpen, defaultSiteId, defaultDueDate, initialTemplateId, workflowTemplates, setValue]);
 
   // Escape dismissal & basic focus trap inside fullscreen studio modal
   useEffect(() => {
@@ -183,7 +219,8 @@ export function NewTaskModal({ isOpen, onClose, defaultStatus = 'Nouveau', defau
     const prevActive = document.activeElement as HTMLElement | null;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (blockPickerOpen) setBlockPickerOpen(false);
+        if (templateDrawerOpen) setTemplateDrawerOpen(false);
+        else if (blockPickerOpen) setBlockPickerOpen(false);
         else {
           reset();
           onClose();
@@ -211,9 +248,9 @@ export function NewTaskModal({ isOpen, onClose, defaultStatus = 'Nouveau', defau
       window.removeEventListener('keydown', onKeyDown);
       prevActive?.focus?.();
     };
-  }, [isOpen, blockPickerOpen, onClose, reset]);
+  }, [isOpen, blockPickerOpen, templateDrawerOpen, onClose, reset]);
 
-  // Auto-computed workflow blocks based on current form inputs & rules
+  // Auto-computed workflow blocks based on current form inputs, selected template & rules
   const autoBlocks = useMemo(() => {
     const parsedAmount = watchedQuoteAmount ? parseFloat(watchedQuoteAmount) : undefined;
     return generateDefaultWorkflowBlocks(
@@ -221,15 +258,54 @@ export function NewTaskModal({ isOpen, onClose, defaultStatus = 'Nouveau', defau
         type: watchedType || 'Achat Standard',
         priority: watchedPriority || 'Normale',
         quoteAmount: Number.isFinite(parsedAmount) ? parsedAmount : undefined,
-        workflowTemplateId: selectedTemplateId || undefined
+        workflowTemplateId: effectiveTemplateId || undefined,
+        startDate: watchedStartDate ? new Date(watchedStartDate).toISOString() : undefined
       },
       globalRules,
       taskConfigurations,
       workflowTemplates
     );
-  }, [watchedType, watchedPriority, watchedQuoteAmount, selectedTemplateId, globalRules, taskConfigurations, workflowTemplates]);
+  }, [
+    watchedType,
+    watchedPriority,
+    watchedQuoteAmount,
+    watchedStartDate,
+    effectiveTemplateId,
+    globalRules,
+    taskConfigurations,
+    workflowTemplates
+  ]);
 
-  const activeBlocks = customBlocks ?? autoBlocks;
+  const activeBlocks = useMemo(() => {
+    const base = customBlocks ?? autoBlocks;
+    return computeSequentialStepSchedule(
+      base,
+      watchedStartDate ? new Date(watchedStartDate).toISOString() : undefined
+    ).blocks;
+  }, [customBlocks, autoBlocks, watchedStartDate]);
+
+  const handleCloneTemplate = (tpl: WorkflowTemplate) => {
+    setSelectedTemplateId(tpl.id);
+    setCustomBlocks(null);
+    setValue('objectiveType', tpl.type);
+    if (tpl.scope === 'COMEX') {
+      setValue('department', 'COMEX');
+    } else if (tpl.scope === 'ACHATS LOCAUX') {
+      setValue('department', 'Achat');
+    }
+    const startMs = watchedStartDate ? new Date(watchedStartDate).getTime() : Date.now();
+    const totalHours =
+      tpl.estimatedTotalSlaHours ?? (tpl.steps || []).reduce((acc, s) => acc + (s.slaHours || 24), 0);
+    const computedDue = new Date((Number.isFinite(startMs) ? startMs : Date.now()) + totalHours * 3_600_000);
+    setValue('dueDate', computedDue.toISOString().split('T')[0]);
+    if (tpl.code === 'LOC-URG-03' || tpl.code === 'CMX-AIR-08') {
+      setValue('priority', 'Urgent');
+    }
+    showToast({
+      message: `Modèle ${tpl.code || tpl.name} cloné (${tpl.steps.length} unités · échéances calculées automatiquement)`,
+      type: 'success'
+    });
+  };
 
   const workflowMetrics = useMemo(() => {
     const allTasks = activeBlocks.flatMap((b) => b.tasks);
@@ -370,7 +446,7 @@ export function NewTaskModal({ isOpen, onClose, defaultStatus = 'Nouveau', defau
       riskLevel: 'Faible',
       complexityScore: workflowMetrics.complexity,
       totalSlaHours: workflowMetrics.totalSla,
-      workflowTemplateId: selectedTemplateId || undefined,
+      workflowTemplateId: effectiveTemplateId || undefined,
       startDate: new Date(formData.startDate).toISOString(),
       dueDate: new Date(formData.dueDate).toISOString(),
       createdAt: new Date().toISOString(),
@@ -560,22 +636,35 @@ export function NewTaskModal({ isOpen, onClose, defaultStatus = 'Nouveau', defau
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                   Pipeline de workflow
                 </span>
-                <select
-                  aria-label="Modèle de workflow"
-                  value={selectedTemplateId}
-                  onChange={(e) => {
-                    setSelectedTemplateId(e.target.value);
-                    setCustomBlocks(null);
-                  }}
-                  className="liquid-input h-9 cursor-pointer rounded-xl px-3 text-xs font-medium"
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setTemplateDrawerOpen(true)}
+                  className="h-9"
                 >
-                  <option value="">Automatique (moteur SLA PUMA)</option>
-                  {workflowTemplates.map((tpl) => (
-                    <option key={tpl.id} value={tpl.id}>
-                      Modèle : {tpl.name} ({tpl.steps.length} étapes)
-                    </option>
-                  ))}
-                </select>
+                  <BookCopy className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                  {selectedTemplate ? (
+                    <span>
+                      Modèle : <strong>{selectedTemplate.code || selectedTemplate.name}</strong>
+                    </span>
+                  ) : (
+                    <span>Nouveau depuis un modèle ({workflowTemplates.length})</span>
+                  )}
+                </Button>
+                {selectedTemplate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedTemplateId('');
+                      setCustomBlocks(null);
+                    }}
+                    title="Revenir au moteur automatique"
+                    className="cursor-pointer rounded-lg px-2 py-1 text-[11px] font-medium text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-100"
+                  >
+                    Mode auto
+                  </button>
+                )}
                 {customBlocks && (
                   <Badge variant="warning" className="text-[10px]">
                     Personnalisé
@@ -712,61 +801,91 @@ export function NewTaskModal({ isOpen, onClose, defaultStatus = 'Nouveau', defau
                             {block.tasks.map((step) => (
                               <div
                                 key={step.id}
-                                className="liquid-surface flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2"
+                                className="liquid-surface flex flex-col gap-1.5 rounded-xl px-3 py-2.5"
                               >
-                                <input
-                                  type="text"
-                                  value={step.title}
-                                  aria-label={`Titre de l'étape ${step.title}`}
-                                  onChange={(e) => handleUpdateStep(block.id, step.id, { title: e.target.value })}
-                                  className="min-w-[160px] flex-1 bg-transparent text-xs font-medium text-slate-100 focus:outline-none"
-                                />
-                                <div className="flex items-center gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleUpdateStep(block.id, step.id, {
-                                        isValidationRequired: !step.isValidationRequired
-                                      })
-                                    }
-                                    title="Validation hiérarchique obligatoire"
-                                    className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors ${
-                                      step.isValidationRequired
-                                        ? 'bg-amber-500/15 text-amber-600'
-                                        : 'bg-[var(--surface-subtle)] text-slate-400 hover:text-slate-200'
-                                    }`}
-                                  >
-                                    <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                                    {step.isValidationRequired ? 'Validation' : 'Standard'}
-                                  </button>
-
-                                  <div className="flex items-center gap-1 rounded-lg border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-2 py-0.5">
-                                    <Clock className="h-3 w-3 text-slate-400" aria-hidden="true" />
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      max={9999}
-                                      aria-label={`SLA en heures pour ${step.title}`}
-                                      value={step.slaHours ?? 24}
-                                      onChange={(e) =>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <input
+                                    type="text"
+                                    value={step.title}
+                                    aria-label={`Titre de l'étape ${step.title}`}
+                                    onChange={(e) => handleUpdateStep(block.id, step.id, { title: e.target.value })}
+                                    className="min-w-[160px] flex-1 bg-transparent text-xs font-medium text-slate-100 focus:outline-none"
+                                  />
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
                                         handleUpdateStep(block.id, step.id, {
-                                          slaHours: Math.max(0, parseInt(e.target.value, 10) || 0)
+                                          isValidationRequired: !step.isValidationRequired
                                         })
                                       }
-                                      className="w-11 bg-transparent text-right text-xs font-semibold text-slate-100 tabular-nums focus:outline-none"
-                                    />
-                                    <span className="text-[10px] text-slate-400">h</span>
-                                  </div>
+                                      title="Validation hiérarchique obligatoire"
+                                      className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors ${
+                                        step.isValidationRequired
+                                          ? 'bg-amber-500/15 text-amber-600'
+                                          : 'bg-[var(--surface-subtle)] text-slate-400 hover:text-slate-200'
+                                      }`}
+                                    >
+                                      <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                                      {step.isValidationRequired ? 'Validation' : 'Standard'}
+                                    </button>
 
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteStep(block.id, step.id)}
-                                    aria-label={`Retirer l'étape ${step.title}`}
-                                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-red-500/12 hover:text-red-500"
-                                  >
-                                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                                  </button>
+                                    <div className="flex items-center gap-1 rounded-lg border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-2 py-0.5">
+                                      <Clock className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={9999}
+                                        aria-label={`SLA en heures pour ${step.title}`}
+                                        value={step.slaHours ?? 24}
+                                        onChange={(e) =>
+                                          handleUpdateStep(block.id, step.id, {
+                                            slaHours: Math.max(0, parseInt(e.target.value, 10) || 0)
+                                          })
+                                        }
+                                        className="w-11 bg-transparent text-right text-xs font-semibold text-slate-100 tabular-nums focus:outline-none"
+                                      />
+                                      <span className="text-[10px] text-slate-400">h</span>
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteStep(block.id, step.id)}
+                                      aria-label={`Retirer l'étape ${step.title}`}
+                                      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-red-500/12 hover:text-red-500"
+                                    >
+                                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </button>
+                                  </div>
                                 </div>
+
+                                {(step.serviceRole || step.customType || (step.microSteps?.length || 0) > 0 || step.dueDate) && (
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {step.serviceRole && (
+                                        <span className="rounded bg-blue-500/10 px-1.5 py-0.5 font-medium text-blue-700">
+                                          {step.serviceRole}
+                                        </span>
+                                      )}
+                                      {step.customType && (
+                                        <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5">
+                                          {step.customType}
+                                        </span>
+                                      )}
+                                      {(step.microSteps?.length || 0) > 0 && (
+                                        <span className="inline-flex items-center gap-1 tabular-nums">
+                                          <ListChecks className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                                          {step.microSteps.length} micro-étapes
+                                        </span>
+                                      )}
+                                    </div>
+                                    {step.dueDate && (
+                                      <span className="tabular-nums text-slate-400">
+                                        Éch. {format(new Date(step.dueDate), 'dd MMM · HH:mm', { locale: fr })}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                             ))}
 
@@ -816,6 +935,15 @@ export function NewTaskModal({ isOpen, onClose, defaultStatus = 'Nouveau', defau
           </section>
         </div>
       </div>
+
+      <TemplateLibraryDrawer
+        isOpen={templateDrawerOpen}
+        onClose={() => setTemplateDrawerOpen(false)}
+        templates={workflowTemplates}
+        selectedTemplateId={effectiveTemplateId}
+        startDateIso={watchedStartDate ? new Date(watchedStartDate).toISOString() : undefined}
+        onSelectTemplate={handleCloneTemplate}
+      />
     </div>
   );
 }

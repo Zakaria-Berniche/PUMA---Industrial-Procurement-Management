@@ -20,13 +20,18 @@ import {
   MessageSquare,
   ThumbsUp,
   AlertCircle,
-  CheckCircle
+  CheckCircle,
+  PauseCircle,
+  PlayCircle,
+  Briefcase,
+  ListChecks
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { format } from 'date-fns';
+import { fr } from 'date-fns/locale';
 import { Badge } from './ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
-import { ObjectiveAttachment } from '../types';
+import { ObjectiveAttachment, WaitingThirdPartyType } from '../types';
 import { generateObjectivePDF } from '../lib/pdfGenerator';
 import { GanttChart } from './GanttChart';
 import { InfoTooltip } from './ui/InfoTooltip';
@@ -34,6 +39,7 @@ import { Drawer } from './ui/Drawer';
 import { Button } from './ui/button';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { isObjectiveLaunched, isObjectiveLockedTerminal } from '../lib/workflowStateMachine';
+import { evaluateStepSla } from '../lib/slaUtils';
 
 interface TaskDetailsModalProps {
   taskId: string | null;
@@ -53,6 +59,8 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
     addAttachment,
     addComment,
     toggleMicroStep,
+    pauseStepForThirdParty,
+    resumeStepFromThirdParty,
     cancelObjective,
     deleteObjective,
     reportConfig,
@@ -62,6 +70,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
   const [activeTab, setActiveTab] = useState<TabType>('overview');
   const [uploadingStepId, setUploadingStepId] = useState<string | null>(null);
   const [lastActionedStepId, setLastActionedStepId] = useState<string | null>(null);
+  const [pausePickerStepId, setPausePickerStepId] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<'cancel' | 'delete' | null>(null);
   const [notePromptStep, setNotePromptStep] = useState<{ stepId: string; clearLastActioned: boolean } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -375,9 +384,24 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                               const stepGlobalIdx = allTasksFlattened.findIndex((t) => t.id === step.id);
                               const isActive = objective.workflow.find((t) => t.status !== 'Validé')?.id === step.id;
                               const isDone = step.status === 'Validé';
+                              const isPausedThirdParty = step.status === 'En attente tiers';
                               const isPendingValidation = step.status === 'Fait' || step.status === 'Bloqué';
                               const isTaskLocked =
                                 stepGlobalIdx > 0 && allTasksFlattened[stepGlobalIdx - 1].status !== 'Validé';
+                              const slaEval = evaluateStepSla(step);
+                              const completedMicro = (step.microSteps || []).filter((m) => m.isCompleted).length;
+                              const totalMicro = (step.microSteps || []).length;
+
+                              const slaPillClass =
+                                slaEval.level === 'paused'
+                                  ? 'bg-blue-500/14 text-blue-700 border border-blue-500/25'
+                                  : slaEval.level === 'red'
+                                    ? 'bg-red-500/14 text-red-700 border border-red-500/25'
+                                    : slaEval.level === 'orange'
+                                      ? 'bg-amber-500/16 text-amber-700 border border-amber-500/30'
+                                      : slaEval.level === 'green'
+                                        ? 'bg-emerald-500/12 text-emerald-700 border border-emerald-500/25'
+                                        : 'bg-[var(--surface-subtle)] text-slate-400 border border-[var(--surface-hairline)]';
 
                               return (
                                 <div key={step.id} className={`relative transition-opacity ${isTaskLocked ? 'opacity-55' : ''}`}>
@@ -386,34 +410,55 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                                     className={`absolute -left-[22px] top-5 h-2.5 w-2.5 rounded-full border-2 ${
                                       isDone
                                         ? 'border-emerald-500 bg-emerald-500'
-                                        : isPendingValidation
-                                          ? 'border-amber-500 bg-amber-500'
-                                          : isActive
-                                            ? 'border-blue-500 bg-blue-500'
-                                            : 'border-[var(--surface-hairline-strong)] bg-[var(--card)]'
+                                        : isPausedThirdParty
+                                          ? 'border-blue-500 bg-blue-500'
+                                          : isPendingValidation
+                                            ? 'border-amber-500 bg-amber-500'
+                                            : isActive
+                                              ? 'border-blue-500 bg-blue-500'
+                                              : 'border-[var(--surface-hairline-strong)] bg-[var(--card)]'
                                     }`}
                                   />
 
                                   <div
                                     className={`rounded-2xl border p-4 transition-all ${
-                                      isPendingValidation
-                                        ? 'border-amber-500/40 bg-amber-500/[0.06]'
-                                        : isActive
-                                          ? 'border-blue-500/35 bg-blue-500/[0.05]'
-                                          : isDone
-                                            ? 'border-emerald-500/20 bg-emerald-500/[0.04]'
-                                            : 'liquid-surface'
+                                      isPausedThirdParty
+                                        ? 'border-blue-500/35 bg-blue-500/[0.06]'
+                                        : isPendingValidation
+                                          ? 'border-amber-500/40 bg-amber-500/[0.06]'
+                                          : isActive
+                                            ? 'border-blue-500/35 bg-blue-500/[0.05]'
+                                            : isDone
+                                              ? 'border-emerald-500/20 bg-emerald-500/[0.04]'
+                                              : 'liquid-surface'
                                     }`}
                                   >
                                     <div className="flex flex-wrap items-start justify-between gap-3">
                                       <div className="min-w-0 flex-1">
                                         <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                                          <Badge variant={step.customType ? 'success' : 'secondary'} className="text-[10px]">
-                                            {step.customType || step.type}
+                                          <Badge variant="secondary" className="text-[10px]">
+                                            {step.category || step.type}
                                           </Badge>
-                                          {isActive && step.status !== 'Fait' && step.status !== 'Bloqué' && (
+                                          {step.serviceRole && (
+                                            <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-medium text-blue-700">
+                                              <Briefcase className="h-2.5 w-2.5" aria-hidden="true" />
+                                              {step.serviceRole}
+                                            </span>
+                                          )}
+                                          {step.customType && (
+                                            <Badge variant="outline" className="text-[10px]">
+                                              {step.customType}
+                                            </Badge>
+                                          )}
+                                          {isActive && !isPausedThirdParty && step.status !== 'Fait' && step.status !== 'Bloqué' && (
                                             <Badge variant="default" className="text-[10px]">
                                               Actif
+                                            </Badge>
+                                          )}
+                                          {isPausedThirdParty && (
+                                            <Badge variant="default" className="gap-1 text-[10px]">
+                                              <PauseCircle className="h-3 w-3" aria-hidden="true" />
+                                              En attente tiers ({step.waitingThirdParty || 'Externe'})
                                             </Badge>
                                           )}
                                           {step.status === 'Fait' && (
@@ -430,6 +475,24 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                                         <h4 className={`text-sm font-semibold ${isDone ? 'text-slate-400 line-through' : 'text-slate-50'}`}>
                                           {step.title}
                                         </h4>
+                                        {/* Real-time SLA Indicator + Computed Unit Due Date */}
+                                        {!isDone && (
+                                          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] tabular-nums">
+                                            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${slaPillClass}`}>
+                                              {slaEval.level === 'paused' ? (
+                                                <PauseCircle className="h-3 w-3" aria-hidden="true" />
+                                              ) : (
+                                                <Clock className="h-3 w-3" aria-hidden="true" />
+                                              )}
+                                              {slaEval.label}
+                                            </span>
+                                            {step.dueDate && (
+                                              <span className="text-slate-400">
+                                                Échéance : {format(new Date(step.dueDate), 'dd MMM · HH:mm', { locale: fr })}
+                                              </span>
+                                            )}
+                                          </div>
+                                        )}
                                       </div>
 
                                       <div className="flex items-center gap-2">
@@ -447,7 +510,30 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                                           </div>
                                         ) : (
                                           <div className="flex flex-wrap items-center gap-1.5">
-                                            {(!isManager || step.status === 'Non démarré' || step.status === 'En traitement') &&
+                                            {isPausedThirdParty ? (
+                                              <>
+                                                <Button
+                                                  type="button"
+                                                  size="sm"
+                                                  onClick={() => resumeStepFromThirdParty(objective.id, step.id)}
+                                                >
+                                                  <PlayCircle className="h-3.5 w-3.5" aria-hidden="true" /> Reprendre SLA
+                                                </Button>
+                                                <Button
+                                                  type="button"
+                                                  variant="outline"
+                                                  size="sm"
+                                                  className="border-emerald-500/30 text-emerald-600 hover:bg-emerald-500/10"
+                                                  onClick={() => {
+                                                    useStore.getState().updateWorkflowStep(objective.id, step.id, { status: 'Fait' });
+                                                    setLastActionedStepId(step.id);
+                                                  }}
+                                                >
+                                                  <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" /> Fait
+                                                </Button>
+                                              </>
+                                            ) : (
+                                              (!isManager || step.status === 'Non démarré' || step.status === 'En traitement') &&
                                               step.status !== 'Fait' &&
                                               step.status !== 'Bloqué' && (
                                                 <>
@@ -468,8 +554,21 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                                                     type="button"
                                                     variant="outline"
                                                     size="sm"
+                                                    className="border-blue-500/30 text-blue-700 hover:bg-blue-500/10"
+                                                    onClick={() =>
+                                                      setPausePickerStepId((curr) => (curr === step.id ? null : step.id))
+                                                    }
+                                                    title="Suspendre le chrono SLA en attente d'un tiers externe (Banque / Douane / Fournisseur)"
+                                                  >
+                                                    <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" /> Attente tiers
+                                                  </Button>
+                                                  <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
                                                     className="border-emerald-500/30 text-emerald-600 hover:bg-emerald-500/10"
                                                     onClick={() => {
+                                                      setPausePickerStepId(null);
                                                       useStore.getState().updateWorkflowStep(objective.id, step.id, { status: 'Fait' });
                                                       setLastActionedStepId(step.id);
                                                     }}
@@ -482,6 +581,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                                                     size="sm"
                                                     className="border-red-500/30 text-red-600 hover:bg-red-500/10"
                                                     onClick={() => {
+                                                      setPausePickerStepId(null);
                                                       useStore.getState().updateWorkflowStep(objective.id, step.id, { status: 'Bloqué' });
                                                       setLastActionedStepId(step.id);
                                                     }}
@@ -489,7 +589,8 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                                                     <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" /> Bloqué
                                                   </Button>
                                                 </>
-                                              )}
+                                              )
+                                            )}
 
                                             {isManager && (step.status === 'Fait' || step.status === 'Bloqué') && (
                                               <Button
@@ -510,6 +611,31 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                                         )}
                                       </div>
                                     </div>
+
+                                    {/* Third-Party Wait Selector (Suspends SLA Clock for Banque / Douane / Fournisseur) */}
+                                    {pausePickerStepId === step.id && !isPausedThirdParty && !isDone && (
+                                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-500/25 bg-blue-500/[0.07] p-3">
+                                        <span className="text-xs font-semibold text-blue-700">
+                                          Suspendre le décompte SLA — En attente de :
+                                        </span>
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          {(['Banque', 'Douane', 'Fournisseur'] as WaitingThirdPartyType[]).map((party) => (
+                                            <Button
+                                              key={party}
+                                              type="button"
+                                              size="sm"
+                                              variant="outline"
+                                              onClick={() => {
+                                                pauseStepForThirdParty(objective.id, step.id, party);
+                                                setPausePickerStepId(null);
+                                              }}
+                                            >
+                                              {party}
+                                            </Button>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
 
                                     <AnimatePresence>
                                       {lastActionedStepId === step.id && (
@@ -586,6 +712,15 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                                           isTaskLocked || isDone || isTerminalLocked ? 'pointer-events-none opacity-55' : ''
                                         }`}
                                       >
+                                        <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-slate-400 tabular-nums">
+                                          <span className="inline-flex items-center gap-1.5">
+                                            <ListChecks className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                                            Checklist opérationnelle
+                                          </span>
+                                          <span>
+                                            {completedMicro}/{totalMicro}
+                                          </span>
+                                        </div>
                                         {(step.microSteps || []).map((ms) => (
                                           <button
                                             key={ms.id}

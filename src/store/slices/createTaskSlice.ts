@@ -12,7 +12,8 @@ import {
   OperationalUnitType,
   GlobalRules,
   TaskConfiguration,
-  WorkflowTemplate
+  WorkflowTemplate,
+  WaitingThirdPartyType
 } from '../../types';
 import { api } from '../../lib/api';
 import {
@@ -20,6 +21,7 @@ import {
   canTransitionStepStatus,
   isObjectiveLockedTerminal
 } from '../../lib/workflowStateMachine';
+import { computeSequentialStepSchedule } from '../../lib/slaUtils';
 import { NotificationSlice } from './createNotificationSlice';
 import { AuthSlice } from './createAuthSlice';
 import { DataSlice } from './createDataSlice';
@@ -36,6 +38,13 @@ export interface ObjectiveSlice {
   // Nouvelles méthodes industrielles
   toggleMicroStep: (objectiveId: string, stepId: string, microStepId: string) => Promise<boolean>;
   setStepBlocking: (objectiveId: string, stepId: string, reason: BlockingReason | null, comment?: string) => Promise<boolean>;
+  pauseStepForThirdParty: (
+    objectiveId: string,
+    stepId: string,
+    thirdParty: WaitingThirdPartyType,
+    comment?: string
+  ) => Promise<boolean>;
+  resumeStepFromThirdParty: (objectiveId: string, stepId: string) => Promise<boolean>;
   logStepTime: (objectiveId: string, stepId: string, minutes: number) => Promise<void>;
   updateWorkflowStep: (taskId: string, stepId: string, updates: Partial<WorkflowStep>) => Promise<boolean>;
   deleteObjective: (taskId: string) => Promise<void>;
@@ -58,8 +67,10 @@ const calculateObjectiveRisk = (objective: Objective): { score: number; level: '
   const blockedSteps = allTasks.filter(s => s.status === 'Bloqué').length;
   score += blockedSteps * 25;
 
-  // 2. Check for overdue steps
-  const overdueSteps = allTasks.filter(s => s.dueDate && new Date(s.dueDate) < now && s.status !== 'Validé').length;
+  // 2. Check for overdue steps (ignore steps suspended in En attente tiers)
+  const overdueSteps = allTasks.filter(
+    (s) => s.dueDate && new Date(s.dueDate) < now && s.status !== 'Validé' && s.status !== 'En attente tiers'
+  ).length;
   score += overdueSteps * 35;
 
   // 3. Overall Due Date
@@ -129,12 +140,13 @@ export function generateDefaultWorkflowBlocks(
     priority: string;
     quoteAmount?: number;
     workflowTemplateId?: string;
+    startDate?: string;
   },
   rules: GlobalRules,
   taskConfigurations: TaskConfiguration[],
   workflowTemplates: WorkflowTemplate[] = []
 ): WorkflowBlock[] {
-  // 1. If a specific template is chosen, convert its steps into grouped workflow blocks
+  // 1. If a specific template is chosen, convert its units into ordered workflow blocks with calculated SLA deadlines
   if (params.workflowTemplateId) {
     const tpl = workflowTemplates.find((w) => w.id === params.workflowTemplateId);
     if (tpl && tpl.steps.length > 0) {
@@ -143,11 +155,14 @@ export function generateDefaultWorkflowBlocks(
         .slice()
         .sort((a, b) => a.order - b.order)
         .forEach((step, idx) => {
+          const groupTitle = (step.category || step.type).toUpperCase();
           const prev = grouped[grouped.length - 1];
           const mappedTask: WorkflowStep = {
             id: `task_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
             title: step.title,
             description: step.description,
+            category: step.category,
+            serviceRole: step.serviceRole,
             type: step.type,
             customType: step.customType,
             role: step.role,
@@ -163,15 +178,15 @@ export function generateDefaultWorkflowBlocks(
               title: msTitle,
               isCompleted: false
             })),
-            order: prev && prev.type === step.type ? prev.tasks.length : 0
+            order: prev && prev.title === groupTitle ? prev.tasks.length : 0
           };
 
-          if (prev && prev.type === step.type) {
+          if (prev && prev.title === groupTitle) {
             prev.tasks.push(mappedTask);
           } else {
             grouped.push({
               id: `block_${Date.now()}_${grouped.length}_${Math.random().toString(36).slice(2, 6)}`,
-              title: step.type.toUpperCase(),
+              title: groupTitle,
               type: step.type,
               customType: step.customType,
               status: grouped.length === 0 ? 'Active' : 'Locked',
@@ -180,7 +195,7 @@ export function generateDefaultWorkflowBlocks(
             });
           }
         });
-      return grouped;
+      return computeSequentialStepSchedule(grouped, params.startDate).blocks;
     }
   }
 
@@ -299,11 +314,14 @@ export function generateDefaultWorkflowBlocks(
     );
   }
 
-  return blocks.map((b, idx) => ({
-    ...b,
-    order: idx,
-    status: (idx === 0 ? 'Active' : 'Locked') as BlockStatus
-  }));
+  return computeSequentialStepSchedule(
+    blocks.map((b, idx) => ({
+      ...b,
+      order: idx,
+      status: (idx === 0 ? 'Active' : 'Locked') as BlockStatus
+    })),
+    params.startDate
+  ).blocks;
 }
 
 export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice> = (set, get) => ({
@@ -312,7 +330,7 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
   addObjective: async (objective) => {
     const state = get();
     const hasCustomBlocks = Array.isArray(objective.blocks) && objective.blocks.length > 0;
-    const finalizedBlocks: WorkflowBlock[] = hasCustomBlocks
+    const rawBlocks: WorkflowBlock[] = hasCustomBlocks
       ? objective.blocks.map((b, idx) => ({
           ...b,
           order: idx,
@@ -324,17 +342,17 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
             type: objective.type,
             priority: objective.priority,
             quoteAmount: objective.quoteAmount,
-            workflowTemplateId: objective.workflowTemplateId
+            workflowTemplateId: objective.workflowTemplateId,
+            startDate: objective.startDate
           },
           state.globalRules,
           state.taskConfigurations,
           state.workflowTemplates
         );
 
-    const totalSlaHours = finalizedBlocks.reduce(
-      (sum, b) => sum + b.tasks.reduce((s, t) => s + (t.slaHours || 0), 0),
-      0
-    );
+    const scheduled = computeSequentialStepSchedule(rawBlocks, objective.startDate);
+    const finalizedBlocks = scheduled.blocks;
+    const totalSlaHours = scheduled.totalSlaHours;
 
     const enrichedObjective = {
       ...objective,
@@ -688,6 +706,172 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
     }
   },
 
+  pauseStepForThirdParty: async (objectiveId, stepId, thirdParty, comment) => {
+    const state = get();
+    const objective = state.objectives.find((o) => o.id === objectiveId);
+    if (!objective) return false;
+
+    if (isObjectiveLockedTerminal(objective.status)) {
+      state.showToast({
+        message: `Action impossible : une tâche au statut « ${objective.status} » est verrouillée définitivement.`,
+        type: 'error',
+        durationMs: 6000
+      });
+      return false;
+    }
+
+    const existingStep = flattenWorkflow(objective.blocks).find((s) => s.id === stepId);
+    if (!existingStep) return false;
+
+    const stepCheck = canTransitionStepStatus(existingStep.status, 'En attente tiers');
+    if (!stepCheck.allowed) {
+      state.showToast({
+        message: stepCheck.error || 'Action impossible : cette étape est verrouillée.',
+        type: 'error',
+        durationMs: 6000
+      });
+      return false;
+    }
+
+    const nowIso = new Date().toISOString();
+    const updatedBlocks = objective.blocks.map((block) => ({
+      ...block,
+      tasks: block.tasks.map((task) =>
+        task.id === stepId
+          ? {
+              ...task,
+              status: 'En attente tiers' as StepStatus,
+              waitingThirdParty: thirdParty,
+              slaPausedAt: task.slaPausedAt || nowIso,
+              blockingComment: comment || task.blockingComment
+            }
+          : task
+      )
+    }));
+
+    const nextObjectiveStatus: ObjectiveStatus =
+      objective.status === 'Nouveau' ? 'En cours' : objective.status;
+
+    const updatedObjective: Objective = {
+      ...objective,
+      blocks: updatedBlocks,
+      workflow: flattenWorkflow(updatedBlocks),
+      status: nextObjectiveStatus,
+      auditLog: [
+        ...(objective.auditLog || []),
+        {
+          id: `log_pause_${Date.now()}`,
+          timestamp: nowIso,
+          userId: state.currentUser?.id || 'system',
+          userName: state.currentUser?.name || 'Système',
+          action: 'SLA_PAUSE_TIERS',
+          details: `Chrono SLA suspendu sur « ${existingStep.title} » (En attente tiers : ${thirdParty})${comment ? ` — ${comment}` : ''}`
+        }
+      ]
+    };
+
+    const risk = calculateObjectiveRisk(updatedObjective);
+    updatedObjective.riskScore = risk.score;
+    updatedObjective.riskLevel = risk.level;
+
+    set((s) => ({
+      objectives: s.objectives.map((o) => (o.id === objectiveId ? updatedObjective : o))
+    }));
+    try {
+      await api.put(`/tasks/${objectiveId}`, updatedObjective);
+      state.showToast({
+        message: `Décompte SLA suspendu — En attente tiers (${thirdParty})`,
+        type: 'info'
+      });
+      return true;
+    } catch (err) {
+      console.error('Rollback pauseStepForThirdParty:', err);
+      set((s) => ({
+        objectives: s.objectives.map((o) => (o.id === objectiveId ? objective : o))
+      }));
+      get().showToast({
+        message: err instanceof Error ? err.message : 'Suspension SLA refusée par le serveur.',
+        type: 'error',
+        durationMs: 6000
+      });
+      return false;
+    }
+  },
+
+  resumeStepFromThirdParty: async (objectiveId, stepId) => {
+    const state = get();
+    const objective = state.objectives.find((o) => o.id === objectiveId);
+    if (!objective) return false;
+
+    if (isObjectiveLockedTerminal(objective.status)) return false;
+
+    const existingStep = flattenWorkflow(objective.blocks).find((s) => s.id === stepId);
+    if (!existingStep || existingStep.status !== 'En attente tiers') return false;
+
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const pausedAtMs = existingStep.slaPausedAt ? new Date(existingStep.slaPausedAt).getTime() : nowMs;
+    const pauseDeltaMs = Number.isFinite(pausedAtMs) ? Math.max(0, nowMs - pausedAtMs) : 0;
+
+    const updatedBlocks = objective.blocks.map((block) => ({
+      ...block,
+      tasks: block.tasks.map((task) => {
+        if (task.id !== stepId) return task;
+        const origDueMs = task.dueDate ? new Date(task.dueDate).getTime() : NaN;
+        const extendedDueDate = Number.isFinite(origDueMs)
+          ? new Date(origDueMs + pauseDeltaMs).toISOString()
+          : task.dueDate;
+        return {
+          ...task,
+          status: 'En traitement' as StepStatus,
+          slaPausedAt: undefined,
+          waitingThirdParty: undefined,
+          slaPausedTotalMs: (task.slaPausedTotalMs || 0) + pauseDeltaMs,
+          dueDate: extendedDueDate
+        };
+      })
+    }));
+
+    const updatedObjective: Objective = {
+      ...objective,
+      blocks: updatedBlocks,
+      workflow: flattenWorkflow(updatedBlocks),
+      auditLog: [
+        ...(objective.auditLog || []),
+        {
+          id: `log_resume_${nowMs}`,
+          timestamp: nowIso,
+          userId: state.currentUser?.id || 'system',
+          userName: state.currentUser?.name || 'Système',
+          action: 'SLA_REPRISE',
+          details: `Reprise du chrono SLA sur « ${existingStep.title} » (échéance décalée de ${Math.round(pauseDeltaMs / 60_000)} min)`
+        }
+      ]
+    };
+
+    const risk = calculateObjectiveRisk(updatedObjective);
+    updatedObjective.riskScore = risk.score;
+    updatedObjective.riskLevel = risk.level;
+
+    set((s) => ({
+      objectives: s.objectives.map((o) => (o.id === objectiveId ? updatedObjective : o))
+    }));
+    try {
+      await api.put(`/tasks/${objectiveId}`, updatedObjective);
+      state.showToast({
+        message: 'Décompte SLA repris (échéance ajustée automatiquement)',
+        type: 'success'
+      });
+      return true;
+    } catch (err) {
+      console.error('Rollback resumeStepFromThirdParty:', err);
+      set((s) => ({
+        objectives: s.objectives.map((o) => (o.id === objectiveId ? objective : o))
+      }));
+      return false;
+    }
+  },
+
   logStepTime: async (objectiveId, stepId, minutes) => {
     const objective = get().objectives.find((o) => o.id === objectiveId);
     if (!objective) return;
@@ -745,9 +929,21 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
       }
     }
 
-    const updatedBlocks = objective.blocks.map(block => ({
+    const updatedBlocks = objective.blocks.map((block) => ({
       ...block,
-      tasks: block.tasks.map(task => (task.id === stepId ? { ...task, ...updates } : task))
+      tasks: block.tasks.map((task) => {
+        if (task.id !== stepId) return task;
+        // Finalize any active third-party SLA pause if moving directly to Fait/Validé
+        const nextTask = { ...task, ...updates };
+        if (task.status === 'En attente tiers' && updates.status && updates.status !== 'En attente tiers') {
+          const pausedAtMs = task.slaPausedAt ? new Date(task.slaPausedAt).getTime() : Date.now();
+          const delta = Number.isFinite(pausedAtMs) ? Math.max(0, Date.now() - pausedAtMs) : 0;
+          nextTask.slaPausedTotalMs = (task.slaPausedTotalMs || 0) + delta;
+          nextTask.slaPausedAt = undefined;
+          nextTask.waitingThirdParty = undefined;
+        }
+        return nextTask;
+      })
     }));
 
     const allTasks = flattenWorkflow(updatedBlocks);

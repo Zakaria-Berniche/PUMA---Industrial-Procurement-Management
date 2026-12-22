@@ -15,10 +15,14 @@ export const VALID_STEP_STATUSES = [
   'Non démarré',
   'En traitement',
   'En attente',
+  'En attente tiers',
   'Bloqué',
   'Fait',
   'Validé'
 ] as const;
+
+export const VALID_WORKFLOW_SCOPES = ['ACHATS LOCAUX', 'COMEX', 'TRANSVERSAL'] as const;
+export const VALID_WAITING_THIRD_PARTIES = ['Banque', 'Douane', 'Fournisseur'] as const;
 
 export const VALID_PRIORITIES = ['Faible', 'Normale', 'Haute', 'Urgent'] as const;
 
@@ -208,6 +212,8 @@ const workflowStepSchema = z
     id: z.string().min(1).max(128),
     title: z.string().min(1).max(300),
     description: z.string().max(2000).optional(),
+    category: z.string().max(120).optional(),
+    serviceRole: z.string().max(150).optional(),
     type: z.enum(VALID_OPERATIONAL_UNITS),
     customType: z.string().max(150).optional(),
     assigneeId: z.string().max(128).optional(),
@@ -223,6 +229,9 @@ const workflowStepSchema = z
     startDate: z.string().max(64).optional(),
     completedAt: z.string().max(64).optional(),
     slaHours: z.number().min(0).max(100_000).optional(),
+    slaPausedAt: z.string().max(64).optional(),
+    slaPausedTotalMs: z.number().min(0).max(10_000_000_000).optional(),
+    waitingThirdParty: z.enum(VALID_WAITING_THIRD_PARTIES).optional(),
     timeSpentMinutes: z.number().min(0).max(1_000_000).optional(),
     comparisonMatrixId: z.string().max(128).optional(),
     blockingReason: z
@@ -352,6 +361,8 @@ const workflowTemplateStepSchema = z
     id: z.string().min(1).max(128),
     title: z.string().min(1).max(300),
     description: z.string().max(2000).optional(),
+    category: z.string().max(120).optional(),
+    serviceRole: z.string().max(150).optional(),
     type: z.enum(VALID_OPERATIONAL_UNITS),
     customType: z.string().max(150).optional(),
     role: z.enum(VALID_ROLES).optional(),
@@ -382,6 +393,8 @@ const workflowTemplateStepSchema = z
 export const workflowTemplateSchema = z
   .object({
     id: z.string().min(1).max(128),
+    code: z.string().max(64).optional(),
+    scope: z.enum(VALID_WORKFLOW_SCOPES).optional(),
     name: z.string().trim().min(1).max(200),
     description: z.string().max(2000).default(''),
     type: z.enum(VALID_TYPES),

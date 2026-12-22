@@ -209,17 +209,30 @@ export function OperationalUnitsSettings() {
             onChange={(e) => setFormData({ ...formData, category: e.target.value })}
             className="liquid-input min-h-[40px] w-full cursor-pointer rounded-xl px-3 text-sm"
           >
-            <option value="ANALYSE BESOIN">ANALYSE BESOIN</option>
-            <option value="CONSULTATION FOURNISSEURS">CONSULTATION FOURNISSEURS</option>
-            <option value="ANALYSE & COMPARAISON">ANALYSE & COMPARAISON</option>
-            <option value="NÉGOCIATION">NÉGOCIATION</option>
-            <option value="VALIDATION">VALIDATION</option>
-            <option value="COMMANDE">COMMANDE</option>
-            <option value="SUIVI LIVRAISON">SUIVI LIVRAISON</option>
-            <option value="RÉCEPTION">RÉCEPTION</option>
-            <option value="CLÔTURE">CLÔTURE</option>
-            <option value="GESTION BLOQUAGE">GESTION BLOQUAGE</option>
-            <option value="ADMINISTRATIVES">ADMINISTRATIVES</option>
+            <optgroup label="Catégories Achats Locaux & COMEX">
+              <option value="Demande">Demande</option>
+              <option value="Approbation">Approbation</option>
+              <option value="Sourcing">Sourcing</option>
+              <option value="Décision">Décision</option>
+              <option value="Contractualisation">Contractualisation</option>
+              <option value="Conformité">Conformité</option>
+              <option value="Logistique">Logistique</option>
+              <option value="Finance">Finance</option>
+              <option value="Clôture">Clôture</option>
+            </optgroup>
+            <optgroup label="Catégories historiques">
+              <option value="ANALYSE BESOIN">ANALYSE BESOIN</option>
+              <option value="CONSULTATION FOURNISSEURS">CONSULTATION FOURNISSEURS</option>
+              <option value="ANALYSE & COMPARAISON">ANALYSE & COMPARAISON</option>
+              <option value="NÉGOCIATION">NÉGOCIATION</option>
+              <option value="VALIDATION">VALIDATION</option>
+              <option value="COMMANDE">COMMANDE</option>
+              <option value="SUIVI LIVRAISON">SUIVI LIVRAISON</option>
+              <option value="RÉCEPTION">RÉCEPTION</option>
+              <option value="CLÔTURE">CLÔTURE</option>
+              <option value="GESTION BLOQUAGE">GESTION BLOQUAGE</option>
+              <option value="ADMINISTRATIVES">ADMINISTRATIVES</option>
+            </optgroup>
           </select>
         </div>
 

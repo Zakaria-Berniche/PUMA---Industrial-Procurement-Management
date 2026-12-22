@@ -13,7 +13,14 @@ export type ObjectiveStatus =
   | 'Terminé'
   | 'Annulé';
 
-export type StepStatus = 'Non démarré' | 'En traitement' | 'En attente' | 'Bloqué' | 'Fait' | 'Validé';
+export type StepStatus =
+  | 'Non démarré'
+  | 'En traitement'
+  | 'En attente'
+  | 'En attente tiers'
+  | 'Bloqué'
+  | 'Fait'
+  | 'Validé';
 
 const OBJECTIVE_STATUS_RANK: Record<ObjectiveStatus, number> = {
   Nouveau: 0,
@@ -29,6 +36,7 @@ const STEP_STATUS_RANK: Record<StepStatus, number> = {
   'Non démarré': 0,
   'En attente': 0,
   'En traitement': 1,
+  'En attente tiers': 1,
   Bloqué: 1,
   Fait: 2,
   Validé: 3

@@ -172,12 +172,18 @@ function checkSLACompliance(objectives: Objective[]): Objective[] {
   let modified = false;
 
   const updated = objectives.map((obj) => {
+    if (obj.status === 'Terminé' || obj.status === 'Annulé') return obj;
     let hasViolation = false;
 
     const updatedBlocks = (obj.blocks || []).map((block) => {
       if (block.status === 'Active' || block.status === 'Partial') {
+        // Suspend SLA check if any task in this block is paused waiting for a third party (Banque / Douane / Fournisseur)
+        const isPausedForThirdParty = (block.tasks || []).some((t) => t.status === 'En attente tiers');
+        if (isPausedForThirdParty) return block;
+
         const startedAt = block.startedAt ? new Date(block.startedAt) : new Date(obj.createdAt);
-        const hoursDiff = (now.getTime() - startedAt.getTime()) / (1000 * 60 * 60);
+        const totalPausedMs = (block.tasks || []).reduce((acc, t) => acc + (t.slaPausedTotalMs || 0), 0);
+        const hoursDiff = (now.getTime() - startedAt.getTime() - totalPausedMs) / (1000 * 60 * 60);
 
         if (block.slaHours && hoursDiff > block.slaHours) {
           hasViolation = true;

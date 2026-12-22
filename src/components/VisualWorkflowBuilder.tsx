@@ -133,6 +133,8 @@ export function VisualWorkflowBuilder({ isOpen, onClose, templateToEdit }: Visua
   const handleSave = () => {
     const template: WorkflowTemplate = {
       id: templateToEdit?.id || `wt_${Date.now()}`,
+      code: templateToEdit?.code,
+      scope: templateToEdit?.scope,
       name,
       description,
       type,
@@ -156,7 +158,7 @@ export function VisualWorkflowBuilder({ isOpen, onClose, templateToEdit }: Visua
       role="dialog"
       aria-modal="true"
       aria-label="Éditeur visuel de workflow"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-md animate-in fade-in duration-200 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-3 backdrop-blur-md animate-in fade-in duration-200 sm:p-6"
     >
       <div className="liquid-glass-strong flex h-full w-full max-w-[1520px] flex-col overflow-hidden rounded-3xl">
         {/* Header */}

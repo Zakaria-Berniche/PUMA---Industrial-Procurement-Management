@@ -19,6 +19,7 @@ export const STEP_STATUS_RANK: Record<StepStatus, number> = {
   'Non démarré': 0,
   'En attente': 0,
   'En traitement': 1,
+  'En attente tiers': 1,
   Bloqué: 1,
   Fait: 2,
   Validé: 3

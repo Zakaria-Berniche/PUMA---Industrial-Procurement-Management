@@ -3,7 +3,9 @@ export type Priority = 'Faible' | 'Normale' | 'Haute' | 'Urgent';
 
 // Statuts Opérationnels Standardisés
 export type ObjectiveStatus = 'Nouveau' | 'En cours' | 'En validation' | 'Bloqué' | 'En retard' | 'Terminé' | 'Annulé';
-export type StepStatus = 'Non démarré' | 'En traitement' | 'En attente' | 'Bloqué' | 'Fait' | 'Validé';
+export type StepStatus = 'Non démarré' | 'En traitement' | 'En attente' | 'En attente tiers' | 'Bloqué' | 'Fait' | 'Validé';
+export type WorkflowScope = 'ACHATS LOCAUX' | 'COMEX' | 'TRANSVERSAL';
+export type WaitingThirdPartyType = 'Banque' | 'Douane' | 'Fournisseur';
 
 // Types d'Opérations
 export type ObjectiveType = 
@@ -111,8 +113,10 @@ export interface WorkflowTemplateStep {
   id: string;
   title: string;
   description?: string;
+  category?: string;
+  serviceRole?: string;
   type: OperationalUnitType;
-  customType?: string; // Domaine sémantique dynamique généré par l'IA ou personnalisé
+  customType?: string; // Domaine personnalisé optionnel
   role?: Role;
   raciRole?: 'Responsible' | 'Accountable' | 'Consulted' | 'Informed';
   isValidationRequired: boolean;
@@ -132,6 +136,8 @@ export interface WorkflowTemplateStep {
 
 export interface WorkflowTemplate {
   id: string;
+  code?: string;
+  scope?: WorkflowScope;
   name: string;
   description: string;
   type: ObjectiveType;
@@ -239,8 +245,10 @@ export interface WorkflowStep {
   id: string;
   title: string;
   description?: string;
+  category?: string;
+  serviceRole?: string;
   type: OperationalUnitType;
-  customType?: string; // Domaine sémantique dynamique généré par l'IA ou personnalisé
+  customType?: string; // Domaine personnalisé optionnel
   assigneeId?: string;
   role?: Role;
   raciRole?: 'Responsible' | 'Accountable' | 'Consulted' | 'Informed';
@@ -253,6 +261,9 @@ export interface WorkflowStep {
   startDate?: string;
   completedAt?: string;
   slaHours?: number; // Temps maximal autorisé en heures
+  slaPausedAt?: string; // Horodatage début de suspension SLA (En attente tiers)
+  slaPausedTotalMs?: number; // Cumul des pauses SLA externes en ms
+  waitingThirdParty?: WaitingThirdPartyType;
   timeSpentMinutes?: number;
   comparisonMatrixId?: string;
   blockingReason?: BlockingReason;
