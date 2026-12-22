@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { GlobalRules } from '../../types';
 import { normalizeDescription, normalizeShortText } from '../../lib/textNormalization';
+import { LOGO_ALLOWED_TYPES, MAX_IMAGE_UPLOAD_MB, prepareImageDataUrl } from '../../lib/imageUpload';
 
 const DEFAULT_DEPARTMENTS = [
   'Achat',
@@ -91,7 +92,15 @@ export const CompanySettings: React.FC = () => {
 
   const handleSave = async () => {
     setIsSaving(true);
-    await updateCompanyInfo(localInfo);
+    const companyResult = await updateCompanyInfo(localInfo);
+    if (!companyResult.ok) {
+      setIsSaving(false);
+      showToast({
+        message: companyResult.error || "Impossible d'enregistrer l'identité de l'organisation",
+        type: 'error'
+      });
+      return;
+    }
     await updateGlobalRules(localRules);
     setIsSaving(false);
     showToast({ message: 'Paramètres généraux, règles SLA et gouvernance enregistrés', type: 'success' });
@@ -103,20 +112,25 @@ export const CompanySettings: React.FC = () => {
     showToast({ message: 'Modifications annulées', type: 'info' });
   };
 
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (file.size > 40 * 1024) {
-      showToast({ message: 'Le logo doit faire moins de 40 Ko (PNG, SVG ou WebP).', type: 'error' });
+
+    const prepared = await prepareImageDataUrl(file, {
+      allowedTypes: LOGO_ALLOWED_TYPES,
+      maxDimension: 1024,
+      quality: 0.92,
+      invalidTypeMessage: 'Format non supporté. Utilisez PNG, JPG, WebP ou SVG.',
+      tooLargeMessage: `Le logo ne doit pas dépasser ${MAX_IMAGE_UPLOAD_MB} Mo (PNG, JPG, WebP ou SVG).`
+    });
+
+    if (!prepared.ok || !prepared.dataUrl) {
+      showToast({ message: prepared.error || 'Impossible de charger le logo.', type: 'error' });
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setLocalInfo((prev) => ({ ...prev, logo: reader.result as string }));
-      }
-    };
-    reader.readAsDataURL(file);
+
+    setLocalInfo((prev) => ({ ...prev, logo: prepared.dataUrl! }));
   };
 
   const addDepartment = () => {
@@ -237,7 +251,7 @@ export const CompanySettings: React.FC = () => {
                   )}
                   <div>
                     <p className="text-sm font-semibold text-slate-50">Logo de la plateforme</p>
-                    <p className="text-xs text-slate-400">PNG, SVG ou WebP (&lt; 40 Ko) ou chemin relatif (/logo.png)</p>
+                    <p className="text-xs text-slate-400">PNG, JPG, WebP ou SVG ({MAX_IMAGE_UPLOAD_MB} Mo max) ou chemin relatif (/logo.png)</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">

@@ -240,7 +240,24 @@ export function createApp({
 
   app.use(cookieParser());
 
-  // N4: Explicit JSON payload limit
+  // Scoped JSON payload limit (8mb) for image-bearing routes (up to 5 Mo raw binary in base64 Data URL)
+  const imageJsonParser = express.json({ limit: '8mb' });
+  const IMAGE_UPLOAD_ROUTES: Array<{ method: string; pattern: RegExp }> = [
+    { method: 'PUT', pattern: /^\/api\/me\/profile\/?$/ },
+    { method: 'PUT', pattern: /^\/api\/settings\/company_info\/?$/ },
+    { method: 'POST', pattern: /^\/api\/users\/?$/ },
+    { method: 'PUT', pattern: /^\/api\/users\/[^/]+\/?$/ },
+    { method: 'POST', pattern: /^\/api\/need_requests\/?$/ },
+    { method: 'PUT', pattern: /^\/api\/need_requests\/[^/]+\/?$/ }
+  ];
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (IMAGE_UPLOAD_ROUTES.some((route) => route.method === req.method && route.pattern.test(req.path))) {
+      return imageJsonParser(req, res, next);
+    }
+    return next();
+  });
+
+  // N4: Explicit JSON payload limit for all other API routes
   app.use(express.json({ limit: '100kb' }));
 
   // N8: Prevent caching of sensitive API responses
@@ -875,7 +892,9 @@ export function createApp({
 
       const parsed = selfProfileUpdateSchema.safeParse(body);
       if (!parsed.success) {
-        return res.status(400).json({ error: 'Erreur de validation du profil' });
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Erreur de validation du profil'
+        });
       }
 
       const existing = sanitizeUserRow(req.userRow!);
@@ -2842,7 +2861,16 @@ export function createApp({
   // C20: Centralized error handler with correlationId
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.too.large') {
-      return res.status(413).json({ error: 'Charge utile trop volumineuse (limite 100 Ko)' });
+      const limitBytes =
+        'limit' in err && typeof (err as { limit?: unknown }).limit === 'number'
+          ? (err as { limit: number }).limit
+          : 102_400;
+      return res.status(413).json({
+        error:
+          limitBytes > 1024 * 1024
+            ? 'Image ou charge utile trop volumineuse (limite 5 Mo par image)'
+            : 'Charge utile trop volumineuse (limite 100 Ko)'
+      });
     }
     if (err instanceof SyntaxError && 'status' in err && (err as { status?: number }).status === 400) {
       return res.status(400).json({ error: 'JSON malformé' });

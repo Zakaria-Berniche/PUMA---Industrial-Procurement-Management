@@ -27,8 +27,8 @@ export const CANONICAL_CATEGORIES: readonly CanonicalUnitCategory[] = [
   'Clôture'
 ] as const;
 
-export const ALLOWED_ATTACHMENT_EXTENSIONS = ['PDF', 'XLSX', 'XLS', 'JPG', 'JPEG', 'PNG'] as const;
-export const ALLOWED_ATTACHMENT_ACCEPT = '.pdf,.xlsx,.xls,.jpg,.jpeg,.png';
+export const ALLOWED_ATTACHMENT_EXTENSIONS = ['PDF', 'XLSX', 'XLS', 'JPG', 'JPEG', 'PNG', 'WEBP'] as const;
+export const ALLOWED_ATTACHMENT_ACCEPT = '.pdf,.xlsx,.xls,.jpg,.jpeg,.png,.webp';
 
 export const COUNTRIES_LIST = [
   'Algérie',
@@ -273,6 +273,7 @@ export function isAllowedAttachmentFile(fileName: string, mimeType?: string): bo
       m === 'application/pdf' ||
       m === 'image/jpeg' ||
       m === 'image/png' ||
+      m === 'image/webp' ||
       m.includes('spreadsheet') ||
       m.includes('excel')
     ) {

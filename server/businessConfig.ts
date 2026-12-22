@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { VALID_ROLES } from './rbac.js';
 
+export const MAX_IMAGE_DATA_URL_LENGTH = 7_000_000; // ~5 Mo raw binary encoded as base64 Data URL
+
 export const VALID_SCOPES_BUSINESS = ['ACHATS LOCAUX', 'COMEX', 'TRANSVERSAL'] as const;
 export const VALID_SUPPLIER_STATUSES = ['En homologation', 'Agréé', 'Sous surveillance', 'Suspendu'] as const;
 export const VALID_BUDGET_CATEGORIES = ['OPEX', 'CAPEX'] as const;
@@ -410,7 +412,7 @@ export const interimDelegationSchema = z
 
 const safeImageDataUrl = z
   .string()
-  .max(95_000)
+  .max(MAX_IMAGE_DATA_URL_LENGTH, 'L’image ne doit pas dépasser 5 Mo')
   .refine((val) => val === '' || /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(val), {
     message: 'Format photoDataUrl non autorisé (PNG, JPEG ou WebP base64 requis)'
   });

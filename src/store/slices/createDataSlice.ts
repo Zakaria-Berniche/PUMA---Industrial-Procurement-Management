@@ -65,7 +65,7 @@ export interface DataSlice {
 
   updateGlobalRules: (rules: GlobalRules) => Promise<void>;
   updateReportConfig: (config: ReportConfig) => Promise<void>;
-  updateCompanyInfo: (info: CompanyInfo) => Promise<void>;
+  updateCompanyInfo: (info: CompanyInfo) => Promise<{ ok: boolean; error?: string }>;
   updateInputGovernance: (config: InputGovernanceConfig) => Promise<{ ok: boolean; error?: string }>;
 }
 
@@ -484,8 +484,21 @@ export const createDataSlice: StateCreator<DataSlice & any, [], [], DataSlice> =
   },
 
   updateCompanyInfo: async (info) => {
+    const prev = get().companyInfo;
     set({ companyInfo: info });
-    await api.put('/settings/company_info', info).catch(console.error);
+    try {
+      const saved = await api.put<CompanyInfo>('/settings/company_info', info);
+      if (saved && typeof saved === 'object' && 'name' in saved) {
+        set({ companyInfo: saved });
+      }
+      return { ok: true };
+    } catch (err) {
+      set({ companyInfo: prev });
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "Erreur lors de l'enregistrement de l'organisation"
+      };
+    }
   },
 
   updateInputGovernance: async (config) => {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { VALID_PERMISSION_ACTIONS, VALID_ROLES, VALID_SCOPES } from './rbac.js';
 import {
+  MAX_IMAGE_DATA_URL_LENGTH,
   budgetMatchConfigSchema,
   businessRulesConfigSchema,
   comexConfigSchema,
@@ -59,9 +60,11 @@ export const VALID_SITE_TYPES = ['Siège', 'Usine', 'Showroom', 'Dépôt', 'Carr
 
 export const VALID_INCOTERMS = ['EXW', 'FCA', 'FOB', 'CFR', 'CIF', 'CIP', 'DAP', 'DDP'] as const;
 
+export { MAX_IMAGE_DATA_URL_LENGTH };
+
 const safeAvatarUrl = z
   .string()
-  .max(60_000)
+  .max(MAX_IMAGE_DATA_URL_LENGTH, 'L’image ne doit pas dépasser 5 Mo')
   .refine(
     (val) =>
       val === '' ||
@@ -450,7 +453,7 @@ const attachmentSchema = z
     id: z.string().min(1).max(128),
     name: z.string().min(1).max(256),
     originalName: z.string().max(256).optional(),
-    url: z.string().max(50_000),
+    url: z.string().max(MAX_IMAGE_DATA_URL_LENGTH),
     type: z.string().max(120),
     uploadedBy: z.string().max(150),
     uploadedAt: z.string().max(64),

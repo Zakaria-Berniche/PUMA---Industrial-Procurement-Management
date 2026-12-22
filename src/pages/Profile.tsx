@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { useStore } from '../store/useStore';
 import { api } from '../lib/api';
+import { AVATAR_ALLOWED_TYPES, MAX_IMAGE_UPLOAD_MB, prepareImageDataUrl } from '../lib/imageUpload';
 import { normalizeShortText } from '../lib/textNormalization';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
 import { Button } from '../components/ui/button';
@@ -86,28 +87,26 @@ export function Profile() {
 
   const handleAvatarClick = () => fileInputRef.current?.click();
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setAvatarError('');
 
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setAvatarError('Format non supporté. Utilisez JPG, PNG ou WebP.');
+    const prepared = await prepareImageDataUrl(file, {
+      allowedTypes: AVATAR_ALLOWED_TYPES,
+      maxDimension: 512,
+      quality: 0.88,
+      invalidTypeMessage: 'Format non supporté. Utilisez JPG, PNG ou WebP.',
+      tooLargeMessage: `L'image ne doit pas dépasser ${MAX_IMAGE_UPLOAD_MB} Mo.`
+    });
+
+    if (!prepared.ok || !prepared.dataUrl) {
+      setAvatarError(prepared.error || "Impossible de charger l'image.");
       return;
     }
 
-    if (file.size > 40 * 1024) {
-      setAvatarError("L'image ne doit pas dépasser 40 Ko.");
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setFormData((prev) => ({ ...prev, avatar: reader.result as string }));
-      }
-    };
-    reader.readAsDataURL(file);
+    setFormData((prev) => ({ ...prev, avatar: prepared.dataUrl! }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -241,7 +240,7 @@ export function Profile() {
               <Badge variant="success" className="mt-1.5">
                 {currentUser.role}
               </Badge>
-              <p className="mt-3 text-[11px] text-slate-400">JPG, PNG ou WebP · 40 Ko max</p>
+              <p className="mt-3 text-[11px] text-slate-400">JPG, PNG ou WebP · {MAX_IMAGE_UPLOAD_MB} Mo max</p>
             </CardContent>
           </Card>
 

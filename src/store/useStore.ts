@@ -98,6 +98,15 @@ export function mergePersistedState(persistedState: unknown, currentState: AppSt
   };
 }
 
+const MAX_PERSISTED_DATA_URL_LENGTH = 1_000_000;
+
+function stripOversizedInlineImage(val: string | null | undefined): string | null | undefined {
+  if (typeof val === 'string' && val.startsWith('data:image/') && val.length > MAX_PERSISTED_DATA_URL_LENGTH) {
+    return '';
+  }
+  return val;
+}
+
 export const useStore = create<AppState>()(
   persist(
     (...a) => ({
@@ -225,8 +234,21 @@ export const useStore = create<AppState>()(
       name: 'puma-task-storage',
       merge: mergePersistedState,
       partialize: (state) => ({
-        companyInfo: state.companyInfo,
-        currentUser: state.currentUser,
+        companyInfo: {
+          ...state.companyInfo,
+          logo:
+            typeof state.companyInfo.logo === 'string' &&
+            state.companyInfo.logo.startsWith('data:image/') &&
+            state.companyInfo.logo.length > MAX_PERSISTED_DATA_URL_LENGTH
+              ? '/logo.png'
+              : state.companyInfo.logo
+        },
+        currentUser: state.currentUser
+          ? {
+              ...state.currentUser,
+              avatar: stripOversizedInlineImage(state.currentUser.avatar) || ''
+            }
+          : null,
         isAuthenticated: state.isAuthenticated,
         tasksFilters: state.tasksFilters,
         kanbanFilters: state.kanbanFilters,
