@@ -4,13 +4,28 @@ import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Clock, TrendingUp, AlertTriangle, CheckCircle2, BarChart3 } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, LineChart, Line } from 'recharts';
 import { differenceInDays } from 'date-fns';
+import { canViewObjective, getVisibleSites } from '../../lib/scope';
 
 export function PerformanceInsights() {
-  const { objectives, sites } = useStore();
+  const { objectives, sites, currentUser, getScope } = useStore();
+  const userScope = getScope(currentUser);
+
+  const visibleSites = React.useMemo(
+    () => getVisibleSites(sites || [], currentUser, userScope),
+    [sites, currentUser, userScope]
+  );
+
+  const scopedObjectives = React.useMemo(
+    () =>
+      (objectives || []).filter(
+        (o) => o.type !== 'Consultation Fournisseur' && canViewObjective(o, currentUser, userScope)
+      ),
+    [objectives, currentUser, userScope]
+  );
 
   const leadTimeData = React.useMemo(() => {
-    const completed = (objectives || []).filter((o) => o.status === 'Terminé' && o.completedAt);
-    return sites.map((site) => {
+    const completed = scopedObjectives.filter((o) => o.status === 'Terminé' && o.completedAt);
+    return visibleSites.map((site) => {
       const siteObjectives = completed.filter((o) => o.siteId === site.id);
       const avgLeadTime =
         siteObjectives.length > 0
@@ -19,26 +34,26 @@ export function PerformanceInsights() {
           : 0;
       return { name: site.name, days: Math.round(avgLeadTime * 10) / 10 };
     });
-  }, [objectives, sites]);
+  }, [scopedObjectives, visibleSites]);
 
   const slaPerformance = React.useMemo(() => {
-    return (objectives || []).slice(-10).map((o) => ({
+    return scopedObjectives.slice(-10).map((o) => ({
       name: o.title.length > 12 ? `${o.title.substring(0, 12)}…` : o.title,
       time: Math.round((o.totalTimeSpentMinutes || 0) / 60),
       sla: o.totalSlaHours || 0
     }));
-  }, [objectives]);
+  }, [scopedObjectives]);
 
-  const totalRisky = (objectives || []).filter((o) => o.riskScore > 50).length;
+  const totalRisky = scopedObjectives.filter((o) => o.riskScore > 50).length;
   const avgCycleDays =
     leadTimeData.length > 0
       ? (leadTimeData.reduce((acc, d) => acc + d.days, 0) / leadTimeData.length).toFixed(1)
       : '0.0';
   const slaEfficiency =
-    objectives.length > 0
+    scopedObjectives.length > 0
       ? Math.round(
-          (objectives.filter((o) => (o.totalTimeSpentMinutes || 0) / 60 <= (o.totalSlaHours || 999)).length /
-            objectives.length) *
+          (scopedObjectives.filter((o) => (o.totalTimeSpentMinutes || 0) / 60 <= (o.totalSlaHours || 999)).length /
+            scopedObjectives.length) *
             100
         )
       : 0;

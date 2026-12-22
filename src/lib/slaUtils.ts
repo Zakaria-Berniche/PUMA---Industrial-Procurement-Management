@@ -1,4 +1,11 @@
-import type { WaitingThirdPartyType, WorkflowBlock, WorkflowStep } from '../types';
+import type {
+  Objective,
+  WaitingThirdPartyType,
+  WorkflowBlock,
+  WorkflowScope,
+  WorkflowStep,
+  WorkflowTemplate
+} from '../types';
 
 export type StepSlaLevel = 'completed' | 'paused' | 'green' | 'orange' | 'red' | 'pending';
 
@@ -8,6 +15,15 @@ export interface StepSlaEvaluation {
   remainingPct: number;
   label: string;
   waitingThirdParty?: WaitingThirdPartyType;
+}
+
+export interface ObjectiveSlaSummary {
+  level: StepSlaLevel;
+  label: string;
+  remainingMs: number;
+  waitingThirdParty?: WaitingThirdPartyType;
+  pausedStepCount: number;
+  totalPausedMs: number;
 }
 
 const HOUR_MS = 3_600_000;
@@ -158,3 +174,138 @@ export function evaluateStepSla(step: WorkflowStep, nowMs: number = Date.now()):
     label: `${formatDurationCompact(remainingMs)} restant`
   };
 }
+
+/**
+ * Resolves the business perimeter (ACHATS LOCAUX | COMEX | TRANSVERSAL) of an operation
+ * from its linked workflow template, department, or type.
+ */
+export function resolveObjectiveScope(
+  objective: Objective,
+  templates: WorkflowTemplate[] = []
+): WorkflowScope {
+  if (objective.workflowTemplateId) {
+    const matched = templates.find((t) => t.id === objective.workflowTemplateId);
+    if (matched?.scope) return matched.scope;
+    const idLower = objective.workflowTemplateId.toLowerCase();
+    if (idLower.includes('cmx_')) return 'COMEX';
+    if (idLower.includes('trv_')) return 'TRANSVERSAL';
+    if (idLower.includes('loc_')) return 'ACHATS LOCAUX';
+  }
+
+  const deptUpper = (objective.department || '').toUpperCase();
+  if (deptUpper.includes('COMEX') || deptUpper.includes('IMPORT') || deptUpper.includes('EXPORT')) {
+    return 'COMEX';
+  }
+
+  if (objective.type === 'Audit Sécurité') {
+    return 'TRANSVERSAL';
+  }
+
+  return 'ACHATS LOCAUX';
+}
+
+/**
+ * Evaluates the overall live SLA state of an objective across its workflow steps
+ * (prioritizing overdue > warning > third-party pause > healthy).
+ */
+export function evaluateObjectiveSla(
+  objective: Objective,
+  nowMs: number = Date.now()
+): ObjectiveSlaSummary {
+  const allSteps: WorkflowStep[] =
+    objective.blocks && objective.blocks.length > 0
+      ? objective.blocks.flatMap((b) => b.tasks || [])
+      : objective.workflow || [];
+
+  const totalPausedMs = allSteps.reduce((acc, step) => {
+    let paused = step.slaPausedTotalMs || 0;
+    if (step.status === 'En attente tiers' && step.slaPausedAt) {
+      const start = new Date(step.slaPausedAt).getTime();
+      if (Number.isFinite(start)) paused += Math.max(0, nowMs - start);
+    }
+    return acc + paused;
+  }, 0);
+
+  if (objective.status === 'Terminé' || objective.status === 'Annulé') {
+    return {
+      level: 'completed',
+      label: objective.status === 'Terminé' ? 'Clôturée' : 'Annulée',
+      remainingMs: 0,
+      pausedStepCount: 0,
+      totalPausedMs
+    };
+  }
+
+  const pausedSteps = allSteps.filter((s) => s.status === 'En attente tiers');
+  const activeStep = allSteps.find((s) => s.status !== 'Validé');
+
+  if (activeStep) {
+    const stepEval = evaluateStepSla(activeStep, nowMs);
+    if (stepEval.level === 'paused') {
+      return {
+        level: 'paused',
+        label: `Attente ${stepEval.waitingThirdParty || 'tiers'}`,
+        remainingMs: stepEval.remainingMs,
+        waitingThirdParty: stepEval.waitingThirdParty,
+        pausedStepCount: pausedSteps.length,
+        totalPausedMs
+      };
+    }
+    if (stepEval.level === 'red' || stepEval.level === 'orange' || stepEval.level === 'green') {
+      return {
+        level: stepEval.level,
+        label: stepEval.label,
+        remainingMs: stepEval.remainingMs,
+        pausedStepCount: pausedSteps.length,
+        totalPausedMs
+      };
+    }
+  }
+
+  // Fallback to overall objective dueDate when no step dueDate exists
+  const dueMs = objective.dueDate ? new Date(objective.dueDate).getTime() : NaN;
+  const startMs = objective.startDate ? new Date(objective.startDate).getTime() : NaN;
+  if (!Number.isFinite(dueMs)) {
+    return {
+      level: 'pending',
+      label: 'SLA à définir',
+      remainingMs: 0,
+      pausedStepCount: pausedSteps.length,
+      totalPausedMs
+    };
+  }
+
+  const windowMs =
+    Number.isFinite(startMs) && dueMs > startMs
+      ? dueMs - startMs
+      : Math.max(1, (objective.totalSlaHours || 48) * HOUR_MS);
+  const remainingMs = dueMs - nowMs;
+  const remainingPct = Math.round((remainingMs / windowMs) * 100);
+
+  if (remainingMs < 0) {
+    return {
+      level: 'red',
+      label: `Retard +${formatDurationCompact(-remainingMs)}`,
+      remainingMs,
+      pausedStepCount: pausedSteps.length,
+      totalPausedMs
+    };
+  }
+  if (remainingPct <= 25) {
+    return {
+      level: 'orange',
+      label: `${formatDurationCompact(remainingMs)} restant`,
+      remainingMs,
+      pausedStepCount: pausedSteps.length,
+      totalPausedMs
+    };
+  }
+  return {
+    level: 'green',
+    label: `${formatDurationCompact(remainingMs)} restant`,
+    remainingMs,
+    pausedStepCount: pausedSteps.length,
+    totalPausedMs
+  };
+}
+

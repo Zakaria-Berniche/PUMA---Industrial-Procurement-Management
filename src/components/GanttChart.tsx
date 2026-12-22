@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { WorkflowBlock, WorkflowStep } from '../types';
-import { format, differenceInDays, startOfDay, addDays } from 'date-fns';
+import { format, differenceInDays, startOfDay, addDays, isSameDay } from 'date-fns';
 
 interface GanttChartProps {
   blocks: WorkflowBlock[];
@@ -26,9 +26,14 @@ function snapPercent(value: number): number {
 }
 
 export function GanttChart({ blocks, startDate, dueDate }: GanttChartProps) {
+  const [nowRefMs] = useState(() => Date.now());
+  const today = startOfDay(new Date(nowRefMs));
   const start = startOfDay(new Date(startDate));
   const end = startOfDay(new Date(dueDate));
   const totalDays = Math.max(differenceInDays(end, start) + 1, 14);
+  const todayOffsetDays = differenceInDays(today, start);
+  const showTodayLine = todayOffsetDays >= 0 && todayOffsetDays < totalDays;
+  const todaySnap = snapPercent(((todayOffsetDays + 0.5) / totalDays) * 100);
 
   const blockData = useMemo(() => {
     const result = (blocks || []).reduce(
@@ -83,18 +88,24 @@ export function GanttChart({ blocks, startDate, dueDate }: GanttChartProps) {
               Phases opérationnelles
             </div>
             <div className="flex flex-1">
-              {days.map((day, i) => (
-                <div
-                  key={i}
-                  className={`min-w-[30px] flex-1 border-r border-[var(--surface-hairline)] py-2 text-center text-[10px] font-semibold tabular-nums ${
-                    day.getDay() === 0 || day.getDay() === 6
-                      ? 'bg-[var(--surface-subtle)] text-slate-400 opacity-60'
-                      : 'text-slate-300'
-                  }`}
-                >
-                  {format(day, 'dd')}
-                </div>
-              ))}
+              {days.map((day, i) => {
+                const isTodayCell = isSameDay(day, today);
+                return (
+                  <div
+                    key={i}
+                    className={`min-w-[30px] flex-1 border-r border-[var(--surface-hairline)] py-2 text-center text-[10px] font-semibold tabular-nums ${
+                      isTodayCell
+                        ? 'bg-emerald-500/15 text-emerald-700'
+                        : day.getDay() === 0 || day.getDay() === 6
+                          ? 'bg-[var(--surface-subtle)] text-slate-400 opacity-60'
+                          : 'text-slate-300'
+                    }`}
+                    title={isTodayCell ? "Aujourd'hui" : format(day, 'dd/MM/yyyy')}
+                  >
+                    {format(day, 'dd')}
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -129,6 +140,14 @@ export function GanttChart({ blocks, startDate, dueDate }: GanttChartProps) {
                       ))}
                     </div>
 
+                    {showTodayLine && (
+                      <div
+                        aria-hidden="true"
+                        title="Aujourd'hui"
+                        className={`pointer-events-none absolute bottom-0 top-0 z-10 w-0.5 bg-emerald-500/80 left-p-${todaySnap}`}
+                      />
+                    )}
+
                     {/* Block Container Bar (CSP-safe percentage classes) */}
                     <div
                       className={`absolute flex h-7 overflow-hidden rounded-xl border border-[var(--surface-hairline-strong)] shadow-sm transition-all left-p-${leftSnap} w-p-${widthSnap}`}
@@ -143,17 +162,23 @@ export function GanttChart({ blocks, startDate, dueDate }: GanttChartProps) {
                             ? 'bg-emerald-500'
                             : task.status === 'Bloqué'
                               ? 'bg-red-500'
-                              : task.status === 'Fait'
-                                ? 'bg-amber-500'
-                                : task.status === 'En traitement'
-                                  ? 'bg-blue-500'
-                                  : 'bg-slate-400/35';
+                              : task.status === 'En attente tiers'
+                                ? 'bg-sky-400'
+                                : task.status === 'Fait'
+                                  ? 'bg-amber-500'
+                                  : task.status === 'En traitement'
+                                    ? 'bg-blue-600'
+                                    : 'bg-slate-400/35';
 
                         return (
                           <div
                             key={task.id}
                             className={`relative h-full border-r border-white/15 last:border-r-0 ${statusColor} w-p-${taskWidthSnap}`}
-                            title={`${task.title} (${task.status})`}
+                            title={
+                              task.status === 'En attente tiers'
+                                ? `${task.title} — Attente ${task.waitingThirdParty || 'tiers'} (SLA en pause)`
+                                : `${task.title} (${task.status})`
+                            }
                           />
                         );
                       })}
@@ -179,8 +204,12 @@ export function GanttChart({ blocks, startDate, dueDate }: GanttChartProps) {
             <span className="text-[11px] font-medium text-slate-300">Validé</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-blue-500" aria-hidden="true" />
+            <span className="h-2.5 w-2.5 rounded-full bg-blue-600" aria-hidden="true" />
             <span className="text-[11px] font-medium text-slate-300">En cours</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-sky-400" aria-hidden="true" />
+            <span className="text-[11px] font-medium text-slate-300">Attente tiers (Pause SLA)</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-amber-500" aria-hidden="true" />
@@ -190,6 +219,12 @@ export function GanttChart({ blocks, startDate, dueDate }: GanttChartProps) {
             <span className="h-2.5 w-2.5 rounded-full bg-red-500" aria-hidden="true" />
             <span className="text-[11px] font-medium text-slate-300">Bloqué</span>
           </div>
+          {showTodayLine && (
+            <div className="flex items-center gap-1.5">
+              <span className="h-2.5 w-0.5 rounded-full bg-emerald-500" aria-hidden="true" />
+              <span className="text-[11px] font-medium text-emerald-700">Aujourd’hui</span>
+            </div>
+          )}
         </div>
         <span className="text-[11px] text-slate-400">Vue chronologique par bloc opérationnel</span>
       </div>

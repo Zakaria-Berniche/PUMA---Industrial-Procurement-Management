@@ -1,5 +1,5 @@
 import React from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   Sparkles,
   X,
@@ -28,6 +28,7 @@ const MOBILE_BOTTOM_TABS: Array<{
 ];
 
 export function Layout() {
+  const location = useLocation();
   const {
     currentUser,
     hasPermission,
@@ -37,6 +38,7 @@ export function Layout() {
   } = useStore();
 
   const visibleMobileTabs = MOBILE_BOTTOM_TABS.filter((t) => hasPermission(currentUser, t.permission));
+  const isDashboardCockpit = location.pathname === '/' || location.pathname === '';
 
   return (
     <div className="liquid-canvas flex h-dvh w-full max-w-full overflow-hidden text-slate-50 font-sans selection:bg-emerald-500/25">
@@ -79,9 +81,14 @@ export function Layout() {
         <main
           id="main-content"
           tabIndex={-1}
-          className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-24 pt-5 focus:outline-none sm:px-6 lg:px-8 lg:py-6 custom-scrollbar"
+          className={cn(
+            'min-w-0 flex-1 overflow-x-hidden focus:outline-none custom-scrollbar',
+            isDashboardCockpit
+              ? 'overflow-y-auto px-3 pb-20 pt-3 sm:px-4 lg:overflow-hidden lg:px-4 lg:py-3'
+              : 'overflow-y-auto px-4 pb-24 pt-5 sm:px-6 lg:px-8 lg:py-6'
+          )}
         >
-          <div className="mx-auto flex h-full w-full flex-col">
+          <div className="mx-auto flex h-full min-h-0 w-full flex-col">
             <Outlet />
           </div>
         </main>

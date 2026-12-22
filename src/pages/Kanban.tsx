@@ -6,7 +6,18 @@ import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Drawer } from '../components/ui/Drawer';
 import { Avatar, AvatarFallback, AvatarImage } from '../components/ui/avatar';
-import { Calendar as CalendarIcon, Plus, EyeOff, Eye, X, SlidersHorizontal, Lock } from 'lucide-react';
+import {
+  Calendar as CalendarIcon,
+  Plus,
+  EyeOff,
+  Eye,
+  X,
+  SlidersHorizontal,
+  Lock,
+  PauseCircle,
+  Clock,
+  AlertTriangle
+} from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { NewTaskModal } from '../components/NewTaskModal';
@@ -17,6 +28,7 @@ import {
   isObjectiveLaunched,
   isObjectiveLockedTerminal
 } from '../lib/workflowStateMachine';
+import { evaluateObjectiveSla, resolveObjectiveScope } from '../lib/slaUtils';
 import { InfoTooltip } from '../components/ui/InfoTooltip';
 
 const COLUMNS: { id: ObjectiveStatus; title: string; dotColor: string; barColor: string; wipSoftLimit: number }[] = [
@@ -30,9 +42,21 @@ function snapPct(v: number): number {
   return Math.round(Math.max(0, Math.min(100, v)) / 5) * 5;
 }
 
+/**
+ * Maps operational statuses onto the 4 visual Kanban columns so that
+ * `Bloqué` and `En retard` operations (rank 1) remain prominently visible
+ * in the `En cours` column instead of disappearing from the board.
+ */
+function resolveKanbanColumnId(status: ObjectiveStatus): ObjectiveStatus | null {
+  if (status === 'Annulé') return null;
+  if (status === 'Bloqué' || status === 'En retard') return 'En cours';
+  return status;
+}
+
 export function Kanban() {
   const {
     objectives,
+    workflowTemplates,
     updateObjectiveStatus,
     users,
     sites,
@@ -55,7 +79,7 @@ export function Kanban() {
   const userScope = getScope(currentUser);
   const visibleSites = useMemo(() => getVisibleSites(sites, currentUser, userScope), [sites, currentUser, userScope]);
 
-  const { siteFilter, assigneeFilter, priorityFilter, tagFilter, hideEmptyColumns } = kanbanFilters;
+  const { siteFilter, assigneeFilter, priorityFilter, tagFilter, scopeFilter = 'all', hideEmptyColumns } = kanbanFilters;
   const canCreate = hasPermission(currentUser, 'tasks.create');
   const canEdit = hasPermission(currentUser, 'tasks.edit');
 
@@ -84,7 +108,6 @@ export function Kanban() {
     if (destination.droppableId === source.droppableId && destination.index === source.index) return;
 
     const newStatus = destination.droppableId as ObjectiveStatus;
-    const prevStatus = source.droppableId as ObjectiveStatus;
     const targetIndex = localObjectives.findIndex((o) => o.id === draggableId);
     if (targetIndex === -1) return;
 
@@ -112,7 +135,7 @@ export function Kanban() {
       return;
     }
 
-    if (newStatus !== prevStatus) {
+    if (newStatus !== targetTask.status) {
       showToast({
         message: `« ${targetTask.title} » avancé vers « ${newStatus} »`,
         type: 'success'
@@ -136,11 +159,13 @@ export function Kanban() {
   const displayObjectives = useMemo(() => {
     return (localObjectives || []).filter((t) => {
       if (t.type === 'Consultation Fournisseur') return false;
+      if (t.status === 'Annulé') return false;
       if (!canViewObjective(t, currentUser, userScope)) return false;
       if (siteFilter !== 'all' && t.siteId !== siteFilter) return false;
       if (assigneeFilter !== 'all' && t.assigneeId !== assigneeFilter) return false;
       if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
       if (tagFilter !== 'all' && !(t.tags || []).includes(tagFilter)) return false;
+      if (scopeFilter !== 'all' && resolveObjectiveScope(t, workflowTemplates) !== scopeFilter) return false;
 
       if (searchQuery) {
         const query = searchQuery.toLowerCase();
@@ -158,10 +183,12 @@ export function Kanban() {
     });
   }, [
     localObjectives,
+    workflowTemplates,
     siteFilter,
     assigneeFilter,
     priorityFilter,
     tagFilter,
+    scopeFilter,
     searchQuery,
     sites,
     users,
@@ -172,7 +199,16 @@ export function Kanban() {
   const objectivesByColumn = useMemo(() => {
     return COLUMNS.reduce(
       (acc, col) => {
-        acc[col.id] = displayObjectives.filter((t) => t.status === col.id);
+        const items = displayObjectives.filter((t) => resolveKanbanColumnId(t.status) === col.id);
+        // Surface Bloqué & En retard operations at the top of the En cours column
+        if (col.id === 'En cours') {
+          items.sort((a, b) => {
+            const aUrg = a.status === 'Bloqué' || a.status === 'En retard' ? 0 : 1;
+            const bUrg = b.status === 'Bloqué' || b.status === 'En retard' ? 0 : 1;
+            return aUrg - bUrg;
+          });
+        }
+        acc[col.id] = items;
         return acc;
       },
       {} as Record<string, Objective[]>
@@ -184,6 +220,13 @@ export function Kanban() {
     : COLUMNS;
 
   const activeFilterChips: Array<{ id: string; label: string; onRemove: () => void }> = [];
+  if (scopeFilter !== 'all') {
+    activeFilterChips.push({
+      id: 'scope',
+      label: `Périmètre : ${scopeFilter}`,
+      onRemove: () => setKanbanFilters({ scopeFilter: 'all' })
+    });
+  }
   if (siteFilter !== 'all') {
     const sName = visibleSites.find((s) => s.id === siteFilter)?.name || siteFilter;
     activeFilterChips.push({
@@ -234,7 +277,7 @@ export function Kanban() {
             Flux Kanban
             <InfoTooltip
               title="Pilotage visuel Kanban à sens unique"
-              definition="Colonnes pleine largeur à défilement indépendant. Toute tâche lancée avance exclusivement vers l'étape suivante."
+              definition="Colonnes pleine largeur avec suivi SLA temps réel et mise en avant des dossiers bloqués, en retard ou en attente tiers."
               howTo="Glissez une carte vers une colonne suivante pour faire progresser son statut. Cliquez sur une carte pour ouvrir son tiroir détaillé."
               impact="Garantit l'intégrité du workflow : aucun retour en arrière possible une fois l'opération engagée."
             />
@@ -270,7 +313,7 @@ export function Kanban() {
         </div>
       </div>
 
-      {/* Compact Active Filter Chips (only rendered when filters are active) */}
+      {/* Compact Active Filter Chips */}
       {activeFilterChips.length > 0 && (
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {activeFilterChips.map((chip) => (
@@ -327,6 +370,10 @@ export function Kanban() {
                 const isOverloaded = column.id !== 'Terminé' && columnTasks.length > column.wipSoftLimit;
                 const isBackwardDropBlocked =
                   draggingStatus !== null && !canTransitionObjectiveStatus(draggingStatus, column.id).allowed;
+                const blockedOrOverdueCount =
+                  column.id === 'En cours'
+                    ? columnTasks.filter((t) => t.status === 'Bloqué' || t.status === 'En retard').length
+                    : 0;
 
                 return (
                   <div
@@ -335,7 +382,6 @@ export function Kanban() {
                       isBackwardDropBlocked ? 'opacity-55' : ''
                     }`}
                   >
-                    {/* Sticky Column Header (zero duplicate "+" buttons) */}
                     <div className="shrink-0 border-b border-[var(--surface-hairline)] px-4 py-3">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -344,6 +390,12 @@ export function Kanban() {
                           <Badge variant={isOverloaded ? 'destructive' : 'secondary'} className="tabular-nums">
                             {columnTasks.length}
                           </Badge>
+                          {blockedOrOverdueCount > 0 && (
+                            <Badge variant="destructive" className="gap-1 text-[10px] tabular-nums">
+                              <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
+                              {blockedOrOverdueCount} alerte{blockedOrOverdueCount > 1 ? 's' : ''}
+                            </Badge>
+                          )}
                         </div>
 
                         {isBackwardDropBlocked && (
@@ -354,7 +406,6 @@ export function Kanban() {
                         )}
                       </div>
 
-                      {/* Visual Workload Indicator */}
                       <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
                         <div
                           className={`h-full rounded-full transition-all duration-300 ${
@@ -364,7 +415,6 @@ export function Kanban() {
                       </div>
                     </div>
 
-                    {/* Independent Vertical Scroll Column */}
                     <Droppable droppableId={column.id} isDropDisabled={isBackwardDropBlocked}>
                       {(provided, snapshot) => (
                         <div
@@ -390,6 +440,23 @@ export function Kanban() {
                               new Date(objective.dueDate) < new Date() && objective.status !== 'Terminé';
                             const isLaunched = isObjectiveLaunched(objective.status);
                             const isTerminal = isObjectiveLockedTerminal(objective.status);
+                            const isAlertStatus = objective.status === 'Bloqué' || objective.status === 'En retard';
+                            const scope = resolveObjectiveScope(objective, workflowTemplates);
+                            const sla = evaluateObjectiveSla(objective);
+                            const allSteps =
+                              objective.blocks && objective.blocks.length > 0
+                                ? objective.blocks.flatMap((b) => b.tasks || [])
+                                : objective.workflow || [];
+                            const doneSteps = allSteps.filter((s) => s.status === 'Validé').length;
+
+                            const slaBadgeCls =
+                              sla.level === 'paused'
+                                ? 'bg-blue-500/12 text-blue-700'
+                                : sla.level === 'red'
+                                  ? 'bg-red-500/14 text-red-700'
+                                  : sla.level === 'orange'
+                                    ? 'bg-amber-500/15 text-amber-700'
+                                    : 'bg-emerald-500/12 text-emerald-700';
 
                             return (
                               <Draggable
@@ -413,17 +480,38 @@ export function Kanban() {
                                       }
                                     }}
                                     className={`liquid-surface group cursor-pointer rounded-xl p-3.5 transition-all hover:border-emerald-500/35 ${
+                                      isAlertStatus ? 'border-red-500/45 bg-red-500/[0.04]' : ''
+                                    } ${
                                       dragSnapshot.isDragging
                                         ? 'liquid-glass-strong scale-[1.02] ring-2 ring-emerald-500/45 shadow-xl'
                                         : ''
                                     }`}
                                   >
                                     <div className="mb-2 flex items-center justify-between gap-2">
-                                      <span className="font-mono text-[11px] text-slate-400">
-                                        #{objective.id.slice(-6).toUpperCase()}
-                                      </span>
                                       <div className="flex items-center gap-1.5">
-                                        {isLaunched && (
+                                        <span className="font-mono text-[11px] text-slate-400">
+                                          #{objective.id.slice(-6).toUpperCase()}
+                                        </span>
+                                        <span
+                                          className={`rounded-md px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
+                                            scope === 'COMEX'
+                                              ? 'bg-blue-500/12 text-blue-700'
+                                              : scope === 'TRANSVERSAL'
+                                                ? 'bg-amber-500/14 text-amber-700'
+                                                : 'bg-emerald-500/10 text-emerald-700'
+                                          }`}
+                                        >
+                                          {scope === 'ACHATS LOCAUX' ? 'Local' : scope === 'COMEX' ? 'COMEX' : 'Transv.'}
+                                        </span>
+                                      </div>
+
+                                      <div className="flex items-center gap-1">
+                                        {isAlertStatus && (
+                                          <Badge variant="destructive" className="text-[10px]">
+                                            {objective.status}
+                                          </Badge>
+                                        )}
+                                        {isLaunched && !isAlertStatus && (
                                           <span
                                             title={
                                               isTerminal
@@ -437,7 +525,6 @@ export function Kanban() {
                                             }`}
                                           >
                                             <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-                                            {isTerminal ? 'Verrouillée' : 'Engagée'}
                                           </span>
                                         )}
                                         <Badge variant={getPriorityVariant(objective.priority)} className="text-[10px]">
@@ -449,6 +536,25 @@ export function Kanban() {
                                     <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-slate-50 transition-colors group-hover:text-emerald-600">
                                       {objective.title}
                                     </h3>
+
+                                    {/* Live SLA + Step Progress Pill */}
+                                    {!isTerminal && (
+                                      <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 text-[10px] tabular-nums">
+                                        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${slaBadgeCls}`}>
+                                          {sla.level === 'paused' ? (
+                                            <PauseCircle className="h-3 w-3" aria-hidden="true" />
+                                          ) : (
+                                            <Clock className="h-3 w-3" aria-hidden="true" />
+                                          )}
+                                          {sla.label}
+                                        </span>
+                                        {allSteps.length > 0 && (
+                                          <span className="font-medium text-slate-400">
+                                            {doneSteps}/{allSteps.length} unités
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
 
                                     <div className="mt-3 flex items-center justify-between border-t border-[var(--surface-hairline)] pt-2.5">
                                       <span
@@ -487,7 +593,7 @@ export function Kanban() {
         )}
       </div>
 
-      {/* Filters Slide-Over Drawer (Task 1 — preserves 100% board area) */}
+      {/* Filters Slide-Over Drawer */}
       <Drawer
         isOpen={isFiltersDrawerOpen}
         onClose={() => setIsFiltersDrawerOpen(false)}
@@ -498,7 +604,7 @@ export function Kanban() {
           </div>
         }
         title="Filtres & affichage Kanban"
-        subtitle="Affinez le tableau sans compresser les colonnes"
+        subtitle="Affinez par périmètre, site, porteur ou priorité sans compresser les colonnes"
         bodyClassName="p-6 space-y-5"
         footer={
           <div className="flex items-center justify-between gap-2">
@@ -511,6 +617,23 @@ export function Kanban() {
           </div>
         }
       >
+        <div className="space-y-1.5">
+          <label htmlFor="kanban-filter-scope" className="text-xs font-semibold text-slate-300">
+            Périmètre métier
+          </label>
+          <select
+            id="kanban-filter-scope"
+            value={scopeFilter}
+            onChange={(e) => setKanbanFilters({ scopeFilter: e.target.value })}
+            className="liquid-input h-10 w-full cursor-pointer rounded-xl px-3 text-sm"
+          >
+            <option value="all">Tous périmètres</option>
+            <option value="ACHATS LOCAUX">Achats Locaux</option>
+            <option value="COMEX">COMEX (Import / Export)</option>
+            <option value="TRANSVERSAL">Transversal (KYC / Litiges)</option>
+          </select>
+        </div>
+
         <div className="space-y-1.5">
           <label htmlFor="kanban-filter-site" className="text-xs font-semibold text-slate-300">
             Site d’exploitation

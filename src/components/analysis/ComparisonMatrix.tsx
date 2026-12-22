@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ComparisonMatrix, ComparisonOption } from '../../types';
 import { useStore } from '../../store/useStore';
-import { Plus, Trash2, Download, CheckCircle2, BarChart3, Save, Info, Lightbulb } from 'lucide-react';
+import { Plus, Trash2, Download, CheckCircle2, BarChart3, Save, Info, Lightbulb, Award } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
@@ -23,11 +23,22 @@ function snapPct(v: number): number {
 }
 
 export function ComparisonMatrixModule({ isOpen = true, taskId: initialTaskId, initialMatrix, onClose }: ComparisonMatrixProps) {
-  const { addComparisonMatrix, updateComparisonMatrix, objectives, analysisSettings, reportConfig } = useStore();
+  const {
+    addComparisonMatrix,
+    updateComparisonMatrix,
+    updateObjective,
+    objectives,
+    analysisSettings,
+    reportConfig,
+    currentUser,
+    hasPermission,
+    showToast
+  } = useStore();
   const [searchParams] = useSearchParams();
   const taskId = initialTaskId || searchParams.get('taskId');
 
   const linkedTask = useMemo(() => objectives.find((o) => o.id === taskId), [objectives, taskId]);
+  const canEditTask = hasPermission(currentUser, 'tasks.edit');
 
   const [matrix, setMatrix] = useState<ComparisonMatrix>(
     () =>
@@ -100,6 +111,42 @@ export function ComparisonMatrixModule({ isOpen = true, taskId: initialTaskId, i
         o.id === optId ? { ...o, values: { ...o.values, [critId]: value } } : o
       )
     });
+  };
+
+  const winnerOption = useMemo(() => {
+    const sorted = [...matrixWithScores.options].sort((a, b) => b.score - a.score);
+    return sorted[0] || null;
+  }, [matrixWithScores.options]);
+
+  const detectedWinnerPrice = useMemo(() => {
+    if (!winnerOption) return null;
+    const priceCrit = matrix.criteria.find(
+      (c) =>
+        /prix|co[uû]t|montant|tarif|budget|tco/i.test(c.label) ||
+        /dzd|da|eur|€|usd|\$/i.test(c.unit || '')
+    );
+    if (!priceCrit) return null;
+    const parsed = parseFloat(String(winnerOption.values[priceCrit.id] || ''));
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }, [winnerOption, matrix.criteria]);
+
+  const handleApplyWinnerToObjective = async () => {
+    if (!linkedTask || !winnerOption || !canEditTask) return;
+    if (initialMatrix) {
+      await updateComparisonMatrix(matrixWithScores);
+    } else {
+      await addComparisonMatrix(matrixWithScores);
+    }
+    await updateObjective({
+      ...linkedTask,
+      supplierName: winnerOption.name,
+      ...(detectedWinnerPrice ? { quoteAmount: detectedWinnerPrice } : {})
+    });
+    showToast({
+      message: `Fournisseur retenu « ${winnerOption.name} » appliqué à « ${linkedTask.title} »`,
+      type: 'success'
+    });
+    onClose();
   };
 
   const handleSave = async () => {
@@ -379,6 +426,25 @@ export function ComparisonMatrixModule({ isOpen = true, taskId: initialTaskId, i
                       Export PDF prêt pour archivage et validation direction.
                     </li>
                   </ul>
+                  {linkedTask && winnerOption && winnerOption.score > 0 && canEditTask && (
+                    <div className="mt-4 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3.5">
+                      <p className="text-xs font-semibold text-emerald-700">
+                        Meilleure offre : {winnerOption.name} ({winnerOption.score}%)
+                        {detectedWinnerPrice
+                          ? ` · ${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(detectedWinnerPrice)} ${linkedTask.currency || 'DZD'}`
+                          : ''}
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleApplyWinnerToObjective}
+                        className="mt-2.5 w-full"
+                      >
+                        <Award className="h-3.5 w-3.5" aria-hidden="true" />
+                        Appliquer le gagnant à l’opération
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

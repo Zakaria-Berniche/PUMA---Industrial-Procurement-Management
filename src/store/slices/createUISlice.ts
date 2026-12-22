@@ -5,6 +5,9 @@ export interface TasksFilters {
   statusFilter: string;
   siteFilter: string;
   priorityFilter: string;
+  scopeFilter: string;
+  assigneeFilter: string;
+  slaFilter: string;
 }
 
 export interface KanbanFilters {
@@ -12,10 +15,11 @@ export interface KanbanFilters {
   assigneeFilter: string;
   priorityFilter: string;
   tagFilter: string;
+  scopeFilter: string;
   hideEmptyColumns: boolean;
 }
 
-export type DashboardPeriod = '7d' | '30d' | '90d' | 'all';
+export type DashboardPeriod = '7d' | '30d' | '90d' | '365d' | 'all';
 
 export interface AppToast {
   id: number;
@@ -37,6 +41,7 @@ export interface UISlice {
   activeTourStepIndex: number;
   helpDrawerOpen: boolean;
   seenTours: string[];
+  isInitialDataLoading: boolean;
   toast: AppToast | null;
   setTasksFilters: (filters: Partial<TasksFilters>) => void;
   setKanbanFilters: (filters: Partial<KanbanFilters>) => void;
@@ -54,6 +59,7 @@ export interface UISlice {
   markTourSeen: (pageKey: string) => void;
   resetAllTours: () => void;
   setHelpDrawerOpen: (open: boolean) => void;
+  setInitialDataLoading: (loading: boolean) => void;
   showToast: (toast: Omit<AppToast, 'id'>) => void;
   dismissToast: () => void;
 }
@@ -61,7 +67,10 @@ export interface UISlice {
 const defaultTasksFilters: TasksFilters = {
   statusFilter: 'all',
   siteFilter: 'all',
-  priorityFilter: 'all'
+  priorityFilter: 'all',
+  scopeFilter: 'all',
+  assigneeFilter: 'all',
+  slaFilter: 'all'
 };
 
 const defaultKanbanFilters: KanbanFilters = {
@@ -69,6 +78,7 @@ const defaultKanbanFilters: KanbanFilters = {
   assigneeFilter: 'all',
   priorityFilter: 'all',
   tagFilter: 'all',
+  scopeFilter: 'all',
   hideEmptyColumns: false
 };
 
@@ -83,6 +93,7 @@ export const createUISlice: StateCreator<UISlice> = (set) => ({
   activeTourStepIndex: 0,
   helpDrawerOpen: false,
   seenTours: [],
+  isInitialDataLoading: false,
   toast: null,
 
   setTasksFilters: (filters) =>
@@ -147,6 +158,8 @@ export const createUISlice: StateCreator<UISlice> = (set) => ({
   resetAllTours: () => set({ seenTours: [] }),
 
   setHelpDrawerOpen: (open) => set({ helpDrawerOpen: open }),
+
+  setInitialDataLoading: (loading) => set({ isInitialDataLoading: loading }),
 
   showToast: (toast) => set({ toast: { ...toast, id: Date.now() } }),
 

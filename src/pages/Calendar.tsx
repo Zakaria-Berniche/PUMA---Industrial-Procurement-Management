@@ -35,16 +35,32 @@ import {
   MapPin,
   User as UserIcon,
   ExternalLink,
-  Lock
+  Lock,
+  PauseCircle,
+  Layers
 } from 'lucide-react';
 import { TaskDetailsModal } from '../components/TaskDetailsModal';
 import { NewTaskModal } from '../components/NewTaskModal';
-import { canViewObjective } from '../lib/scope';
+import { canViewObjective, getVisibleSites } from '../lib/scope';
+import { resolveObjectiveScope } from '../lib/slaUtils';
 import { isObjectiveLaunched, isObjectiveLockedTerminal } from '../lib/workflowStateMachine';
 import { InfoTooltip } from '../components/ui/InfoTooltip';
-import type { Objective } from '../types';
+import type { Objective, WorkflowScope, WorkflowStep } from '../types';
 
 type CalendarScale = 'day' | 'week' | 'month' | 'agenda';
+type CalendarMode = 'operations' | 'milestones';
+
+interface CalendarMilestone {
+  id: string;
+  stepId: string;
+  title: string;
+  dueDate: string;
+  category: string;
+  serviceRole?: string;
+  status: WorkflowStep['status'];
+  waitingThirdParty?: WorkflowStep['waitingThirdParty'];
+  parentObjective: Objective;
+}
 
 function safeParseDate(iso?: string): Date | null {
   if (!iso) return null;
@@ -52,9 +68,18 @@ function safeParseDate(iso?: string): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+function isObjectivePaused(obj: Objective): boolean {
+  const steps =
+    obj.blocks && obj.blocks.length > 0 ? obj.blocks.flatMap((b) => b.tasks || []) : obj.workflow || [];
+  return steps.some((s) => s.status === 'En attente tiers');
+}
+
 function getEventAccentClasses(obj: Objective): string {
   if (obj.status === 'Terminé') {
     return 'border-l-[3px] border-l-emerald-500 bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/18';
+  }
+  if (isObjectivePaused(obj)) {
+    return 'border-l-[3px] border-l-sky-500 bg-sky-500/12 text-sky-900 hover:bg-sky-500/20';
   }
   if (obj.priority === 'Urgent' || obj.status === 'Bloqué' || obj.healthStatus === 'Critique') {
     return 'border-l-[3px] border-l-red-500 bg-red-500/10 text-red-800 hover:bg-red-500/18';
@@ -65,11 +90,28 @@ function getEventAccentClasses(obj: Objective): string {
   return 'border-l-[3px] border-l-blue-500 bg-blue-500/10 text-blue-800 hover:bg-blue-500/18';
 }
 
+function getMilestoneAccentClasses(m: CalendarMilestone): string {
+  if (m.status === 'Validé') {
+    return 'border-l-[3px] border-l-emerald-500 bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/18';
+  }
+  if (m.status === 'En attente tiers') {
+    return 'border-l-[3px] border-l-sky-500 bg-sky-500/12 text-sky-900 hover:bg-sky-500/20';
+  }
+  if (m.status === 'Bloqué') {
+    return 'border-l-[3px] border-l-red-500 bg-red-500/10 text-red-800 hover:bg-red-500/18';
+  }
+  if (m.status === 'Fait') {
+    return 'border-l-[3px] border-l-amber-500 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20';
+  }
+  return 'border-l-[3px] border-l-blue-500 bg-blue-500/10 text-blue-800 hover:bg-blue-500/18';
+}
+
 export function CalendarView() {
   const {
     objectives,
     sites,
     users,
+    workflowTemplates,
     currentUser,
     getScope,
     hasPermission,
@@ -79,6 +121,7 @@ export function CalendarView() {
   } = useStore();
 
   const userScope = getScope(currentUser);
+  const visibleSites = useMemo(() => getVisibleSites(sites, currentUser, userScope), [sites, currentUser, userScope]);
   const canCreate = hasPermission(currentUser, 'tasks.create');
   const canEdit = hasPermission(currentUser, 'tasks.edit');
 
@@ -89,6 +132,9 @@ export function CalendarView() {
   }, [globalRules?.workdayStartHour, globalRules?.workdayEndHour]);
 
   const [scale, setScale] = useState<CalendarScale>('month');
+  const [calendarMode, setCalendarMode] = useState<CalendarMode>('operations');
+  const [siteFilter, setSiteFilter] = useState('all');
+  const [scopeFilter, setScopeFilter] = useState<'all' | WorkflowScope>('all');
   const [currentDate, setCurrentDate] = useState(new Date());
   const [sideOpen, setSideOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -137,10 +183,52 @@ export function CalendarView() {
   const weekLabels = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 
   const scopedObjectives = useMemo(() => {
-    return (objectives || []).filter(
-      (t) => t.type !== 'Consultation Fournisseur' && canViewObjective(t, currentUser, userScope)
-    );
-  }, [objectives, currentUser, userScope]);
+    return (objectives || []).filter((t) => {
+      if (t.type === 'Consultation Fournisseur') return false;
+      if (!canViewObjective(t, currentUser, userScope)) return false;
+      if (siteFilter !== 'all' && t.siteId !== siteFilter) return false;
+      if (scopeFilter !== 'all' && resolveObjectiveScope(t, workflowTemplates) !== scopeFilter) return false;
+      return true;
+    });
+  }, [objectives, currentUser, userScope, siteFilter, scopeFilter, workflowTemplates]);
+
+  const milestones = useMemo<CalendarMilestone[]>(() => {
+    const list: CalendarMilestone[] = [];
+    for (const obj of scopedObjectives) {
+      const steps =
+        obj.blocks && obj.blocks.length > 0 ? obj.blocks.flatMap((b) => b.tasks || []) : obj.workflow || [];
+      for (const step of steps) {
+        if (!safeParseDate(step.dueDate)) continue;
+        list.push({
+          id: `${obj.id}__${step.id}`,
+          stepId: step.id,
+          title: step.title,
+          dueDate: step.dueDate!,
+          category: step.category || step.type,
+          serviceRole: step.serviceRole,
+          status: step.status,
+          waitingThirdParty: step.waitingThirdParty,
+          parentObjective: obj
+        });
+      }
+    }
+    return list.sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
+  }, [scopedObjectives]);
+
+  const milestonesByDayStr = useMemo(() => {
+    const map: Record<string, CalendarMilestone[]> = {};
+    milestones.forEach((m) => {
+      const parsed = safeParseDate(m.dueDate);
+      if (!parsed) return;
+      const dayStr = format(parsed, 'yyyy-MM-dd');
+      if (!map[dayStr]) map[dayStr] = [];
+      map[dayStr].push(m);
+    });
+    return map;
+  }, [milestones]);
+
+  const getDayMilestones = (day: Date) => milestonesByDayStr[format(day, 'yyyy-MM-dd')] || [];
+  const activeCalendarFilterCount = (siteFilter !== 'all' ? 1 : 0) + (scopeFilter !== 'all' ? 1 : 0);
 
   const { objectivesOfTheDay, importantDeadlines, agendaSorted } = useMemo(() => {
     const rightNow = new Date();
@@ -251,12 +339,39 @@ export function CalendarView() {
               <PanelLeftOpen className="h-4 w-4 text-emerald-500" aria-hidden="true" />
             )}
             <span className="hidden sm:inline">Mini-calendrier</span>
-            {importantDeadlines.length > 0 && (
-              <Badge variant="warning" className="px-1.5 py-0 text-[10px] tabular-nums">
-                {importantDeadlines.length}
+            {(importantDeadlines.length > 0 || activeCalendarFilterCount > 0) && (
+              <Badge variant={activeCalendarFilterCount > 0 ? 'success' : 'warning'} className="px-1.5 py-0 text-[10px] tabular-nums">
+                {activeCalendarFilterCount > 0 ? `${activeCalendarFilterCount} filtre` : importantDeadlines.length}
               </Badge>
             )}
           </button>
+
+          {/* Operations vs Step Milestones Switcher */}
+          <div className="liquid-pill inline-flex rounded-xl p-1" role="group" aria-label="Granularité calendrier">
+            <button
+              type="button"
+              onClick={() => setCalendarMode('operations')}
+              className={`min-h-[34px] cursor-pointer rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                calendarMode === 'operations'
+                  ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs'
+                  : 'text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              Opérations
+            </button>
+            <button
+              type="button"
+              onClick={() => setCalendarMode('milestones')}
+              className={`inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                calendarMode === 'milestones'
+                  ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs'
+                  : 'text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+              Jalons ({milestones.length})
+            </button>
+          </div>
 
           {/* Scale Switcher: Jour / Semaine / Mois / Planning */}
           <div className="liquid-pill inline-flex rounded-xl p-1" role="group" aria-label="Échelle du calendrier">
@@ -338,6 +453,8 @@ export function CalendarView() {
                   {monthDays.map((day) => {
                     const dayKey = format(day, 'yyyy-MM-dd');
                     const dayTasks = getDayObjectives(day);
+                    const dayMilestones = getDayMilestones(day);
+                    const dayCount = calendarMode === 'milestones' ? dayMilestones.length : dayTasks.length;
                     const inMonth = isSameMonth(day, monthStart);
                     const today = isToday(day);
                     const isDropTarget = dragOverDateKey === dayKey;
@@ -346,12 +463,14 @@ export function CalendarView() {
                       <div
                         key={dayKey}
                         onDragOver={(e) => {
-                          if (!canEdit) return;
+                          if (!canEdit || calendarMode === 'milestones') return;
                           e.preventDefault();
                           if (dragOverDateKey !== dayKey) setDragOverDateKey(dayKey);
                         }}
                         onDragLeave={() => setDragOverDateKey(null)}
-                        onDrop={(e) => handleDropOnDay(e, day)}
+                        onDrop={(e) => {
+                          if (calendarMode === 'operations') handleDropOnDay(e, day);
+                        }}
                         onClick={() => {
                           if (canCreate) setCreateDueDate(dayKey);
                         }}
@@ -371,36 +490,68 @@ export function CalendarView() {
                           >
                             {format(day, 'd')}
                           </span>
-                          {dayTasks.length > 0 && (
+                          {dayCount > 0 && (
                             <span className="text-[10px] font-medium text-slate-400 tabular-nums">
-                              {dayTasks.length}
+                              {dayCount}
                             </span>
                           )}
                         </div>
 
                         <div className="space-y-1">
-                          {dayTasks.slice(0, 3).map((obj) => (
-                            <button
-                              key={obj.id}
-                              type="button"
-                              draggable={canEdit && !isObjectiveLockedTerminal(obj.status)}
-                              onDragStart={(e) => {
-                                e.stopPropagation();
-                                e.dataTransfer.setData('text/plain', obj.id);
-                              }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setPreviewTask(obj);
-                              }}
-                              className={`block w-full cursor-pointer truncate rounded-md px-2 py-1 text-left text-[11px] font-medium transition-colors ${getEventAccentClasses(obj)}`}
-                            >
-                              {obj.title}
-                            </button>
-                          ))}
-                          {dayTasks.length > 3 && (
-                            <p className="px-1 text-[10px] font-medium text-slate-400 tabular-nums">
-                              +{dayTasks.length - 3} autres
-                            </p>
+                          {calendarMode === 'operations' ? (
+                            <>
+                              {dayTasks.slice(0, 3).map((obj) => (
+                                <button
+                                  key={obj.id}
+                                  type="button"
+                                  draggable={canEdit && !isObjectiveLockedTerminal(obj.status)}
+                                  onDragStart={(e) => {
+                                    e.stopPropagation();
+                                    e.dataTransfer.setData('text/plain', obj.id);
+                                  }}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setPreviewTask(obj);
+                                  }}
+                                  className={`flex w-full cursor-pointer items-center gap-1 truncate rounded-md px-2 py-1 text-left text-[11px] font-medium transition-colors ${getEventAccentClasses(obj)}`}
+                                >
+                                  {isObjectivePaused(obj) && (
+                                    <PauseCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                  )}
+                                  <span className="truncate">{obj.title}</span>
+                                </button>
+                              ))}
+                              {dayTasks.length > 3 && (
+                                <p className="px-1 text-[10px] font-medium text-slate-400 tabular-nums">
+                                  +{dayTasks.length - 3} autres
+                                </p>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              {dayMilestones.slice(0, 3).map((m) => (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setPreviewTask(m.parentObjective);
+                                  }}
+                                  title={`${m.category} · ${m.title} (${m.parentObjective.title})`}
+                                  className={`flex w-full cursor-pointer items-center gap-1 truncate rounded-md px-2 py-1 text-left text-[11px] font-medium transition-colors ${getMilestoneAccentClasses(m)}`}
+                                >
+                                  {m.status === 'En attente tiers' && (
+                                    <PauseCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                  )}
+                                  <span className="truncate">{m.title}</span>
+                                </button>
+                              ))}
+                              {dayMilestones.length > 3 && (
+                                <p className="px-1 text-[10px] font-medium text-slate-400 tabular-nums">
+                                  +{dayMilestones.length - 3} jalons
+                                </p>
+                              )}
+                            </>
                           )}
                         </div>
                       </div>
@@ -442,36 +593,60 @@ export function CalendarView() {
                   {weekDaysRange.map((day) => {
                     const dayKey = format(day, 'yyyy-MM-dd');
                     const dayTasks = getDayObjectives(day);
+                    const dayMilestones = getDayMilestones(day);
                     return (
                       <div
                         key={dayKey}
                         onDragOver={(e) => {
-                          if (!canEdit) return;
+                          if (!canEdit || calendarMode === 'milestones') return;
                           e.preventDefault();
                           setDragOverDateKey(dayKey);
                         }}
                         onDragLeave={() => setDragOverDateKey(null)}
-                        onDrop={(e) => handleDropOnDay(e, day)}
+                        onDrop={(e) => {
+                          if (calendarMode === 'operations') handleDropOnDay(e, day);
+                        }}
                         onClick={() => canCreate && setCreateDueDate(dayKey)}
                         className={`min-h-[68px] space-y-1 border-l border-[var(--surface-hairline)] p-1.5 transition-colors ${
                           dragOverDateKey === dayKey ? 'bg-emerald-500/12' : ''
                         } ${canCreate ? 'cursor-pointer hover:bg-[var(--surface-subtle)]' : ''}`}
                       >
-                        {dayTasks.map((obj) => (
-                          <button
-                            key={obj.id}
-                            type="button"
-                            draggable={canEdit && !isObjectiveLockedTerminal(obj.status)}
-                            onDragStart={(e) => e.dataTransfer.setData('text/plain', obj.id)}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setPreviewTask(obj);
-                            }}
-                            className={`block w-full cursor-pointer truncate rounded-md px-1.5 py-1 text-left text-[11px] font-medium ${getEventAccentClasses(obj)}`}
-                          >
-                            {obj.title}
-                          </button>
-                        ))}
+                        {calendarMode === 'operations'
+                          ? dayTasks.map((obj) => (
+                              <button
+                                key={obj.id}
+                                type="button"
+                                draggable={canEdit && !isObjectiveLockedTerminal(obj.status)}
+                                onDragStart={(e) => e.dataTransfer.setData('text/plain', obj.id)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPreviewTask(obj);
+                                }}
+                                className={`flex w-full cursor-pointer items-center gap-1 truncate rounded-md px-1.5 py-1 text-left text-[11px] font-medium ${getEventAccentClasses(obj)}`}
+                              >
+                                {isObjectivePaused(obj) && (
+                                  <PauseCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                )}
+                                <span className="truncate">{obj.title}</span>
+                              </button>
+                            ))
+                          : dayMilestones.map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPreviewTask(m.parentObjective);
+                                }}
+                                title={`${m.category} · ${m.title} (${m.parentObjective.title})`}
+                                className={`flex w-full cursor-pointer items-center gap-1 truncate rounded-md px-1.5 py-1 text-left text-[11px] font-medium ${getMilestoneAccentClasses(m)}`}
+                              >
+                                {m.status === 'En attente tiers' && (
+                                  <PauseCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                )}
+                                <span className="truncate">{m.title}</span>
+                              </button>
+                            ))}
                       </div>
                     );
                   })}
@@ -518,25 +693,59 @@ export function CalendarView() {
               <div className="flex flex-1 flex-col p-5">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    Opérations planifiées ce jour ({getDayObjectives(currentDate).length})
+                    {calendarMode === 'milestones'
+                      ? `Jalons d’étapes prévus ce jour (${getDayMilestones(currentDate).length})`
+                      : `Opérations planifiées ce jour (${getDayObjectives(currentDate).length})`}
                   </span>
                 </div>
 
                 <div className="mb-5 space-y-2">
-                  {getDayObjectives(currentDate).length === 0 ? (
+                  {calendarMode === 'operations' ? (
+                    getDayObjectives(currentDate).length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-[var(--surface-hairline-strong)] p-6 text-center text-xs text-slate-400">
+                        Aucune échéance prévue le {format(currentDate, 'd MMMM yyyy', { locale: fr })}.
+                      </div>
+                    ) : (
+                      getDayObjectives(currentDate).map((obj) => (
+                        <button
+                          key={obj.id}
+                          type="button"
+                          onClick={() => setPreviewTask(obj)}
+                          className={`flex w-full cursor-pointer items-center justify-between rounded-xl p-3 text-left ${getEventAccentClasses(obj)}`}
+                        >
+                          <span className="flex items-center gap-2 text-sm font-semibold">
+                            {isObjectivePaused(obj) && <PauseCircle className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                            {obj.title}
+                          </span>
+                          <Badge variant="outline">{obj.status}</Badge>
+                        </button>
+                      ))
+                    )
+                  ) : getDayMilestones(currentDate).length === 0 ? (
                     <div className="rounded-xl border border-dashed border-[var(--surface-hairline-strong)] p-6 text-center text-xs text-slate-400">
-                      Aucune échéance prévue le {format(currentDate, 'd MMMM yyyy', { locale: fr })}.
+                      Aucun jalon d’étape prévu le {format(currentDate, 'd MMMM yyyy', { locale: fr })}.
                     </div>
                   ) : (
-                    getDayObjectives(currentDate).map((obj) => (
+                    getDayMilestones(currentDate).map((m) => (
                       <button
-                        key={obj.id}
+                        key={m.id}
                         type="button"
-                        onClick={() => setPreviewTask(obj)}
-                        className={`flex w-full cursor-pointer items-center justify-between rounded-xl p-3 text-left ${getEventAccentClasses(obj)}`}
+                        onClick={() => setPreviewTask(m.parentObjective)}
+                        className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl p-3 text-left ${getMilestoneAccentClasses(m)}`}
                       >
-                        <span className="text-sm font-semibold">{obj.title}</span>
-                        <Badge variant="outline">{obj.status}</Badge>
+                        <div className="min-w-0">
+                          <p className="flex items-center gap-1.5 text-sm font-semibold">
+                            {m.status === 'En attente tiers' && (
+                              <PauseCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            )}
+                            <span className="truncate">{m.title}</span>
+                          </p>
+                          <p className="mt-0.5 truncate text-xs opacity-80">
+                            {m.category}
+                            {m.serviceRole ? ` · ${m.serviceRole}` : ''} · {m.parentObjective.title}
+                          </p>
+                        </div>
+                        <Badge variant="outline">{m.status}</Badge>
                       </button>
                     ))
                   )}
@@ -575,41 +784,86 @@ export function CalendarView() {
             {/* VIEW 4: AGENDA / PLANNING */}
             {scale === 'agenda' && (
               <div className="divide-y divide-[var(--surface-hairline)] p-4">
-                {agendaSorted.length === 0 ? (
+                {calendarMode === 'operations' ? (
+                  agendaSorted.length === 0 ? (
+                    <div className="py-16 text-center text-sm text-slate-400">
+                      Aucune opération planifiée dans votre périmètre.
+                    </div>
+                  ) : (
+                    agendaSorted.map((obj) => {
+                      const site = sites.find((s) => s.id === obj.siteId);
+                      const assignee = users.find((u) => u.id === obj.assigneeId);
+                      return (
+                        <button
+                          key={obj.id}
+                          type="button"
+                          onClick={() => setPreviewTask(obj)}
+                          className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl px-3 py-3.5 text-left transition-colors hover:bg-[var(--surface-subtle)]"
+                        >
+                          <div className="flex items-center gap-4">
+                            <div className="w-24 shrink-0 text-xs font-semibold text-slate-300 tabular-nums">
+                              {format(parseISO(obj.dueDate), 'dd MMM yyyy', { locale: fr })}
+                            </div>
+                            <div className={`rounded-lg px-3 py-1.5 ${getEventAccentClasses(obj)}`}>
+                              <p className="flex items-center gap-1.5 text-sm font-semibold">
+                                {isObjectivePaused(obj) && (
+                                  <PauseCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                )}
+                                {obj.title}
+                              </p>
+                              <p className="text-[11px] opacity-80">
+                                {site?.name || '—'} · {assignee?.name || 'Non assigné'}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Badge variant="outline">{obj.status}</Badge>
+                            <Badge variant={obj.priority === 'Urgent' ? 'destructive' : obj.priority === 'Haute' ? 'warning' : 'secondary'}>
+                              {obj.priority}
+                            </Badge>
+                          </div>
+                        </button>
+                      );
+                    })
+                  )
+                ) : milestones.length === 0 ? (
                   <div className="py-16 text-center text-sm text-slate-400">
-                    Aucune opération planifiée dans votre périmètre.
+                    Aucun jalon d’étape planifié sur les filtres actifs.
                   </div>
                 ) : (
-                  agendaSorted.map((obj) => {
-                    const site = sites.find((s) => s.id === obj.siteId);
-                    const assignee = users.find((u) => u.id === obj.assigneeId);
-                    return (
-                      <button
-                        key={obj.id}
-                        type="button"
-                        onClick={() => setPreviewTask(obj)}
-                        className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 py-3.5 text-left transition-colors hover:bg-[var(--surface-subtle)] px-3 rounded-xl"
-                      >
-                        <div className="flex items-center gap-4">
-                          <div className="w-24 shrink-0 text-xs font-semibold text-slate-300 tabular-nums">
-                            {format(parseISO(obj.dueDate), 'dd MMM yyyy', { locale: fr })}
-                          </div>
-                          <div className={`rounded-lg px-3 py-1.5 ${getEventAccentClasses(obj)}`}>
-                            <p className="text-sm font-semibold">{obj.title}</p>
-                            <p className="text-[11px] opacity-80">
-                              {site?.name || '—'} · {assignee?.name || 'Non assigné'}
-                            </p>
-                          </div>
+                  milestones.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setPreviewTask(m.parentObjective)}
+                      className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl px-3 py-3.5 text-left transition-colors hover:bg-[var(--surface-subtle)]"
+                    >
+                      <div className="flex items-center gap-4">
+                        <div className="w-28 shrink-0 text-xs font-semibold text-slate-300 tabular-nums">
+                          {format(parseISO(m.dueDate), 'dd MMM · HH:mm', { locale: fr })}
                         </div>
-                        <div className="flex items-center gap-2">
-                          <Badge variant="outline">{obj.status}</Badge>
-                          <Badge variant={obj.priority === 'Urgent' ? 'destructive' : obj.priority === 'Haute' ? 'warning' : 'secondary'}>
-                            {obj.priority}
-                          </Badge>
+                        <div className={`rounded-lg px-3 py-1.5 ${getMilestoneAccentClasses(m)}`}>
+                          <p className="flex items-center gap-1.5 text-sm font-semibold">
+                            {m.status === 'En attente tiers' && (
+                              <PauseCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            )}
+                            {m.title}
+                          </p>
+                          <p className="text-[11px] opacity-80">
+                            {m.category}
+                            {m.serviceRole ? ` · ${m.serviceRole}` : ''} · {m.parentObjective.title}
+                          </p>
                         </div>
-                      </button>
-                    );
-                  })
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline">
+                          {m.status === 'En attente tiers'
+                            ? `Attente ${m.waitingThirdParty || 'tiers'}`
+                            : m.status}
+                        </Badge>
+                      </div>
+                    </button>
+                  ))
                 )}
               </div>
             )}
@@ -631,6 +885,64 @@ export function CalendarView() {
         subtitle="Navigation rapide et échéances urgentes sans réduire la grille"
         bodyClassName="p-5 space-y-4"
       >
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Filtres calendrier
+            </CardTitle>
+            {activeCalendarFilterCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSiteFilter('all');
+                  setScopeFilter('all');
+                }}
+                className="cursor-pointer text-[11px] font-medium text-emerald-600 hover:underline"
+              >
+                Réinitialiser
+              </button>
+            )}
+          </CardHeader>
+          <CardContent className="space-y-3 pt-1">
+            <div className="space-y-1">
+              <label htmlFor="calendar-filter-scope" className="text-[11px] font-semibold text-slate-300">
+                Périmètre métier
+              </label>
+              <select
+                id="calendar-filter-scope"
+                value={scopeFilter}
+                onChange={(e) => setScopeFilter(e.target.value as 'all' | WorkflowScope)}
+                className="liquid-input h-9 w-full cursor-pointer rounded-xl px-3 text-xs"
+              >
+                <option value="all">Tous périmètres</option>
+                <option value="ACHATS LOCAUX">Achats Locaux</option>
+                <option value="COMEX">COMEX</option>
+                <option value="TRANSVERSAL">Transversal</option>
+              </select>
+            </div>
+            {visibleSites.length > 0 && (
+              <div className="space-y-1">
+                <label htmlFor="calendar-filter-site" className="text-[11px] font-semibold text-slate-300">
+                  Site d’exploitation
+                </label>
+                <select
+                  id="calendar-filter-site"
+                  value={siteFilter}
+                  onChange={(e) => setSiteFilter(e.target.value)}
+                  className="liquid-input h-9 w-full cursor-pointer rounded-xl px-3 text-xs"
+                >
+                  <option value="all">Tous mes sites ({visibleSites.length})</option>
+                  {visibleSites.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-xs font-semibold capitalize text-slate-100">
@@ -663,7 +975,8 @@ export function CalendarView() {
             </div>
             <div className="grid grid-cols-7 gap-0.5 text-center">
               {monthDays.map((d) => {
-                const hasItems = getDayObjectives(d).length > 0;
+                const hasItems =
+                  calendarMode === 'milestones' ? getDayMilestones(d).length > 0 : getDayObjectives(d).length > 0;
                 const selected = isSameDay(d, currentDate);
                 const today = isToday(d);
                 return (

@@ -508,7 +508,7 @@ export function NewTaskModal({
         className="liquid-glass-strong flex h-full w-full flex-col overflow-hidden rounded-2xl shadow-2xl animate-in zoom-in-98 duration-200"
       >
         {/* Top Studio Bar */}
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--surface-hairline)] bg-[var(--surface-glass)] px-5 py-3.5">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--surface-hairline)] bg-[var(--surface-glass)] px-5 py-3.5 pr-28 sm:pr-32">
           <div className="flex min-w-0 items-center gap-3.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/14 text-emerald-600">
               <Zap className="h-5 w-5" aria-hidden="true" />

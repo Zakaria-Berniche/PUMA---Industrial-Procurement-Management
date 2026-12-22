@@ -16,8 +16,15 @@ import {
   isObjectiveLaunched,
   isObjectiveLockedTerminal
 } from '../lib/workflowStateMachine';
-import { computeSequentialStepSchedule, evaluateStepSla } from '../lib/slaUtils';
+import {
+  computeSequentialStepSchedule,
+  evaluateObjectiveSla,
+  evaluateStepSla,
+  resolveObjectiveScope
+} from '../lib/slaUtils';
 import { TemplateLibraryDrawer } from '../components/TemplateLibraryDrawer';
+import { PerformanceDashboard } from '../components/PerformanceDashboard';
+import { PerformanceInsights } from '../components/admin/PerformanceInsights';
 import type jsPDF from 'jspdf';
 import { Dashboard } from '../pages/Dashboard';
 import { Tasks } from '../pages/Tasks';
@@ -173,12 +180,16 @@ describe('Store hydration & 6-module UI smoke tests', () => {
       assigneeFilter: 'all',
       priorityFilter: 'all',
       tagFilter: 'all',
+      scopeFilter: 'all',
       hideEmptyColumns: false
     });
     expect(merged.tasksFilters).toEqual({
       statusFilter: 'En cours',
       siteFilter: 'all',
-      priorityFilter: 'all'
+      priorityFilter: 'all',
+      scopeFilter: 'all',
+      assigneeFilter: 'all',
+      slaFilter: 'all'
     });
     expect(merged.dashboardPeriod).toBe('30d');
     expect(Array.isArray(merged.dashboardWidgetOrder)).toBe(true);
@@ -486,5 +497,117 @@ describe('Store hydration & 6-module UI smoke tests', () => {
     expect(onSelectTemplate).toHaveBeenCalledTimes(1);
     expect(onSelectTemplate.mock.calls[0][0].code).toBe('CMX-IMP-07');
     unmount();
+  });
+
+  it('displays Bloqué & En retard cards in Kanban, enforces Responsable Local scope in Performance, and computes objective SLA/scope', () => {
+    const blockedOp: Objective = {
+      ...MOCK_OBJECTIVES[0],
+      id: 'obj-blocked',
+      title: 'Dossier import bloqué douane',
+      department: 'COMEX',
+      status: 'Bloqué',
+      siteId: 's-1',
+      workflowTemplateId: 'wt_cmx_imp_07',
+      quoteAmount: 250000,
+      currency: 'EUR',
+      workflow: [
+        {
+          id: 'st-pause',
+          title: 'Dédouanement D10',
+          category: 'Logistique',
+          type: 'Logistique',
+          status: 'En attente tiers',
+          waitingThirdParty: 'Douane',
+          slaHours: 96,
+          slaPausedAt: new Date(Date.now() - 3_600_000 * 5).toISOString(),
+          isValidationRequired: false,
+          microSteps: [],
+          order: 0
+        }
+      ],
+      blocks: []
+    };
+
+    const overdueOp: Objective = {
+      ...MOCK_OBJECTIVES[1],
+      id: 'obj-overdue',
+      title: 'Achat urgent en retard site 2',
+      status: 'En retard',
+      siteId: 's-2',
+      workflowTemplateId: 'wt_loc_urg_03'
+    };
+
+    // 1. SLA & scope helpers
+    expect(resolveObjectiveScope(blockedOp)).toBe('COMEX');
+    expect(resolveObjectiveScope(overdueOp)).toBe('ACHATS LOCAUX');
+    expect(resolveObjectiveScope(MOCK_OBJECTIVES[0])).toBe('TRANSVERSAL');
+
+    const pausedSummary = evaluateObjectiveSla(blockedOp, Date.now());
+    expect(pausedSummary.level).toBe('paused');
+    expect(pausedSummary.waitingThirdParty).toBe('Douane');
+    expect(pausedSummary.totalPausedMs).toBeGreaterThan(0);
+
+    // 2. Kanban must visibly display Bloqué & En retard operations (no longer silently dropped)
+    useStore.setState({
+      isAuthenticated: true,
+      currentUser: MOCK_ADMIN,
+      users: [MOCK_ADMIN],
+      sites: MOCK_SITES,
+      objectives: [blockedOp, overdueOp]
+    });
+
+    const { getByText: getKanbanText, unmount: unmountKanban } = render(
+      <MemoryRouter>
+        <Kanban />
+      </MemoryRouter>
+    );
+    expect(getKanbanText('Dossier import bloqué douane')).toBeInTheDocument();
+    expect(getKanbanText('Achat urgent en retard site 2')).toBeInTheDocument();
+    unmountKanban();
+
+    // 3. Responsable Local scope isolation in PerformanceDashboard & PerformanceInsights (must NOT leak s-2)
+    const localManager: User = {
+      ...MOCK_ADMIN,
+      id: 'u-local-1',
+      name: 'Manager Oran',
+      role: 'Responsable Local',
+      siteId: 's-1',
+      siteIds: ['s-1']
+    };
+    useStore.setState({
+      currentUser: localManager,
+      users: [MOCK_ADMIN, localManager],
+      sites: MOCK_SITES,
+      objectives: [blockedOp, overdueOp]
+    });
+
+    const { getByText: getPerfText, queryByText: queryPerfText, unmount: unmountPerf } = render(
+      <MemoryRouter>
+        <PerformanceDashboard />
+        <PerformanceInsights />
+      </MemoryRouter>
+    );
+    expect(getPerfText('Usine Oran')).toBeInTheDocument();
+    expect(getPerfText('1/1 stables')).toBeInTheDocument();
+    expect(getPerfText('1 site(s)')).toBeInTheDocument();
+    expect(queryPerfText('Usine Alger')).toBeNull();
+    expect(queryPerfText('1.2x')).toBeNull();
+    unmountPerf();
+
+    // 4. Dashboard quick-closure opens ConfirmDialog before irreversible Terminé transition
+    useStore.setState({
+      currentUser: MOCK_ADMIN,
+      objectives: [blockedOp]
+    });
+    const { getByRole: getDashRole, getByText: getDashText, unmount: unmountDash } = render(
+      <MemoryRouter>
+        <Dashboard />
+      </MemoryRouter>
+    );
+    expect(getDashText(/En attente tiers/i)).toBeInTheDocument();
+    expect(getDashText(/Volume engagé actif/i)).toBeInTheDocument();
+    fireEvent.click(getDashRole('button', { name: 'Clôturer' }));
+    expect(getDashText(/Clôturer définitivement cette opération/i)).toBeInTheDocument();
+    unmountDash();
   });
 });

@@ -3,9 +3,10 @@ import { Search, CornerDownLeft, Sparkles, PanelLeft, Eye, HelpCircle } from 'lu
 import { useStore } from '../store/useStore';
 import { useNavigate } from 'react-router-dom';
 import { canViewObjective } from '../lib/scope';
+import { NewTaskModal } from './NewTaskModal';
 
 interface CommandItem {
-  type: 'action' | 'page' | 'task' | 'user';
+  type: 'action' | 'page' | 'task' | 'template' | 'user';
   label: string;
   subtitle?: string;
   run: () => void;
@@ -15,10 +16,12 @@ export function GlobalSearch() {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [launchTemplateId, setLaunchTemplateId] = useState<string | null>(null);
 
   const {
     objectives,
     users,
+    workflowTemplates,
     currentUser,
     hasPermission,
     getScope,
@@ -121,6 +124,25 @@ export function GlobalSearch() {
         run: () => navigate(`/tasks?taskId=${o.id}`)
       }));
 
+    const templates: CommandItem[] = hasPermission(currentUser, 'tasks.create')
+      ? (workflowTemplates || [])
+          .filter(
+            (tpl) =>
+              !q ||
+              (tpl.code || '').toLowerCase().includes(q) ||
+              tpl.name.toLowerCase().includes(q) ||
+              (tpl.scope || '').toLowerCase().includes(q) ||
+              (tpl.description || '').toLowerCase().includes(q)
+          )
+          .slice(0, q ? 8 : 4)
+          .map((tpl) => ({
+            type: 'template',
+            label: tpl.code ? `${tpl.code} — ${tpl.name}` : tpl.name,
+            subtitle: `${tpl.scope || 'ACHATS LOCAUX'} · ${tpl.estimatedTotalSlaHours || 0}h SLA · Nouveau depuis modèle`,
+            run: () => setLaunchTemplateId(tpl.id)
+          }))
+      : [];
+
     const usrs: CommandItem[] = (users || [])
       .filter((u) => !q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
       .slice(0, 4)
@@ -131,11 +153,12 @@ export function GlobalSearch() {
         run: () => navigate('/profile')
       }));
 
-    return [...pages, ...objs, ...quickActions, ...usrs];
+    return [...pages, ...objs, ...templates, ...quickActions, ...usrs];
   }, [
     query,
     objectives,
     users,
+    workflowTemplates,
     currentUser,
     hasPermission,
     userScope,
@@ -172,99 +195,111 @@ export function GlobalSearch() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, selectedIndex, allItems]);
 
-  if (!isOpen) return null;
-
   const badgeForType = (type: CommandItem['type']) => {
     if (type === 'page') return { label: 'Page', cls: 'bg-blue-500/12 text-blue-700' };
     if (type === 'task') return { label: 'Opération', cls: 'bg-emerald-500/12 text-emerald-700' };
+    if (type === 'template') return { label: 'Modèle', cls: 'bg-teal-500/14 text-teal-700' };
     if (type === 'action') return { label: 'Action', cls: 'bg-amber-500/12 text-amber-700' };
     return { label: 'Membre', cls: 'bg-purple-500/12 text-purple-700' };
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Palette de commandes et recherche PUMA"
-      className="fixed inset-0 z-[90] flex items-start justify-center bg-black/45 px-4 pt-[12vh] backdrop-blur-md animate-in fade-in duration-150"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) setIsOpen(false);
-      }}
-    >
-      <div className="liquid-glass-strong relative w-full max-w-xl overflow-hidden rounded-2xl shadow-2xl animate-in zoom-in-95 duration-150">
-        <div className="flex items-center gap-3 border-b border-[var(--surface-hairline)] px-4 py-3.5">
-          <Search className="h-5 w-5 shrink-0 text-emerald-500" aria-hidden="true" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Aller à une page, chercher une opération ou lancer une action…"
-            aria-label="Rechercher dans PUMA"
-            className="w-full border-none bg-transparent text-sm text-slate-50 placeholder:text-slate-400 focus:outline-none sm:text-base"
-            autoFocus
-          />
-          <kbd className="select-none rounded-md border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-[11px] text-slate-400">
-            ESC
-          </kbd>
-        </div>
-
-        <div className="max-h-[380px] space-y-1 overflow-y-auto p-2 custom-scrollbar">
-          {allItems.length === 0 ? (
-            <div className="py-10 text-center text-sm text-slate-400">
-              Aucun résultat pour « {query} »
+    <>
+      {isOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Palette de commandes et recherche PUMA"
+          className="fixed inset-0 z-[90] flex items-start justify-center bg-slate-900/35 px-4 pt-[12vh] backdrop-blur-md animate-in fade-in duration-150"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsOpen(false);
+          }}
+        >
+          <div className="liquid-glass-strong relative w-full max-w-xl overflow-hidden rounded-2xl shadow-2xl animate-in zoom-in-95 duration-150">
+            <div className="flex items-center gap-3 border-b border-[var(--surface-hairline)] px-4 py-3.5">
+              <Search className="h-5 w-5 shrink-0 text-emerald-500" aria-hidden="true" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Aller à une page, chercher une opération ou un modèle (LOC / COMEX)…"
+                aria-label="Rechercher dans PUMA"
+                className="w-full border-none bg-transparent text-sm text-slate-50 placeholder:text-slate-400 focus:outline-none sm:text-base"
+                autoFocus
+              />
+              <kbd className="select-none rounded-md border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-[11px] text-slate-400">
+                ESC
+              </kbd>
             </div>
-          ) : (
-            allItems.map((item, idx) => {
-              const isSelected = idx === selectedIndex;
-              const meta = badgeForType(item.type);
-              return (
-                <button
-                  key={`${item.type}-${item.label}-${idx}`}
-                  type="button"
-                  onMouseEnter={() => setSelectedIndex(idx)}
-                  onClick={() => {
-                    item.run();
-                    setIsOpen(false);
-                    setQuery('');
-                  }}
-                  className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors ${
-                    isSelected
-                      ? 'bg-emerald-500/14 text-emerald-700 ring-1 ring-emerald-500/25'
-                      : 'text-slate-200 hover:bg-[var(--surface-subtle)] hover:text-slate-50'
-                  }`}
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${meta.cls}`}>
-                      {meta.label}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{item.label}</p>
-                      {item.subtitle && <p className="truncate text-[11px] text-slate-400">{item.subtitle}</p>}
-                    </div>
-                  </div>
-                  {isSelected && <CornerDownLeft className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />}
-                </button>
-              );
-            })
-          )}
-        </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-4 py-2 text-[11px] text-slate-400">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1">
-              <Sparkles className="h-3 w-3 text-emerald-500" aria-hidden="true" />
-              ↑↓ Naviguer
-            </span>
-            <span>↵ Exécuter</span>
-            <span>Échap Fermer</span>
-          </div>
-          <div className="hidden items-center gap-2 sm:flex">
-            <PanelLeft className="h-3 w-3" aria-hidden="true" />
-            <Eye className="h-3 w-3" aria-hidden="true" />
-            <HelpCircle className="h-3 w-3" aria-hidden="true" />
+            <div className="max-h-[380px] space-y-1 overflow-y-auto p-2 custom-scrollbar">
+              {allItems.length === 0 ? (
+                <div className="py-10 text-center text-sm text-slate-400">
+                  Aucun résultat pour « {query} »
+                </div>
+              ) : (
+                allItems.map((item, idx) => {
+                  const isSelected = idx === selectedIndex;
+                  const meta = badgeForType(item.type);
+                  return (
+                    <button
+                      key={`${item.type}-${item.label}-${idx}`}
+                      type="button"
+                      onMouseEnter={() => setSelectedIndex(idx)}
+                      onClick={() => {
+                        item.run();
+                        setIsOpen(false);
+                        setQuery('');
+                      }}
+                      className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors ${
+                        isSelected
+                          ? 'bg-emerald-500/14 text-emerald-700 ring-1 ring-emerald-500/25'
+                          : 'text-slate-200 hover:bg-[var(--surface-subtle)] hover:text-slate-50'
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${meta.cls}`}>
+                          {meta.label}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-medium">{item.label}</p>
+                          {item.subtitle && <p className="truncate text-[11px] text-slate-400">{item.subtitle}</p>}
+                        </div>
+                      </div>
+                      {isSelected && <CornerDownLeft className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-4 py-2 text-[11px] text-slate-400">
+              <div className="flex items-center gap-3">
+                <span className="inline-flex items-center gap-1">
+                  <Sparkles className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+                  ↑↓ Naviguer
+                </span>
+                <span>↵ Exécuter</span>
+                <span>Échap Fermer</span>
+              </div>
+              <div className="hidden items-center gap-2 sm:flex">
+                <PanelLeft className="h-3 w-3" aria-hidden="true" />
+                <Eye className="h-3 w-3" aria-hidden="true" />
+                <HelpCircle className="h-3 w-3" aria-hidden="true" />
+              </div>
+            </div>
           </div>
         </div>
-      </div>
-    </div>
+      )}
+
+      {launchTemplateId && (
+        <NewTaskModal
+          key={launchTemplateId}
+          isOpen
+          initialTemplateId={launchTemplateId}
+          onClose={() => setLaunchTemplateId(null)}
+        />
+      )}
+    </>
   );
 }

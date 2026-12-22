@@ -12,6 +12,8 @@ export interface DrawerProps {
   footer?: React.ReactNode;
   size?: 'md' | 'lg' | 'xl' | '2xl';
   zIndexClass?: string;
+  /** Reserves top-right clearance for the always-on-top Help button (true by default for drawers below z-[125]). */
+  reserveHelpClearance?: boolean;
   className?: string;
   bodyClassName?: string;
   children: React.ReactNode;
@@ -39,11 +41,13 @@ export function Drawer({
   footer,
   size = 'lg',
   zIndexClass = 'z-50',
+  reserveHelpClearance,
   className,
   bodyClassName,
   children
 }: DrawerProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const shouldReserveHelp = reserveHelpClearance ?? zIndexClass !== 'z-[125]';
 
   useEffect(() => {
     if (!isOpen) return;
@@ -98,7 +102,12 @@ export function Drawer({
         )}
       >
         {(title || headerLeft || headerRight) && (
-          <div className="flex shrink-0 items-center justify-between gap-4 border-b border-[var(--surface-hairline)] px-6 py-4">
+          <div
+            className={cn(
+              'flex shrink-0 items-center justify-between gap-4 border-b border-[var(--surface-hairline)] px-6 py-4',
+              shouldReserveHelp && 'pr-28 sm:pr-32'
+            )}
+          >
             <div className="flex min-w-0 items-center gap-3.5">
               {headerLeft}
               <div className="min-w-0">

@@ -17,7 +17,11 @@ import {
   CheckCircle2,
   Play,
   Download,
-  Lock
+  Lock,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  PauseCircle
 } from 'lucide-react';
 import { NewTaskModal } from '../components/NewTaskModal';
 import { TaskDetailsModal } from '../components/TaskDetailsModal';
@@ -29,19 +33,48 @@ import {
   isObjectiveLaunched,
   isObjectiveLockedTerminal
 } from '../lib/workflowStateMachine';
+import { evaluateObjectiveSla, resolveObjectiveScope } from '../lib/slaUtils';
 import { InfoTooltip } from '../components/ui/InfoTooltip';
-import type { ObjectiveStatus } from '../types';
+import type { ObjectiveStatus, WorkflowScope } from '../types';
 
-type OptionalColumnKey = 'site' | 'assignee' | 'status' | 'priority' | 'progress' | 'dueDate';
+type OptionalColumnKey = 'site' | 'assignee' | 'status' | 'sla' | 'priority' | 'progress' | 'dueDate';
+type SortKey = 'title' | 'status' | 'sla' | 'priority' | 'progress' | 'dueDate';
 
 const OPTIONAL_COLUMNS: Array<{ key: OptionalColumnKey; label: string }> = [
   { key: 'site', label: 'Site' },
   { key: 'assignee', label: 'Porteur' },
   { key: 'status', label: 'Statut' },
+  { key: 'sla', label: 'SLA' },
   { key: 'priority', label: 'Priorité' },
   { key: 'progress', label: 'Avancement' },
   { key: 'dueDate', label: 'Échéance' }
 ];
+
+const STATUS_SORT_RANK: Record<string, number> = {
+  Bloqué: 0,
+  'En retard': 1,
+  'En validation': 2,
+  'En cours': 3,
+  Nouveau: 4,
+  Terminé: 5,
+  Annulé: 6
+};
+
+const PRIORITY_SORT_RANK: Record<string, number> = {
+  Faible: 0,
+  Normale: 1,
+  Haute: 2,
+  Urgent: 3
+};
+
+const SLA_SORT_RANK: Record<string, number> = {
+  red: 0,
+  orange: 1,
+  paused: 2,
+  green: 3,
+  pending: 4,
+  completed: 5
+};
 
 function sanitizeCsvCell(val: string): string {
   const safe = /^[=+\-@\t\r]/.test(val) ? `'${val}` : val;
@@ -52,6 +85,7 @@ export function Tasks() {
   const objectives = useStore((state) => state.objectives);
   const sites = useStore((state) => state.sites);
   const users = useStore((state) => state.users);
+  const workflowTemplates = useStore((state) => state.workflowTemplates);
   const searchQuery = useStore((state) => state.searchQuery) || '';
   const setSearchQuery = useStore((state) => state.setSearchQuery);
   const currentUser = useStore((state) => state.currentUser);
@@ -76,10 +110,19 @@ export function Tasks() {
   const filter = tasksFilters.statusFilter;
   const siteFilter = tasksFilters.siteFilter;
   const priorityFilter = tasksFilters.priorityFilter;
+  const scopeFilter = tasksFilters.scopeFilter || 'all';
+  const assigneeFilter = tasksFilters.assigneeFilter || 'all';
+  const slaFilter = tasksFilters.slaFilter || 'all';
   const setFilter = (v: string) => setTasksFilters({ statusFilter: v });
   const setSiteFilter = (v: string) => setTasksFilters({ siteFilter: v });
   const setPriorityFilter = (v: string) => setTasksFilters({ priorityFilter: v });
+  const setScopeFilter = (v: 'all' | WorkflowScope) => setTasksFilters({ scopeFilter: v });
+  const setAssigneeFilter = (v: string) => setTasksFilters({ assigneeFilter: v });
+  const setSlaFilter = (v: 'all' | 'green' | 'orange' | 'red' | 'paused') => setTasksFilters({ slaFilter: v });
 
+  const [nowRefMs] = useState(() => Date.now());
+  const [sortKey, setSortKey] = useState<SortKey>('dueDate');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isFiltersDrawerOpen, setIsFiltersDrawerOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -87,10 +130,29 @@ export function Tasks() {
     site: true,
     assignee: true,
     status: true,
+    sla: true,
     priority: true,
     progress: true,
     dueDate: true
   });
+
+  const handleToggleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir(key === 'priority' || key === 'progress' ? 'desc' : 'asc');
+    }
+  };
+
+  const renderSortIcon = (key: SortKey) => {
+    if (sortKey !== key) return <ArrowUpDown className="h-3 w-3 opacity-45" aria-hidden="true" />;
+    return sortDir === 'asc' ? (
+      <ArrowUp className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+    ) : (
+      <ArrowDown className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+    );
+  };
 
   const [searchParams, setSearchParams] = useSearchParams();
   const urlTaskId = searchParams.get('taskId');
@@ -113,7 +175,7 @@ export function Tasks() {
   };
 
   const filteredObjectives = useMemo(() => {
-    return memoObjectives.filter((t) => {
+    const filtered = memoObjectives.filter((t) => {
       if (t.type === 'Consultation Fournisseur') return false;
       if (!canViewObjective(t, currentUser, userScope)) return false;
 
@@ -121,6 +183,9 @@ export function Tasks() {
       if (filter === 'completed' && t.status !== 'Terminé') return false;
       if (siteFilter !== 'all' && t.siteId !== siteFilter) return false;
       if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
+      if (scopeFilter !== 'all' && resolveObjectiveScope(t, workflowTemplates) !== scopeFilter) return false;
+      if (assigneeFilter !== 'all' && t.assigneeId !== assigneeFilter) return false;
+      if (slaFilter !== 'all' && evaluateObjectiveSla(t, nowRefMs).level !== slaFilter) return false;
 
       if (searchQuery) {
         const query = searchQuery.toLowerCase();
@@ -137,7 +202,56 @@ export function Tasks() {
 
       return true;
     });
-  }, [memoObjectives, filter, siteFilter, priorityFilter, searchQuery, memoSites, memoUsers, currentUser, userScope]);
+
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (sortKey) {
+        case 'title':
+          return a.title.localeCompare(b.title, 'fr') * dir;
+        case 'status':
+          return ((STATUS_SORT_RANK[a.status] ?? 99) - (STATUS_SORT_RANK[b.status] ?? 99)) * dir;
+        case 'priority':
+          return ((PRIORITY_SORT_RANK[a.priority] ?? 0) - (PRIORITY_SORT_RANK[b.priority] ?? 0)) * dir;
+        case 'progress': {
+          const pctA =
+            (a.workflow?.length || 0) > 0
+              ? (a.workflow || []).filter((s) => s.status === 'Validé').length / a.workflow.length
+              : 0;
+          const pctB =
+            (b.workflow?.length || 0) > 0
+              ? (b.workflow || []).filter((s) => s.status === 'Validé').length / b.workflow.length
+              : 0;
+          return (pctA - pctB) * dir;
+        }
+        case 'sla': {
+          const slaA = evaluateObjectiveSla(a, nowRefMs);
+          const slaB = evaluateObjectiveSla(b, nowRefMs);
+          const diff = (SLA_SORT_RANK[slaA.level] ?? 9) - (SLA_SORT_RANK[slaB.level] ?? 9);
+          return (diff !== 0 ? diff : slaA.remainingMs - slaB.remainingMs) * dir;
+        }
+        case 'dueDate':
+        default:
+          return (new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()) * dir;
+      }
+    });
+  }, [
+    memoObjectives,
+    filter,
+    siteFilter,
+    priorityFilter,
+    scopeFilter,
+    assigneeFilter,
+    slaFilter,
+    searchQuery,
+    memoSites,
+    memoUsers,
+    workflowTemplates,
+    currentUser,
+    userScope,
+    nowRefMs,
+    sortKey,
+    sortDir
+  ]);
 
   const canCreate = hasPermission?.(currentUser, 'tasks.create') ?? false;
   const canEdit = hasPermission?.(currentUser, 'tasks.edit') ?? false;
@@ -166,6 +280,34 @@ export function Tasks() {
       onRemove: () => setPriorityFilter('all')
     });
   }
+  if (scopeFilter !== 'all') {
+    activeFilterChips.push({
+      id: 'scope',
+      label: `Périmètre : ${scopeFilter === 'ACHATS LOCAUX' ? 'Achats Locaux' : scopeFilter === 'COMEX' ? 'COMEX' : 'Transversal'}`,
+      onRemove: () => setScopeFilter('all')
+    });
+  }
+  if (assigneeFilter !== 'all') {
+    const aName = memoUsers.find((u) => u.id === assigneeFilter)?.name || assigneeFilter;
+    activeFilterChips.push({
+      id: 'assignee',
+      label: `Porteur : ${aName}`,
+      onRemove: () => setAssigneeFilter('all')
+    });
+  }
+  if (slaFilter !== 'all') {
+    const slaLabels: Record<string, string> = {
+      red: 'Dépassé',
+      orange: 'Vigilance ≤ 25 %',
+      paused: 'En attente tiers',
+      green: 'Conforme'
+    };
+    activeFilterChips.push({
+      id: 'sla',
+      label: `SLA : ${slaLabels[slaFilter] || slaFilter}`,
+      onRemove: () => setSlaFilter('all')
+    });
+  }
   if (searchQuery.trim()) {
     activeFilterChips.push({
       id: 'search',
@@ -177,6 +319,9 @@ export function Tasks() {
   const drawerBadgeCount =
     (siteFilter !== 'all' ? 1 : 0) +
     (priorityFilter !== 'all' ? 1 : 0) +
+    (scopeFilter !== 'all' ? 1 : 0) +
+    (assigneeFilter !== 'all' ? 1 : 0) +
+    (slaFilter !== 'all' ? 1 : 0) +
     Object.values(visibleCols).filter((v) => !v).length;
 
   const selectedObjectives = useMemo(
@@ -254,19 +399,23 @@ export function Tasks() {
 
   const handleExportCsv = () => {
     const rowsToExport = selectedObjectives.length > 0 ? selectedObjectives : filteredObjectives;
-    const header = ['ID', 'Titre', 'Type', 'Site', 'Porteur', 'Statut', 'Priorité', 'Échéance'];
+    const header = ['ID', 'Titre', 'Périmètre', 'Type', 'Site', 'Porteur', 'Statut', 'SLA', 'Priorité', 'Échéance'];
     const lines = [
       header.map(sanitizeCsvCell).join(','),
       ...rowsToExport.map((o) => {
         const site = memoSites.find((s) => s.id === o.siteId)?.name || '';
         const assignee = memoUsers.find((u) => u.id === o.assigneeId)?.name || '';
+        const scope = resolveObjectiveScope(o, workflowTemplates);
+        const sla = evaluateObjectiveSla(o, nowRefMs);
         return [
           o.id,
           o.title,
+          scope,
           o.type,
           site,
           assignee,
           o.status,
+          sla.label,
           o.priority,
           format(new Date(o.dueDate), 'yyyy-MM-dd')
         ]
@@ -439,15 +588,78 @@ export function Tasks() {
                         onChange={toggleSelectAll}
                         className="h-4 w-4 cursor-pointer accent-emerald-600"
                       />
-                      <span>Opération</span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSort('title')}
+                        className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-slate-50"
+                      >
+                        Opération
+                        {renderSortIcon('title')}
+                      </button>
                     </div>
                   </th>
                   {visibleCols.site && <th className="px-4 py-3.5">Site</th>}
                   {visibleCols.assignee && <th className="px-4 py-3.5">Porteur</th>}
-                  {visibleCols.status && <th className="px-4 py-3.5">Statut</th>}
-                  {visibleCols.priority && <th className="px-4 py-3.5">Priorité</th>}
-                  {visibleCols.progress && <th className="px-4 py-3.5">Avancement</th>}
-                  {visibleCols.dueDate && <th className="px-4 py-3.5">Échéance</th>}
+                  {visibleCols.status && (
+                    <th className="px-4 py-3.5">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSort('status')}
+                        className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-slate-50"
+                      >
+                        Statut
+                        {renderSortIcon('status')}
+                      </button>
+                    </th>
+                  )}
+                  {visibleCols.sla && (
+                    <th className="px-4 py-3.5">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSort('sla')}
+                        className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-slate-50"
+                      >
+                        SLA
+                        {renderSortIcon('sla')}
+                      </button>
+                    </th>
+                  )}
+                  {visibleCols.priority && (
+                    <th className="px-4 py-3.5">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSort('priority')}
+                        className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-slate-50"
+                      >
+                        Priorité
+                        {renderSortIcon('priority')}
+                      </button>
+                    </th>
+                  )}
+                  {visibleCols.progress && (
+                    <th className="px-4 py-3.5">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSort('progress')}
+                        className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-slate-50"
+                      >
+                        Avancement
+                        {renderSortIcon('progress')}
+                      </button>
+                    </th>
+                  )}
+                  {visibleCols.dueDate && (
+                    <th className="px-4 py-3.5">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSort('dueDate')}
+                        className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-slate-50"
+                      >
+                        Échéance
+                        {renderSortIcon('dueDate')}
+                      </button>
+                    </th>
+                  )}
                   <th className="sticky-col-right w-[112px] px-4 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
@@ -460,10 +672,22 @@ export function Tasks() {
                   const doneSteps = (objective.workflow || []).filter((s) => s.status === 'Validé').length;
                   const pct = totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 0;
                   const pctStep = Math.round((pct / 100) * 20) * 5;
-                  const isOverdue = new Date(objective.dueDate) < new Date() && objective.status !== 'Terminé';
+                  const isOverdue = new Date(objective.dueDate).getTime() < nowRefMs && objective.status !== 'Terminé';
                   const isSelected = selectedIds.has(objective.id);
                   const isLaunched = isObjectiveLaunched(objective.status);
                   const isTerminal = isObjectiveLockedTerminal(objective.status);
+                  const objScope = resolveObjectiveScope(objective, workflowTemplates);
+                  const slaEval = evaluateObjectiveSla(objective, nowRefMs);
+                  const slaBadgeCls =
+                    slaEval.level === 'paused'
+                      ? 'border-blue-500/25 bg-blue-500/12 text-blue-700'
+                      : slaEval.level === 'red'
+                        ? 'border-red-500/25 bg-red-500/12 text-red-700'
+                        : slaEval.level === 'orange'
+                          ? 'border-amber-500/30 bg-amber-500/14 text-amber-700'
+                          : slaEval.level === 'green' || slaEval.level === 'completed'
+                            ? 'border-emerald-500/25 bg-emerald-500/12 text-emerald-700'
+                            : 'border-[var(--surface-hairline)] bg-[var(--surface-subtle)] text-slate-400';
 
                   return (
                     <tr
@@ -488,9 +712,22 @@ export function Tasks() {
                             <p className="truncate text-sm font-semibold text-slate-50 group-hover:text-emerald-600">
                               {objective.title}
                             </p>
-                            <p className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
-                              #{objective.id.slice(-6).toUpperCase()} · {objective.type}
-                            </p>
+                            <div className="mt-0.5 flex items-center gap-1.5">
+                              <span
+                                className={`inline-flex shrink-0 rounded-md px-1.5 py-0 text-[10px] font-semibold ${
+                                  objScope === 'COMEX'
+                                    ? 'bg-blue-500/12 text-blue-700'
+                                    : objScope === 'TRANSVERSAL'
+                                      ? 'bg-amber-500/12 text-amber-700'
+                                      : 'bg-emerald-500/12 text-emerald-700'
+                                }`}
+                              >
+                                {objScope === 'COMEX' ? 'COMEX' : objScope === 'TRANSVERSAL' ? 'Transv.' : 'Local'}
+                              </span>
+                              <p className="truncate font-mono text-[11px] text-slate-400">
+                                #{objective.id.slice(-6).toUpperCase()} · {objective.type}
+                              </p>
+                            </div>
                           </div>
                         </div>
                       </td>
@@ -544,6 +781,21 @@ export function Tasks() {
                               </span>
                             )}
                           </div>
+                        </td>
+                      )}
+
+                      {visibleCols.sla && (
+                        <td className="whitespace-nowrap px-4 py-3.5">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums ${slaBadgeCls}`}
+                          >
+                            {slaEval.level === 'paused' ? (
+                              <PauseCircle className="h-3 w-3" aria-hidden="true" />
+                            ) : (
+                              <Clock className="h-3 w-3" aria-hidden="true" />
+                            )}
+                            {slaEval.label}
+                          </span>
                         </td>
                       )}
 
@@ -697,6 +949,7 @@ export function Tasks() {
                   site: true,
                   assignee: true,
                   status: true,
+                  sla: true,
                   priority: true,
                   progress: true,
                   dueDate: true
@@ -726,6 +979,60 @@ export function Tasks() {
               {visibleSites.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="tasks-filter-scope" className="text-xs font-semibold text-slate-300">
+              Périmètre métier
+            </label>
+            <select
+              id="tasks-filter-scope"
+              value={scopeFilter}
+              onChange={(e) => setScopeFilter(e.target.value as 'all' | WorkflowScope)}
+              className="liquid-input h-10 w-full cursor-pointer rounded-xl px-3 text-sm"
+            >
+              <option value="all">Tous périmètres</option>
+              <option value="ACHATS LOCAUX">Achats Locaux</option>
+              <option value="COMEX">COMEX</option>
+              <option value="TRANSVERSAL">Transversal</option>
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="tasks-filter-sla" className="text-xs font-semibold text-slate-300">
+              État SLA temps réel
+            </label>
+            <select
+              id="tasks-filter-sla"
+              value={slaFilter}
+              onChange={(e) => setSlaFilter(e.target.value as 'all' | 'green' | 'orange' | 'red' | 'paused')}
+              className="liquid-input h-10 w-full cursor-pointer rounded-xl px-3 text-sm"
+            >
+              <option value="all">Tous états SLA</option>
+              <option value="red">SLA dépassé (Rouge)</option>
+              <option value="orange">Vigilance ≤ 25 % (Orange)</option>
+              <option value="paused">En attente tiers (Pause SLA)</option>
+              <option value="green">SLA conforme &gt; 25 % (Vert)</option>
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="tasks-filter-assignee" className="text-xs font-semibold text-slate-300">
+              Porteur assigné
+            </label>
+            <select
+              id="tasks-filter-assignee"
+              value={assigneeFilter}
+              onChange={(e) => setAssigneeFilter(e.target.value)}
+              className="liquid-input h-10 w-full cursor-pointer rounded-xl px-3 text-sm"
+            >
+              <option value="all">Tous les porteurs</option>
+              {memoUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
                 </option>
               ))}
             </select>

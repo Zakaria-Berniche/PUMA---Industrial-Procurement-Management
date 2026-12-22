@@ -24,7 +24,8 @@ import {
   PauseCircle,
   PlayCircle,
   Briefcase,
-  ListChecks
+  ListChecks,
+  Send
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { format } from 'date-fns';
@@ -39,7 +40,7 @@ import { Drawer } from './ui/Drawer';
 import { Button } from './ui/button';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { isObjectiveLaunched, isObjectiveLockedTerminal } from '../lib/workflowStateMachine';
-import { evaluateStepSla } from '../lib/slaUtils';
+import { evaluateStepSla, resolveObjectiveScope } from '../lib/slaUtils';
 
 interface TaskDetailsModalProps {
   taskId: string | null;
@@ -55,6 +56,7 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
     objectives,
     sites,
     users,
+    workflowTemplates,
     currentUser,
     addAttachment,
     addComment,
@@ -73,6 +75,8 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
   const [pausePickerStepId, setPausePickerStepId] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<'cancel' | 'delete' | null>(null);
   const [notePromptStep, setNotePromptStep] = useState<{ stepId: string; clearLastActioned: boolean } | null>(null);
+  const [newGlobalComment, setNewGlobalComment] = useState('');
+  const [nowRefMs] = useState(() => Date.now());
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const objective = (objectives || []).find((o) => o.id === taskId);
@@ -96,6 +100,8 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
   const site = (sites || []).find((s) => s.id === objective.siteId);
   const assignee = (users || []).find((u) => u.id === objective.assigneeId);
   const manager = (users || []).find((u) => u.id === objective.managerId);
+  const objectiveScope = resolveObjectiveScope(objective, workflowTemplates);
+  const allComments = objective.comments || [];
 
   const allTasksFlattened = (objective.blocks || []).flatMap((b) => b.tasks);
 
@@ -151,6 +157,13 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
       subtitle={
         <span className="inline-flex flex-wrap items-center gap-1.5 pt-1">
           <span className="font-mono text-[11px] text-slate-400">#{objective.id.toUpperCase()}</span>
+          <Badge variant="secondary" className="text-[10px]">
+            {objectiveScope === 'COMEX'
+              ? 'COMEX'
+              : objectiveScope === 'TRANSVERSAL'
+                ? 'Transversal'
+                : 'Achats Locaux'}
+          </Badge>
           <Badge variant="outline" className="text-[10px]">
             {objective.type}
           </Badge>
@@ -264,7 +277,11 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
       <div className="flex shrink-0 overflow-x-auto border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-4 sm:px-6 no-scrollbar">
         {[
           { id: 'overview', label: "Plan d'action", icon: LayoutGrid },
-          { id: 'audit', label: 'Journal', icon: History },
+          {
+            id: 'audit',
+            label: allComments.length > 0 ? `Journal (${allComments.length})` : 'Journal',
+            icon: History
+          },
           { id: 'binder', label: 'Pièces jointes', icon: Paperclip },
           { id: 'timeline', label: 'Gantt', icon: Calendar }
         ].map((tab) => (
@@ -388,9 +405,10 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                               const isPendingValidation = step.status === 'Fait' || step.status === 'Bloqué';
                               const isTaskLocked =
                                 stepGlobalIdx > 0 && allTasksFlattened[stepGlobalIdx - 1].status !== 'Validé';
-                              const slaEval = evaluateStepSla(step);
+                              const slaEval = evaluateStepSla(step, nowRefMs);
                               const completedMicro = (step.microSteps || []).filter((m) => m.isCompleted).length;
                               const totalMicro = (step.microSteps || []).length;
+                              const stepComments = allComments.filter((c) => c.stepId === step.id);
 
                               const slaPillClass =
                                 slaEval.level === 'paused'
@@ -750,6 +768,35 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                                       </div>
                                     )}
 
+                                    {stepComments.length > 0 && (
+                                      <div className="mt-3 space-y-2 rounded-xl border border-[var(--surface-hairline)] bg-[var(--surface-glass)] p-3">
+                                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
+                                          <MessageSquare className="h-3.5 w-3.5 text-blue-500" aria-hidden="true" />
+                                          Notes d’étape ({stepComments.length})
+                                        </div>
+                                        <div className="space-y-2">
+                                          {stepComments.map((comment) => {
+                                            const authorName =
+                                              (users || []).find((u) => u.id === comment.userId)?.name || 'Utilisateur';
+                                            return (
+                                              <div
+                                                key={comment.id}
+                                                className="rounded-lg bg-[var(--surface-subtle)] px-2.5 py-2 text-xs"
+                                              >
+                                                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                                                  <span className="font-semibold text-slate-200">{authorName}</span>
+                                                  <span className="font-mono tabular-nums">
+                                                    {format(new Date(comment.createdAt), 'dd/MM HH:mm')}
+                                                  </span>
+                                                </div>
+                                                <p className="mt-1 whitespace-pre-wrap text-slate-300">{comment.content}</p>
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                    )}
+
                                     <div className="mt-3.5 flex items-center justify-between border-t border-[var(--surface-hairline)] pt-3">
                                       <div className={`flex items-center gap-3 ${isTaskLocked ? 'pointer-events-none opacity-50' : ''}`}>
                                         <button
@@ -836,7 +883,9 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
                     <p className="text-[11px] text-slate-400">Échéance</p>
                     <p
                       className={`mt-0.5 text-xs font-semibold tabular-nums ${
-                        new Date(objective.dueDate) < new Date() ? 'text-red-500' : 'text-emerald-600'
+                        new Date(objective.dueDate).getTime() < nowRefMs && objective.status !== 'Terminé'
+                          ? 'text-red-500'
+                          : 'text-emerald-600'
                       }`}
                     >
                       {format(new Date(objective.dueDate), 'dd MMM yyyy')}
@@ -849,33 +898,103 @@ export function TaskDetailsModal({ taskId, isOpen, onClose }: TaskDetailsModalPr
         )}
 
         {activeTab === 'audit' && (
-          <div className="space-y-3 p-6">
-            <h3 className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-              <History className="h-4 w-4 text-emerald-500" aria-hidden="true" /> Journal d’activité
-            </h3>
-            {(objective.auditLog || []).length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[var(--surface-hairline-strong)] py-10 text-center text-sm text-slate-400">
-                Aucun événement enregistré pour le moment.
-              </div>
-            ) : (
-              (objective.auditLog || []).map((log) => (
-                <div key={log.id} className="liquid-surface flex gap-3.5 rounded-2xl p-4">
-                  <Activity className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
-                  <div className="min-w-0 flex-1">
-                    <div className="mb-1 flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-slate-50">{log.userName}</span>
-                      <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                        {format(new Date(log.timestamp), 'dd/MM HH:mm')}
-                      </span>
-                      <Badge variant="outline" className="text-[10px]">
-                        {log.action}
-                      </Badge>
-                    </div>
-                    <p className="text-xs leading-relaxed text-slate-300">{log.details}</p>
-                  </div>
+          <div className="space-y-6 p-6">
+            {/* Global Discussions & Step Notes */}
+            <div className="space-y-3">
+              <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <MessageSquare className="h-4 w-4 text-blue-500" aria-hidden="true" /> Discussions & notes (
+                {allComments.length})
+              </h3>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = newGlobalComment.trim();
+                  if (!trimmed) return;
+                  addComment(objective.id, trimmed);
+                  setNewGlobalComment('');
+                }}
+                className="flex flex-col gap-2 sm:flex-row"
+              >
+                <input
+                  type="text"
+                  value={newGlobalComment}
+                  onChange={(e) => setNewGlobalComment(e.target.value)}
+                  placeholder="Ajouter un commentaire ou une consigne sur cette opération…"
+                  aria-label="Nouveau commentaire"
+                  className="liquid-input h-10 flex-1 rounded-xl px-3.5 text-sm placeholder:text-slate-400"
+                />
+                <Button type="submit" size="sm" disabled={!newGlobalComment.trim()} className="h-10 shrink-0">
+                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                  Publier
+                </Button>
+              </form>
+
+              {allComments.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[var(--surface-hairline-strong)] py-6 text-center text-xs text-slate-400">
+                  Aucune note ou discussion enregistrée pour le moment.
                 </div>
-              ))
-            )}
+              ) : (
+                <div className="space-y-2.5">
+                  {[...allComments]
+                    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+                    .map((comment) => {
+                      const linkedStep = comment.stepId
+                        ? allTasksFlattened.find((t) => t.id === comment.stepId)
+                        : null;
+                      const authorName =
+                        (users || []).find((u) => u.id === comment.userId)?.name || 'Utilisateur';
+                      return (
+                        <div key={comment.id} className="liquid-surface rounded-2xl p-3.5">
+                          <div className="mb-1 flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-semibold text-slate-50">{authorName}</span>
+                            <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                              {format(new Date(comment.createdAt), 'dd/MM HH:mm')}
+                            </span>
+                            {linkedStep && (
+                              <Badge variant="secondary" className="text-[10px]">
+                                Étape : {linkedStep.title}
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-300">
+                            {comment.content}
+                          </p>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+
+            {/* Activity Audit Trail */}
+            <div className="space-y-3 border-t border-[var(--surface-hairline)] pt-5">
+              <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <History className="h-4 w-4 text-emerald-500" aria-hidden="true" /> Journal d’activité
+              </h3>
+              {(objective.auditLog || []).length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[var(--surface-hairline-strong)] py-10 text-center text-sm text-slate-400">
+                  Aucun événement enregistré pour le moment.
+                </div>
+              ) : (
+                (objective.auditLog || []).map((log) => (
+                  <div key={log.id} className="liquid-surface flex gap-3.5 rounded-2xl p-4">
+                    <Activity className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
+                    <div className="min-w-0 flex-1">
+                      <div className="mb-1 flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-slate-50">{log.userName}</span>
+                        <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                          {format(new Date(log.timestamp), 'dd/MM HH:mm')}
+                        </span>
+                        <Badge variant="outline" className="text-[10px]">
+                          {log.action}
+                        </Badge>
+                      </div>
+                      <p className="text-xs leading-relaxed text-slate-300">{log.details}</p>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         )}
 

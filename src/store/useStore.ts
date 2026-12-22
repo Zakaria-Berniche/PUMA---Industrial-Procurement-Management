@@ -52,6 +52,7 @@ export function mergePersistedState(persistedState: unknown, currentState: AppSt
       persisted.dashboardPeriod === '7d' ||
       persisted.dashboardPeriod === '30d' ||
       persisted.dashboardPeriod === '90d' ||
+      persisted.dashboardPeriod === '365d' ||
       persisted.dashboardPeriod === 'all'
         ? persisted.dashboardPeriod
         : currentState.dashboardPeriod,
@@ -85,6 +86,10 @@ export const useStore = create<AppState>()(
       ...createAnalysisSlice(...a),
       ...createUISlice(...a),
       initializeStore: async () => {
+        const shouldShowSkeleton = (a[1]().objectives || []).length === 0;
+        if (shouldShowSkeleton) {
+          a[0]({ isInitialDataLoading: true } as Partial<AppState>);
+        }
         try {
           const currentUser = a[1]().currentUser;
           const isAdmin = currentUser?.role === 'Admin';
@@ -146,6 +151,8 @@ export const useStore = create<AppState>()(
           }
         } catch (error) {
           console.error('Failed to fetch initial data from backend', error);
+        } finally {
+          a[0]({ isInitialDataLoading: false } as Partial<AppState>);
         }
       }
     }),

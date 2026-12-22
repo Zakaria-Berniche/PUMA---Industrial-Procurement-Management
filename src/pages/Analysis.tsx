@@ -13,7 +13,9 @@ import {
   TrendingDown,
   Minus,
   Table2,
-  Layers
+  Layers,
+  PauseCircle,
+  AlertTriangle
 } from 'lucide-react';
 import { ComparisonMatrixModule } from '../components/analysis/ComparisonMatrix';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -28,8 +30,13 @@ import { useSearchParams } from 'react-router-dom';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { canViewObjective, getVisibleSites } from '../lib/scope';
+import {
+  evaluateStepSla,
+  formatDurationCompact,
+  resolveObjectiveScope
+} from '../lib/slaUtils';
 import { presentPdf } from '../lib/pdfUtils';
-import type { Objective } from '../types';
+import type { Objective, WorkflowScope } from '../types';
 
 type CompareWindow = '7d' | '30d' | '90d';
 type SeriesKey = 'termines' | 'enCours' | 'validation' | 'bloques';
@@ -67,6 +74,7 @@ export default function Analysis() {
     deleteComparisonMatrix,
     objectives,
     sites,
+    workflowTemplates,
     currentUser,
     getScope,
     privacyMode,
@@ -88,6 +96,8 @@ export default function Analysis() {
   const [compareWindow, setCompareWindow] = useState<CompareWindow>(analysisSettings?.defaultCompareWindow || '30d');
   const [siteFilter, setSiteFilter] = useState('all');
   const [priorityFilter, setPriorityFilter] = useState('all');
+  const [scopeFilter, setScopeFilter] = useState<'all' | WorkflowScope>('all');
+  const [nowRefMs] = useState(() => Date.now());
   const [visibleSeries, setVisibleSeries] = useState<Record<SeriesKey, boolean>>({
     termines: true,
     enCours: true,
@@ -107,13 +117,14 @@ export default function Analysis() {
       if (!canViewObjective(o, currentUser, userScope)) return false;
       if (siteFilter !== 'all' && o.siteId !== siteFilter) return false;
       if (priorityFilter !== 'all' && o.priority !== priorityFilter) return false;
+      if (scopeFilter !== 'all' && resolveObjectiveScope(o, workflowTemplates) !== scopeFilter) return false;
       return true;
     });
-  }, [objectives, currentUser, userScope, siteFilter, priorityFilter]);
+  }, [objectives, currentUser, userScope, siteFilter, priorityFilter, scopeFilter, workflowTemplates]);
 
   // Period N vs Period N-1 split
   const { periodN, periodPrev } = useMemo(() => {
-    const now = new Date();
+    const now = new Date(nowRefMs);
     const startN = subDays(now, daysSpan);
     const startPrev = subDays(startN, daysSpan);
 
@@ -128,7 +139,82 @@ export default function Analysis() {
       periodN: n.length > 0 ? n : scopedObjectives,
       periodPrev: prev
     };
-  }, [scopedObjectives, daysSpan]);
+  }, [scopedObjectives, daysSpan, nowRefMs]);
+
+  // Bottlenecks by workflow unit category (Demande, Sourcing, Conformité, Douane/Logistique, Finance…)
+  const categoryBottlenecks = useMemo(() => {
+    const buckets = new Map<
+      string,
+      { category: string; retards: number; vigilance: number; attenteTiers: number; total: number }
+    >();
+    for (const op of periodN) {
+      const steps =
+        op.blocks && op.blocks.length > 0 ? op.blocks.flatMap((b) => b.tasks || []) : op.workflow || [];
+      for (const step of steps) {
+        const cat = step.category || step.type || 'Général';
+        const entry = buckets.get(cat) || { category: cat, retards: 0, vigilance: 0, attenteTiers: 0, total: 0 };
+        entry.total += 1;
+        const evalSla = evaluateStepSla(step, nowRefMs);
+        if (evalSla.level === 'red' || step.status === 'Bloqué') entry.retards += 1;
+        else if (evalSla.level === 'orange') entry.vigilance += 1;
+        else if (evalSla.level === 'paused') entry.attenteTiers += 1;
+        buckets.set(cat, entry);
+      }
+    }
+    return Array.from(buckets.values())
+      .sort(
+        (a, b) =>
+          b.retards + b.vigilance + b.attenteTiers - (a.retards + a.vigilance + a.attenteTiers) ||
+          b.total - a.total
+      )
+      .slice(0, 7);
+  }, [periodN, nowRefMs]);
+
+  // Frozen SLA time by external third party + Achats Locaux vs COMEX breakdown
+  const procurementAnalytics = useMemo(() => {
+    const thirdParty: Record<'Banque' | 'Douane' | 'Fournisseur', { pausedMs: number; stepCount: number }> = {
+      Banque: { pausedMs: 0, stepCount: 0 },
+      Douane: { pausedMs: 0, stepCount: 0 },
+      Fournisseur: { pausedMs: 0, stepCount: 0 }
+    };
+    const scopeCounts: Record<WorkflowScope, number> = {
+      'ACHATS LOCAUX': 0,
+      COMEX: 0,
+      TRANSVERSAL: 0
+    };
+
+    for (const op of periodN) {
+      const scope = resolveObjectiveScope(op, workflowTemplates);
+      scopeCounts[scope] = (scopeCounts[scope] || 0) + 1;
+      const steps =
+        op.blocks && op.blocks.length > 0 ? op.blocks.flatMap((b) => b.tasks || []) : op.workflow || [];
+      for (const step of steps) {
+        let pausedMs = step.slaPausedTotalMs || 0;
+        if (step.status === 'En attente tiers' && step.slaPausedAt) {
+          const started = new Date(step.slaPausedAt).getTime();
+          if (Number.isFinite(started)) pausedMs += Math.max(0, nowRefMs - started);
+        }
+        if (pausedMs > 0 || step.status === 'En attente tiers') {
+          const party = step.waitingThirdParty || 'Fournisseur';
+          thirdParty[party].pausedMs += pausedMs;
+          thirdParty[party].stepCount += 1;
+        }
+      }
+    }
+
+    const totalScope = Math.max(1, periodN.length);
+    const snap = (count: number) => Math.round((Math.min(100, Math.round((count / totalScope) * 100)) / 5)) * 5;
+
+    return {
+      thirdParty,
+      totalFrozenMs: thirdParty.Banque.pausedMs + thirdParty.Douane.pausedMs + thirdParty.Fournisseur.pausedMs,
+      scopes: [
+        { key: 'ACHATS LOCAUX' as const, label: 'Achats Locaux', count: scopeCounts['ACHATS LOCAUX'], pctStep: snap(scopeCounts['ACHATS LOCAUX']), color: 'bg-emerald-500' },
+        { key: 'COMEX' as const, label: 'COMEX (Import / Export)', count: scopeCounts.COMEX, pctStep: snap(scopeCounts.COMEX), color: 'bg-blue-500' },
+        { key: 'TRANSVERSAL' as const, label: 'Transversal (KYC / Litiges)', count: scopeCounts.TRANSVERSAL, pctStep: snap(scopeCounts.TRANSVERSAL), color: 'bg-amber-500' }
+      ]
+    };
+  }, [periodN, workflowTemplates, nowRefMs]);
 
   const kpiN = useMemo(() => summarizeObjectives(periodN), [periodN]);
   const kpiPrev = useMemo(() => summarizeObjectives(periodPrev), [periodPrev]);
@@ -383,6 +469,18 @@ export default function Analysis() {
               </div>
 
               <select
+                aria-label="Filtrer l'analyse par périmètre métier"
+                value={scopeFilter}
+                onChange={(e) => setScopeFilter(e.target.value as 'all' | WorkflowScope)}
+                className="liquid-input h-9 cursor-pointer rounded-xl px-3 text-xs font-medium"
+              >
+                <option value="all">Tous périmètres</option>
+                <option value="ACHATS LOCAUX">Achats Locaux</option>
+                <option value="COMEX">COMEX</option>
+                <option value="TRANSVERSAL">Transversal</option>
+              </select>
+
+              <select
                 aria-label="Filtrer l'analyse par site"
                 value={siteFilter}
                 onChange={(e) => setSiteFilter(e.target.value)}
@@ -534,6 +632,98 @@ export default function Analysis() {
                     ))}
                   </BarChart>
                 </ResponsiveContainer>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Procurement & COMEX Deep-Dive Row: Bottlenecks by Category + Frozen SLA Time & Scope Mix */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <Card>
+              <CardHeader className="border-b border-[var(--surface-hairline)] pb-3.5">
+                <CardTitle className="flex items-center gap-2 text-sm">
+                  <AlertTriangle className="h-4 w-4 text-amber-500" aria-hidden="true" />
+                  Goulots d’étranglement par catégorie d’étape
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="h-[260px] pt-5">
+                {categoryBottlenecks.length === 0 ? (
+                  <div className="flex h-full items-center justify-center text-xs text-slate-400">
+                    Aucune unité opérationnelle sur la période sélectionnée.
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={categoryBottlenecks}>
+                      <XAxis dataKey="category" stroke="#94a3b8" fontSize={11} axisLine={false} tickLine={false} />
+                      <YAxis stroke="#94a3b8" fontSize={11} axisLine={false} tickLine={false} allowDecimals={false} />
+                      <Tooltip
+                        cursor={{ fill: 'var(--surface-subtle)' }}
+                        contentStyle={{
+                          backgroundColor: 'var(--popover)',
+                          border: '1px solid var(--surface-hairline-strong)',
+                          borderRadius: '12px',
+                          color: 'var(--popover-foreground)',
+                          fontSize: '12px'
+                        }}
+                      />
+                      <Bar dataKey="retards" name="Retard / Bloqué" fill="#ef4444" radius={[6, 6, 0, 0]} maxBarSize={24} />
+                      <Bar dataKey="vigilance" name="Vigilance ≤ 25%" fill="#f59e0b" radius={[6, 6, 0, 0]} maxBarSize={24} />
+                      <Bar dataKey="attenteTiers" name="Attente tiers" fill="#38bdf8" radius={[6, 6, 0, 0]} maxBarSize={24} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="border-b border-[var(--surface-hairline)] pb-3.5">
+                <CardTitle className="flex items-center justify-between text-sm">
+                  <span className="flex items-center gap-2">
+                    <PauseCircle className="h-4 w-4 text-blue-600" aria-hidden="true" />
+                    Temps gelé « En attente tiers » & Mix Périmètres
+                  </span>
+                  <Badge variant="outline" className="tabular-nums">
+                    {procurementAnalytics.totalFrozenMs > 0
+                      ? `${formatDurationCompact(procurementAnalytics.totalFrozenMs)} gelées`
+                      : '0h gelées'}
+                  </Badge>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-5 pt-5">
+                <div className="grid grid-cols-3 gap-3">
+                  {(['Banque', 'Douane', 'Fournisseur'] as const).map((party) => {
+                    const statsParty = procurementAnalytics.thirdParty[party];
+                    return (
+                      <div key={party} className="liquid-surface rounded-xl p-3 text-center">
+                        <p className="text-[11px] font-semibold text-slate-400">{party}</p>
+                        <p className={`mt-1 text-lg font-semibold text-blue-600 tabular-nums ${maskClass}`}>
+                          {statsParty.pausedMs > 0 ? formatDurationCompact(statsParty.pausedMs) : '0h'}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-slate-400 tabular-nums">
+                          {statsParty.stepCount} étape{statsParty.stepCount > 1 ? 's' : ''}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="space-y-2.5 border-t border-[var(--surface-hairline)] pt-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Répartition Achats Locaux vs COMEX (Période N)
+                  </p>
+                  {procurementAnalytics.scopes.map((row) => (
+                    <div key={row.key} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-slate-200">{row.label}</span>
+                        <span className={`font-semibold text-slate-50 tabular-nums ${maskClass}`}>
+                          {row.count} dossier{row.count > 1 ? 's' : ''}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
+                        <div className={`h-full rounded-full ${row.color} w-p-${row.pctStep}`} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </CardContent>
             </Card>
           </div>

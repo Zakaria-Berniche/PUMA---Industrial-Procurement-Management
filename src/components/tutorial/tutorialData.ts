@@ -56,18 +56,32 @@ export const PAGE_TOURS: Record<string, PageTourConfig> = {
         tip: 'Vous pouvez rechercher par titre, nom de site, porteur ou identifiant.'
       },
       {
+        id: 'dash-toolbar',
+        selector: '[data-tour="dashboard-toolbar"]',
+        title: 'Barre de pilotage compacte (Zone A)',
+        description: 'Choisissez la période (Semaine, Mois, Trimestre, Année), filtrez par type de dossier ou statut et créez un nouveau dossier depuis un point unique.',
+        tip: 'Le filtre de recherche de la barre supérieure synchronise instantanément tout le cockpit.'
+      },
+      {
         id: 'dash-kpis',
         selector: '[data-tour="dashboard-kpis"]',
-        title: 'Indicateurs clés en temps réel',
-        description: 'Suivez le volume actif, le taux de santé SLA et les alertes critiques de votre périmètre industriel.',
+        title: '5 indicateurs clés interactifs (Zone B)',
+        description: 'Cliquez sur « En retard » pour filtrer les urgences, sur « Échéances < 48h » pour ouvrir le tiroir de traitement rapide, ou sur « Délai de cycle » pour le benchmarking.',
         tip: 'Activez l’icône Œil dans la barre du haut si vous présentez votre écran et souhaitez flouter les chiffres sensibles.'
       },
       {
-        id: 'dash-switch',
-        selector: '[data-tour="dashboard-view-switch"]',
-        title: 'Vue Opérations vs Performance',
-        description: 'Basculez entre le cockpit opérationnel quotidien et le tableau de benchmarking inter-sites / rentabilité SLA.',
-        tip: 'Idéal pour préparer un point terrain ou exporter le rapport COMEX PDF.'
+        id: 'dash-action-queue',
+        selector: '[data-tour="dashboard-action-queue"]',
+        title: 'File « À traiter maintenant » & Tiroirs',
+        description: 'Cliquez sur n’importe quel dossier pour ouvrir son tiroir détaillé (étapes, micro-étapes, pièces jointes, historique) sans quitter le tableau de bord.',
+        tip: 'Les dossiers engagés affichent un cadenas : le workflow reste strictement en sens unique.'
+      },
+      {
+        id: 'dash-sla',
+        selector: '[data-tour="dashboard-sla-health"]',
+        title: 'Santé SLA & Répartition par flux',
+        description: 'Visualisez en un coup d’œil l’équilibre Dans les temps / À risque / En retard et filtrez la file d’un clic sur un flux (Local Biens, Services, COMEX, Urgent).',
+        tip: 'Le bouton PDF discret en haut de cette carte exporte directement le rapport COMEX.'
       },
       {
         id: 'dash-help',

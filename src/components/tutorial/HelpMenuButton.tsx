@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { BookOpen, Compass, HelpCircle, RotateCcw, Sparkles } from 'lucide-react';
 import { useStore } from '../../store/useStore';
@@ -38,6 +39,8 @@ export function HelpMenuButton() {
           target.isContentEditable);
 
       if (e.key === 'Escape' && isOpen) {
+        e.preventDefault();
+        e.stopPropagation();
         setIsOpen(false);
         return;
       }
@@ -46,8 +49,8 @@ export function HelpMenuButton() {
         setIsOpen((prev) => !prev);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [isOpen]);
 
   useEffect(() => {
@@ -61,10 +64,11 @@ export function HelpMenuButton() {
     return () => document.removeEventListener('mousedown', onOutside);
   }, [isOpen]);
 
-  return (
-    <div className="relative z-[110]" ref={menuRef} data-tour="header-help">
+  const floatingHelp = (
+    <div className="fixed right-4 top-3 z-[115] sm:right-6" ref={menuRef}>
       <button
         type="button"
+        data-tour="header-help"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-expanded={isOpen}
         aria-haspopup="menu"
@@ -87,7 +91,7 @@ export function HelpMenuButton() {
         <div
           role="menu"
           aria-label="Menu d'aide et didacticiels"
-          className="liquid-glass-strong absolute right-0 z-[120] mt-2 w-80 overflow-hidden rounded-2xl p-2 shadow-2xl animate-in fade-in slide-in-from-top-2 duration-150"
+          className="liquid-glass-strong absolute right-0 z-[118] mt-2 w-80 overflow-hidden rounded-2xl p-2 shadow-2xl animate-in fade-in slide-in-from-top-2 duration-150"
         >
           <div className="mb-1.5 flex items-center justify-between border-b border-[var(--surface-hairline)] px-3 py-2">
             <div>
@@ -198,5 +202,13 @@ export function HelpMenuButton() {
         </div>
       )}
     </div>
+  );
+
+  return (
+    <>
+      {/* Exact spacer preserving Header right-side alignment while the live Help trigger stays portaled above all drawers */}
+      <div className="h-10 w-[84px] shrink-0" aria-hidden="true" />
+      {typeof document !== 'undefined' ? createPortal(floatingHelp, document.body) : floatingHelp}
+    </>
   );
 }
