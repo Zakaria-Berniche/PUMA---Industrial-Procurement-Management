@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { useStore } from '../store/useStore';
 import { api } from '../lib/api';
+import { normalizeShortText } from '../lib/textNormalization';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
@@ -26,7 +27,7 @@ import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 
 export function Profile() {
-  const { currentUser, updateSelfProfile, sites, showToast } = useStore();
+  const { currentUser, updateSelfProfile, sites, inputGovernance, showToast } = useStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [formData, setFormData] = useState({
@@ -221,7 +222,7 @@ export function Profile() {
                 ) : (
                   <span aria-hidden="true">{initials}</span>
                 )}
-                <span className="absolute inset-0 flex flex-col items-center justify-center bg-slate-900/55 text-white opacity-0 transition-opacity group-hover:opacity-100">
+                <span className="absolute inset-0 flex flex-col items-center justify-center bg-[#0b1220]/65 text-white opacity-0 transition-opacity group-hover:opacity-100">
                   <Camera className="mb-1 h-5 w-5" aria-hidden="true" />
                   <span className="text-xs font-medium">Modifier</span>
                 </span>
@@ -355,6 +356,10 @@ export function Profile() {
                     value={formData.position}
                     placeholder="Votre fonction actuelle"
                     onChange={(e) => setFormData({ ...formData, position: e.target.value })}
+                    onBlur={(e) => {
+                      const res = normalizeShortText(e.target.value, inputGovernance, { stripTrailingPeriod: true });
+                      if (res.changed) setFormData((prev) => ({ ...prev, position: res.value }));
+                    }}
                     className="h-10 w-full rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] pl-9 pr-3 text-sm text-slate-50 focus:border-emerald-500/50 focus:outline-none"
                   />
                 </div>

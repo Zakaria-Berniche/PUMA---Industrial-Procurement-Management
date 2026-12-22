@@ -388,6 +388,9 @@ function classifyAuditAction(action: string, details: string): {
   if (upper.includes('SLA_REPRISE')) {
     return { label: 'Reprise SLA', tone: 'success' };
   }
+  if (upper.includes('REPLANIF')) {
+    return { label: 'Échéance replanifiée', tone: 'warning' };
+  }
   if (upper.includes('BLOC') || detailLower.includes('bloqué')) {
     return { label: 'Blocage signalé', tone: 'danger' };
   }

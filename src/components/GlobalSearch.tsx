@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { Search, CornerDownLeft, Sparkles, PanelLeft, Eye, HelpCircle } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { useNavigate } from 'react-router-dom';
 import { canViewObjective } from '../lib/scope';
+import { matchesNormalizedSearch } from '../lib/textNormalization';
 import { NewTaskModal } from './NewTaskModal';
+import { isTopModalLayer, pushModalLayer } from './ui/modalStack';
 
 interface CommandItem {
   type: 'action' | 'page' | 'task' | 'template' | 'user';
@@ -19,6 +22,7 @@ export function GlobalSearch() {
   const [launchTemplateId, setLaunchTemplateId] = useState<string | null>(null);
 
   const {
+    isAuthenticated,
     objectives,
     users,
     workflowTemplates,
@@ -28,7 +32,7 @@ export function GlobalSearch() {
     toggleSidebarCollapsed,
     togglePrivacyMode,
     toggleLearningMode,
-    setHelpDrawerOpen,
+    setHelpModalOpen,
     privacyMode,
     sidebarCollapsed
   } = useStore();
@@ -37,13 +41,15 @@ export function GlobalSearch() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        if (!isAuthenticated || currentUser?.mustChangePassword) return;
         e.preventDefault();
         setIsOpen((prev) => !prev);
-      } else if (e.key === 'Escape') {
-        setIsOpen(false);
       }
     };
-    const handleCustomOpen = () => setIsOpen(true);
+    const handleCustomOpen = () => {
+      if (!isAuthenticated || currentUser?.mustChangePassword) return;
+      setIsOpen(true);
+    };
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('puma:open-command-palette', handleCustomOpen);
@@ -51,7 +57,7 @@ export function GlobalSearch() {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('puma:open-command-palette', handleCustomOpen);
     };
-  }, []);
+  }, [isAuthenticated, currentUser?.mustChangePassword]);
 
   const [prevQuery, setPrevQuery] = useState(query);
   if (query !== prevQuery) {
@@ -62,7 +68,7 @@ export function GlobalSearch() {
   const userScope = getScope(currentUser);
 
   const allItems = useMemo<CommandItem[]>(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
 
     const quickActions: CommandItem[] = (
       [
@@ -82,7 +88,7 @@ export function GlobalSearch() {
           type: 'action' as const,
           label: 'Ouvrir le guide « Comment ça marche ? »',
           subtitle: 'Didacticiel',
-          run: () => setHelpDrawerOpen(true)
+          run: () => setHelpModalOpen(true)
         },
         {
           type: 'action' as const,
@@ -91,7 +97,7 @@ export function GlobalSearch() {
           run: () => toggleLearningMode()
         }
       ] satisfies CommandItem[]
-    ).filter((a) => !q || a.label.toLowerCase().includes(q) || (a.subtitle || '').toLowerCase().includes(q));
+    ).filter((a) => !q || matchesNormalizedSearch(`${a.label} ${a.subtitle || ''}`, q));
 
     const pages: CommandItem[] = [
       { name: 'Tableau de bord', path: '/', show: hasPermission(currentUser, 'modules.dashboard') },
@@ -99,10 +105,17 @@ export function GlobalSearch() {
       { name: 'Flux Kanban', path: '/kanban', show: hasPermission(currentUser, 'modules.kanban') },
       { name: 'Calendrier des échéances', path: '/calendar', show: hasPermission(currentUser, 'modules.calendar') },
       { name: 'Analyses & Comparaisons', path: '/analysis', show: hasPermission(currentUser, 'modules.analysis') },
-      { name: 'Réglages du système', path: '/settings', show: hasPermission(currentUser, 'modules.admin') },
+      {
+        name: 'Réglages des Fonctionnalités & Workflows',
+        path: '/workflow-settings',
+        show:
+          hasPermission(currentUser, 'modules.workflow_settings') &&
+          hasPermission(currentUser, 'workflow_settings.view')
+      },
+      { name: 'Réglages de l’Application', path: '/settings', show: hasPermission(currentUser, 'modules.admin') },
       { name: 'Mon profil', path: '/profile', show: true }
     ]
-      .filter((p) => p.show && (!q || p.name.toLowerCase().includes(q)))
+      .filter((p) => p.show && (!q || matchesNormalizedSearch(p.name, q)))
       .map((p) => ({
         type: 'page',
         label: p.name,
@@ -114,7 +127,11 @@ export function GlobalSearch() {
       .filter(
         (o) =>
           canViewObjective(o, currentUser, userScope) &&
-          (!q || o.title.toLowerCase().includes(q) || (o.description || '').toLowerCase().includes(q))
+          (!q ||
+            matchesNormalizedSearch(
+              [o.title, o.description || '', o.internalReference || '', o.supplierName || '', o.department || ''].join(' '),
+              q
+            ))
       )
       .slice(0, 6)
       .map((o) => ({
@@ -129,10 +146,10 @@ export function GlobalSearch() {
           .filter(
             (tpl) =>
               !q ||
-              (tpl.code || '').toLowerCase().includes(q) ||
-              tpl.name.toLowerCase().includes(q) ||
-              (tpl.scope || '').toLowerCase().includes(q) ||
-              (tpl.description || '').toLowerCase().includes(q)
+              matchesNormalizedSearch(
+                [tpl.code || '', tpl.name, tpl.scope || '', tpl.description || ''].join(' '),
+                q
+              )
           )
           .slice(0, q ? 8 : 4)
           .map((tpl) => ({
@@ -144,7 +161,7 @@ export function GlobalSearch() {
       : [];
 
     const usrs: CommandItem[] = (users || [])
-      .filter((u) => !q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
+      .filter((u) => !q || matchesNormalizedSearch(`${u.name} ${u.email} ${u.department || ''}`, q))
       .slice(0, 4)
       .map((u) => ({
         type: 'user',
@@ -167,7 +184,7 @@ export function GlobalSearch() {
     toggleSidebarCollapsed,
     togglePrivacyMode,
     toggleLearningMode,
-    setHelpDrawerOpen,
+    setHelpModalOpen,
     navigate
   ]);
 
@@ -203,19 +220,34 @@ export function GlobalSearch() {
     return { label: 'Membre', cls: 'bg-purple-500/12 text-purple-700' };
   };
 
-  return (
-    <>
-      {isOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Palette de commandes et recherche PUMA"
-          className="fixed inset-0 z-[90] flex items-start justify-center bg-slate-900/35 px-4 pt-[12vh] backdrop-blur-md animate-in fade-in duration-150"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsOpen(false);
-          }}
-        >
-          <div className="liquid-glass-strong relative w-full max-w-xl overflow-hidden rounded-2xl shadow-2xl animate-in zoom-in-95 duration-150">
+  useEffect(() => {
+    if (!isOpen) return;
+    const layerId = Symbol('global-search');
+    const releaseLayer = pushModalLayer(layerId);
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isTopModalLayer(layerId)) {
+        e.preventDefault();
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onEscape);
+    return () => {
+      window.removeEventListener('keydown', onEscape);
+      releaseLayer();
+    };
+  }, [isOpen]);
+
+  const searchModal = isOpen ? (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Palette de commandes et recherche PUMA"
+      className="liquid-scrim fixed inset-0 z-[90] flex items-start justify-center px-4 pt-[12vh] backdrop-blur-md animate-in fade-in duration-150"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) setIsOpen(false);
+      }}
+    >
+      <div className="liquid-modal relative w-full max-w-xl overflow-hidden rounded-2xl animate-in zoom-in-95 duration-150">
             <div className="flex items-center gap-3 border-b border-[var(--surface-hairline)] px-4 py-3.5">
               <Search className="h-5 w-5 shrink-0 text-emerald-500" aria-hidden="true" />
               <input
@@ -290,7 +322,11 @@ export function GlobalSearch() {
             </div>
           </div>
         </div>
-      )}
+  ) : null;
+
+  return (
+    <>
+      {searchModal && (typeof document !== 'undefined' ? createPortal(searchModal, document.body) : searchModal)}
 
       {launchTemplateId && (
         <NewTaskModal

@@ -18,6 +18,7 @@ interface InfoTooltipProps {
  */
 export function InfoTooltip({ title, definition, impact, howTo, method }: InfoTooltipProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [placementClass, setPlacementClass] = useState('bottom-full left-1/2 mb-2.5 -translate-x-1/2');
   const containerRef = useRef<HTMLDivElement>(null);
   const { isLearningMode } = useStore();
 
@@ -29,15 +30,34 @@ export function InfoTooltip({ title, definition, impact, howTo, method }: InfoTo
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsOpen(false);
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setIsOpen(false);
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [isOpen]);
+
+  const computePlacementClass = () => {
+    if (!containerRef.current || typeof window === 'undefined') {
+      return 'bottom-full left-1/2 mb-2.5 -translate-x-1/2';
+    }
+    const rect = containerRef.current.getBoundingClientRect();
+    const vertical = rect.top < 280 ? 'top-full mt-2.5' : 'bottom-full mb-2.5';
+    const horizontal =
+      rect.left < 170
+        ? 'left-0'
+        : window.innerWidth - rect.right < 170
+          ? 'right-0'
+          : 'left-1/2 -translate-x-1/2';
+    return `${vertical} ${horizontal}`;
+  };
 
   return (
     <div ref={containerRef} className="relative inline-flex items-center">
@@ -45,7 +65,13 @@ export function InfoTooltip({ title, definition, impact, howTo, method }: InfoTo
         type="button"
         onClick={(e) => {
           e.stopPropagation();
-          setIsOpen((prev) => !prev);
+          setIsOpen((prev) => {
+            const next = !prev;
+            if (next) {
+              setPlacementClass(computePlacementClass());
+            }
+            return next;
+          });
         }}
         aria-expanded={isOpen}
         aria-label={`Aide contextuelle : ${title}`}
@@ -76,7 +102,7 @@ export function InfoTooltip({ title, definition, impact, howTo, method }: InfoTo
           role="dialog"
           aria-label={`Explication : ${title}`}
           onClick={(e) => e.stopPropagation()}
-          className="liquid-glass-strong absolute bottom-full left-1/2 z-[120] mb-2.5 w-72 max-w-[85vw] -translate-x-1/2 rounded-2xl p-4 text-left animate-in fade-in zoom-in-95 duration-150"
+          className={`liquid-glass-strong absolute z-[120] w-72 max-w-[85vw] rounded-2xl p-4 text-left animate-in fade-in zoom-in-95 duration-150 ${placementClass}`}
         >
           <div className="mb-3 flex items-start justify-between gap-2 border-b border-[var(--surface-hairline)] pb-2.5">
             <div className="flex items-center gap-2">

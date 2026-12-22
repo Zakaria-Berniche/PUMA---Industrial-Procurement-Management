@@ -738,6 +738,7 @@ type PumaUnitType =
   | 'Consultation'
   | 'Validation'
   | 'Négociation'
+  | 'Finance'
   | 'Administratif'
   | 'Logistique'
   | 'Contrôle'
@@ -753,6 +754,45 @@ type PumaObjectiveType =
   | 'Audit Sécurité'
   | 'Maintenance Préventive';
 
+export const CANONICAL_UNIT_CATEGORIES: readonly RawUnitCategory[] = [
+  'Demande',
+  'Approbation',
+  'Sourcing',
+  'Décision',
+  'Contractualisation',
+  'Conformité',
+  'Logistique',
+  'Finance',
+  'Clôture'
+] as const;
+
+export const LEGACY_CATEGORY_MIGRATION_MAP: Record<string, RawUnitCategory> = {
+  'ANALYSE BESOIN': 'Demande',
+  'CONSULTATION FOURNISSEURS': 'Sourcing',
+  'ANALYSE & COMPARAISON': 'Décision',
+  'NÉGOCIATION': 'Décision',
+  'NEGOCIATION': 'Décision',
+  'VALIDATION': 'Approbation',
+  'COMMANDE': 'Contractualisation',
+  'SUIVI LIVRAISON': 'Logistique',
+  'RÉCEPTION': 'Logistique',
+  'RECEPTION': 'Logistique',
+  'CLÔTURE': 'Clôture',
+  'CLOTURE': 'Clôture',
+  'GESTION BLOQUAGE': 'Conformité',
+  'ADMINISTRATIVES': 'Contractualisation'
+};
+
+export function normalizeLegacyCategory(category?: string | null): RawUnitCategory {
+  if (!category) return 'Demande';
+  const trimmed = category.trim();
+  if ((CANONICAL_UNIT_CATEGORIES as readonly string[]).includes(trimmed)) {
+    return trimmed as RawUnitCategory;
+  }
+  const upper = trimmed.toUpperCase();
+  return LEGACY_CATEGORY_MIGRATION_MAP[upper] || 'Demande';
+}
+
 const CATEGORY_TO_UNIT_TYPE: Record<RawUnitCategory, PumaUnitType> = {
   Demande: 'Analyse',
   Approbation: 'Validation',
@@ -761,9 +801,46 @@ const CATEGORY_TO_UNIT_TYPE: Record<RawUnitCategory, PumaUnitType> = {
   Contractualisation: 'Administratif',
   Conformité: 'Contrôle',
   Logistique: 'Logistique',
-  Finance: 'Administratif',
+  Finance: 'Finance',
   Clôture: 'Administratif'
 };
+
+/**
+ * Resolves the exact business type (`type_metier`) for each operational unit,
+ * fixing inconsistent legacy mappings (Section 1.B).
+ */
+export function resolveUnitType(unit: Pick<RawTemplateUnit, 'titre' | 'categorie'>): PumaUnitType {
+  const titleLower = unit.titre.toLowerCase();
+  if (titleLower.includes('dépouillement technique & financier')) return 'Analyse';
+  if (titleLower.includes('évaluation technique & qualité')) return 'Contrôle';
+  if (unit.categorie === 'Finance') return 'Finance';
+  return CATEGORY_TO_UNIT_TYPE[unit.categorie];
+}
+
+/**
+ * Resolves mandatory proof badges (`Note` / `Photo`) for each operational unit (Section 1.C).
+ */
+export function resolveUnitProofBadges(unit: Pick<RawTemplateUnit, 'titre' | 'categorie'>): {
+  requireNote: boolean;
+  requirePhoto: boolean;
+} {
+  const titleLower = unit.titre.toLowerCase();
+  const requireNote =
+    unit.categorie === 'Approbation' ||
+    unit.categorie === 'Conformité' ||
+    titleLower.includes('dédouanement & enlèvement portuaire') ||
+    titleLower.includes('dédouanement aéroportuaire & livraison usine') ||
+    titleLower.includes('contrôle facture (3-way match)') ||
+    titleLower.includes('mise en place moyen de paiement') ||
+    titleLower.includes('ouverture de domiciliation bancaire');
+
+  const requirePhoto =
+    titleLower.includes('constat') ||
+    titleLower.includes('réception') ||
+    titleLower.includes('installation, recette & mise en service');
+
+  return { requireNote, requirePhoto };
+}
 
 const VALIDATION_CATEGORIES = new Set<RawUnitCategory>([
   'Approbation',
@@ -818,19 +895,24 @@ export function buildSeedWorkflowTemplates() {
       complexity: resolveComplexity(tpl),
       estimatedTotalSlaHours: tpl.sla_total_estime_heures,
       version: 1,
-      steps: tpl.unites.map((u) => ({
-        id: `wts_${slug}_${u.ordre}`,
-        title: u.titre,
-        category: u.categorie,
-        serviceRole: u.type_metier,
-        type: CATEGORY_TO_UNIT_TYPE[u.categorie],
-        customType: u.domaine_personnalise || undefined,
-        isValidationRequired: VALIDATION_CATEGORIES.has(u.categorie),
-        isMandatory: true,
-        slaHours: u.sla_heures,
-        order: u.ordre - 1,
-        microSteps: splitMicroSteps(u.micro_etapes)
-      }))
+      steps: tpl.unites.map((u) => {
+        const badges = resolveUnitProofBadges(u);
+        return {
+          id: `wts_${slug}_${u.ordre}`,
+          title: u.titre,
+          category: u.categorie,
+          serviceRole: u.type_metier,
+          type: resolveUnitType(u),
+          customType: u.domaine_personnalise || undefined,
+          isValidationRequired: VALIDATION_CATEGORIES.has(u.categorie),
+          isMandatory: true,
+          requireNote: badges.requireNote,
+          requirePhoto: badges.requirePhoto,
+          slaHours: u.sla_heures,
+          order: u.ordre - 1,
+          microSteps: splitMicroSteps(u.micro_etapes)
+        };
+      })
     };
   });
 }
@@ -838,16 +920,21 @@ export function buildSeedWorkflowTemplates() {
 export function buildSeedTaskConfigurations() {
   return RAW_PROCUREMENT_TEMPLATES.flatMap((tpl) => {
     const slug = slugFromCode(tpl.code);
-    return tpl.unites.map((u) => ({
-      id: `tc_tpl_${slug}_${u.ordre}`,
-      title: u.titre,
-      category: u.categorie,
-      type: CATEGORY_TO_UNIT_TYPE[u.categorie],
-      customType: u.domaine_personnalise ? `${u.domaine_personnalise} · ${u.type_metier}` : u.type_metier,
-      defaultSlaHours: u.sla_heures,
-      requireNote: u.categorie === 'Approbation' || u.categorie === 'Conformité',
-      requirePhoto: u.titre.toLowerCase().includes('constat') || u.titre.toLowerCase().includes('réception'),
-      defaultMicroSteps: splitMicroSteps(u.micro_etapes)
-    }));
+    return tpl.unites.map((u) => {
+      const badges = resolveUnitProofBadges(u);
+      return {
+        id: `tc_tpl_${slug}_${u.ordre}`,
+        title: u.titre,
+        category: u.categorie,
+        type: resolveUnitType(u),
+        customType: u.domaine_personnalise ? `${u.domaine_personnalise} · ${u.type_metier}` : u.type_metier,
+        defaultSlaHours: u.sla_heures,
+        requireNote: badges.requireNote,
+        requirePhoto: badges.requirePhoto,
+        defaultMicroSteps: splitMicroSteps(u.micro_etapes),
+        isArchived: false,
+        legacy: false
+      };
+    });
   });
 }

@@ -1,80 +1,58 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useStore } from '../store/useStore';
-import { Badge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { Drawer } from '../components/ui/Drawer';
-import { Avatar, AvatarFallback, AvatarImage } from '../components/ui/avatar';
 import { format } from 'date-fns';
-import { fr } from 'date-fns/locale';
 import {
-  Clock,
-  FileText,
-  Plus,
-  X,
-  ChevronRight,
-  SlidersHorizontal,
-  CheckCircle2,
-  Play,
-  Download,
-  Lock,
+  AlertCircle,
   ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
-  PauseCircle
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Download,
+  FileText,
+  Lock,
+  PauseCircle,
+  Play,
+  Plus,
+  RotateCcw,
+  Search,
+  Send,
+  X,
+  Inbox,
+  Layers
 } from 'lucide-react';
+import { useStore } from '../store/useStore';
+import { Button } from '../components/ui/button';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { NewTaskModal } from '../components/NewTaskModal';
-import { TaskDetailsModal } from '../components/TaskDetailsModal';
-import { generateObjectivePDF } from '../lib/pdfGenerator';
-import { TerrainView } from '../components/TerrainView';
-import { canViewObjective, getVisibleSites } from '../lib/scope';
+import { OperationDetailsModal } from '../components/operations/OperationDetailsModal';
+import { NeedRequestsPortalModal } from '../components/operations/NeedRequestsPortalModal';
+import { BusinessRegistriesModal } from '../components/operations/BusinessRegistriesModal';
+import { OperationsTableSkeleton } from '../components/operations/OperationsSkeleton';
+import {
+  computeOperationProgress,
+  formatOperationSlaDisplay,
+  getFlowBadgeMeta,
+  matchesOperationSlaFilter,
+  matchesOperationTypeFilter,
+  normalizeSlaFilter,
+  normalizeTypeFilter,
+  OPERATION_SLA_OPTIONS,
+  OPERATION_SORT_OPTIONS,
+  OPERATION_TYPE_OPTIONS,
+  sortOperations,
+  type OperationSlaFilter,
+  type OperationSortKey,
+  type OperationTypeFilter
+} from '../components/operations/operationsHelpers';
+import { canViewObjective } from '../lib/scope';
+import { evaluateObjectiveSla, resolveObjectiveScope } from '../lib/slaUtils';
+import { normalizeForSearch } from '../lib/textNormalization';
 import {
   canTransitionObjectiveStatus,
   isObjectiveLaunched,
   isObjectiveLockedTerminal
 } from '../lib/workflowStateMachine';
-import { evaluateObjectiveSla, resolveObjectiveScope } from '../lib/slaUtils';
-import { InfoTooltip } from '../components/ui/InfoTooltip';
-import type { ObjectiveStatus, WorkflowScope } from '../types';
-
-type OptionalColumnKey = 'site' | 'assignee' | 'status' | 'sla' | 'priority' | 'progress' | 'dueDate';
-type SortKey = 'title' | 'status' | 'sla' | 'priority' | 'progress' | 'dueDate';
-
-const OPTIONAL_COLUMNS: Array<{ key: OptionalColumnKey; label: string }> = [
-  { key: 'site', label: 'Site' },
-  { key: 'assignee', label: 'Porteur' },
-  { key: 'status', label: 'Statut' },
-  { key: 'sla', label: 'SLA' },
-  { key: 'priority', label: 'Priorité' },
-  { key: 'progress', label: 'Avancement' },
-  { key: 'dueDate', label: 'Échéance' }
-];
-
-const STATUS_SORT_RANK: Record<string, number> = {
-  Bloqué: 0,
-  'En retard': 1,
-  'En validation': 2,
-  'En cours': 3,
-  Nouveau: 4,
-  Terminé: 5,
-  Annulé: 6
-};
-
-const PRIORITY_SORT_RANK: Record<string, number> = {
-  Faible: 0,
-  Normale: 1,
-  Haute: 2,
-  Urgent: 3
-};
-
-const SLA_SORT_RANK: Record<string, number> = {
-  red: 0,
-  orange: 1,
-  paused: 2,
-  green: 3,
-  pending: 4,
-  completed: 5
-};
+import type { NeedRequest, ObjectiveStatus } from '../types';
 
 function sanitizeCsvCell(val: string): string {
   const safe = /^[=+\-@\t\r]/.test(val) ? `'${val}` : val;
@@ -91,255 +69,209 @@ export function Tasks() {
   const currentUser = useStore((state) => state.currentUser);
   const hasPermission = useStore((state) => state.hasPermission);
   const getScope = useStore((state) => state.getScope);
-  const reportConfig = useStore((state) => state.reportConfig);
-  const companyInfo = useStore((state) => state.companyInfo);
   const privacyMode = useStore((state) => state.privacyMode);
+  const isInitialDataLoading = useStore((state) => state.isInitialDataLoading);
   const updateObjectiveStatus = useStore((state) => state.updateObjectiveStatus);
   const showToast = useStore((state) => state.showToast);
+  const needRequests = useStore((state) => state.needRequests);
+  const budgetMatchConfig = useStore((state) => state.budgetMatchConfig);
   const { tasksFilters, setTasksFilters, resetTasksFilters } = useStore();
 
   const memoObjectives = useMemo(() => objectives || [], [objectives]);
   const memoSites = useMemo(() => sites || [], [sites]);
   const memoUsers = useMemo(() => users || [], [users]);
   const userScope = getScope(currentUser);
-  const visibleSites = useMemo(
-    () => getVisibleSites(memoSites, currentUser, userScope),
-    [memoSites, currentUser, userScope]
-  );
 
-  const filter = tasksFilters.statusFilter;
-  const siteFilter = tasksFilters.siteFilter;
-  const priorityFilter = tasksFilters.priorityFilter;
-  const scopeFilter = tasksFilters.scopeFilter || 'all';
+  const typeFilter: OperationTypeFilter = normalizeTypeFilter(tasksFilters.scopeFilter);
+  const slaFilter: OperationSlaFilter = normalizeSlaFilter(tasksFilters.slaFilter);
+  const statusFilter = tasksFilters.statusFilter || 'all';
+  const siteFilter = tasksFilters.siteFilter || 'all';
+  const priorityFilter = tasksFilters.priorityFilter || 'all';
   const assigneeFilter = tasksFilters.assigneeFilter || 'all';
-  const slaFilter = tasksFilters.slaFilter || 'all';
-  const setFilter = (v: string) => setTasksFilters({ statusFilter: v });
-  const setSiteFilter = (v: string) => setTasksFilters({ siteFilter: v });
-  const setPriorityFilter = (v: string) => setTasksFilters({ priorityFilter: v });
-  const setScopeFilter = (v: 'all' | WorkflowScope) => setTasksFilters({ scopeFilter: v });
-  const setAssigneeFilter = (v: string) => setTasksFilters({ assigneeFilter: v });
-  const setSlaFilter = (v: 'all' | 'green' | 'orange' | 'red' | 'paused') => setTasksFilters({ slaFilter: v });
 
+  const deferredSearch = useDeferredValue(searchQuery);
+  const [sortKey, setSortKey] = useState<OperationSortKey>('sla_urgency');
   const [nowRefMs] = useState(() => Date.now());
-  const [sortKey, setSortKey] = useState<SortKey>('dueDate');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isFiltersDrawerOpen, setIsFiltersDrawerOpen] = useState(false);
+  const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+  const [convertingNeed, setConvertingNeed] = useState<NeedRequest | null>(null);
+  const [isNeedPortalOpen, setIsNeedPortalOpen] = useState(false);
+  const [isRegistriesOpen, setIsRegistriesOpen] = useState(false);
+  const pendingNeedsCount = useMemo(
+    () => (needRequests || []).filter((n) => n.status === 'Soumise' || n.status === 'En qualification').length,
+    [needRequests]
+  );
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [visibleCols, setVisibleCols] = useState<Record<OptionalColumnKey, boolean>>({
-    site: true,
-    assignee: true,
-    status: true,
-    sla: true,
-    priority: true,
-    progress: true,
-    dueDate: true
-  });
-
-  const handleToggleSort = (key: SortKey) => {
-    if (sortKey === key) {
-      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortKey(key);
-      setSortDir(key === 'priority' || key === 'progress' ? 'desc' : 'asc');
-    }
-  };
-
-  const renderSortIcon = (key: SortKey) => {
-    if (sortKey !== key) return <ArrowUpDown className="h-3 w-3 opacity-45" aria-hidden="true" />;
-    return sortDir === 'asc' ? (
-      <ArrowUp className="h-3 w-3 text-emerald-600" aria-hidden="true" />
-    ) : (
-      <ArrowDown className="h-3 w-3 text-emerald-600" aria-hidden="true" />
-    );
-  };
+  const [confirmBulkClose, setConfirmBulkClose] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const tableScrollRef = useRef<HTMLDivElement>(null);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const urlTaskId = searchParams.get('taskId');
   const [localSelectedTaskId, setLocalSelectedTaskId] = useState<string | null>(null);
   const selectedTaskId = localSelectedTaskId ?? urlTaskId;
 
-  const setSelectedTaskId = (id: string | null) => {
-    setLocalSelectedTaskId(id);
+  // '/' keyboard shortcut focuses the cockpit search input directly
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (selectedTaskId || isNewModalOpen) return;
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isEditable) return;
+      e.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedTaskId, isNewModalOpen]);
+
+  const handleSearchChange = (val: string) => {
+    setSearchQuery(val);
   };
 
   const handleCloseDetails = () => {
     setLocalSelectedTaskId(null);
     if (urlTaskId) {
       setSearchParams((params) => {
-        const newParams = new URLSearchParams(params);
-        newParams.delete('taskId');
-        return newParams;
+        const next = new URLSearchParams(params);
+        next.delete('taskId');
+        return next;
       });
     }
   };
 
-  const filteredObjectives = useMemo(() => {
-    const filtered = memoObjectives.filter((t) => {
-      if (t.type === 'Consultation Fournisseur') return false;
-      if (!canViewObjective(t, currentUser, userScope)) return false;
+  const scopedVisibleObjectives = useMemo(
+    () =>
+      memoObjectives.filter(
+        (t) => t.type !== 'Consultation Fournisseur' && canViewObjective(t, currentUser, userScope)
+      ),
+    [memoObjectives, currentUser, userScope]
+  );
 
-      if (filter === 'active' && t.status === 'Terminé') return false;
-      if (filter === 'completed' && t.status !== 'Terminé') return false;
+  const filteredObjectives = useMemo(() => {
+    const q = normalizeForSearch(deferredSearch);
+    const siteMap = new Map(memoSites.map((s) => [s.id, s.name]));
+    const userMap = new Map(memoUsers.map((u) => [u.id, u.name]));
+
+    const filtered = scopedVisibleObjectives.filter((t) => {
+      // Honor optional Dashboard drill-down filters (status/site/priority/assignee) seamlessly
+      if (statusFilter === 'active' && (t.status === 'Terminé' || t.status === 'Annulé')) return false;
+      if (statusFilter === 'completed' && t.status !== 'Terminé') return false;
+      if (
+        statusFilter !== 'all' &&
+        statusFilter !== 'active' &&
+        statusFilter !== 'completed' &&
+        t.status !== statusFilter
+      ) {
+        return false;
+      }
       if (siteFilter !== 'all' && t.siteId !== siteFilter) return false;
       if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
-      if (scopeFilter !== 'all' && resolveObjectiveScope(t, workflowTemplates) !== scopeFilter) return false;
       if (assigneeFilter !== 'all' && t.assigneeId !== assigneeFilter) return false;
-      if (slaFilter !== 'all' && evaluateObjectiveSla(t, nowRefMs).level !== slaFilter) return false;
 
-      if (searchQuery) {
-        const query = searchQuery.toLowerCase();
-        const site = memoSites.find((s) => s.id === t.siteId);
-        const assignee = memoUsers.find((u) => u.id === t.assigneeId);
-        const matches =
-          t.title.toLowerCase().includes(query) ||
-          (t.description || '').toLowerCase().includes(query) ||
-          (site?.name || '').toLowerCase().includes(query) ||
-          (assignee?.name || '').toLowerCase().includes(query) ||
-          t.id.toLowerCase().includes(query);
-        if (!matches) return false;
+      if (!matchesOperationTypeFilter(t, typeFilter, workflowTemplates)) return false;
+      if (!matchesOperationSlaFilter(t, slaFilter, nowRefMs)) return false;
+
+      if (q) {
+        const hay = normalizeForSearch(
+          [
+            t.title,
+            t.id,
+            t.internalReference || '',
+            t.supplierName || '',
+            t.quoteNumber || '',
+            t.department || '',
+            t.type || '',
+            t.customType || '',
+            t.description || '',
+            ...(t.tags || []),
+            siteMap.get(t.siteId) || '',
+            userMap.get(t.assigneeId) || ''
+          ].join(' ')
+        );
+        if (!hay.includes(q)) return false;
       }
 
       return true;
     });
 
-    const dir = sortDir === 'asc' ? 1 : -1;
-    return [...filtered].sort((a, b) => {
-      switch (sortKey) {
-        case 'title':
-          return a.title.localeCompare(b.title, 'fr') * dir;
-        case 'status':
-          return ((STATUS_SORT_RANK[a.status] ?? 99) - (STATUS_SORT_RANK[b.status] ?? 99)) * dir;
-        case 'priority':
-          return ((PRIORITY_SORT_RANK[a.priority] ?? 0) - (PRIORITY_SORT_RANK[b.priority] ?? 0)) * dir;
-        case 'progress': {
-          const pctA =
-            (a.workflow?.length || 0) > 0
-              ? (a.workflow || []).filter((s) => s.status === 'Validé').length / a.workflow.length
-              : 0;
-          const pctB =
-            (b.workflow?.length || 0) > 0
-              ? (b.workflow || []).filter((s) => s.status === 'Validé').length / b.workflow.length
-              : 0;
-          return (pctA - pctB) * dir;
-        }
-        case 'sla': {
-          const slaA = evaluateObjectiveSla(a, nowRefMs);
-          const slaB = evaluateObjectiveSla(b, nowRefMs);
-          const diff = (SLA_SORT_RANK[slaA.level] ?? 9) - (SLA_SORT_RANK[slaB.level] ?? 9);
-          return (diff !== 0 ? diff : slaA.remainingMs - slaB.remainingMs) * dir;
-        }
-        case 'dueDate':
-        default:
-          return (new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()) * dir;
-      }
-    });
+    return sortOperations(filtered, sortKey, nowRefMs);
   }, [
-    memoObjectives,
-    filter,
+    scopedVisibleObjectives,
+    statusFilter,
     siteFilter,
     priorityFilter,
-    scopeFilter,
     assigneeFilter,
+    typeFilter,
     slaFilter,
-    searchQuery,
+    deferredSearch,
     memoSites,
     memoUsers,
     workflowTemplates,
-    currentUser,
-    userScope,
-    nowRefMs,
     sortKey,
-    sortDir
+    nowRefMs
   ]);
 
+  const isFilteringStale = searchQuery !== deferredSearch;
   const canCreate = hasPermission?.(currentUser, 'tasks.create') ?? false;
   const canEdit = hasPermission?.(currentUser, 'tasks.edit') ?? false;
   const maskClass = privacyMode ? 'privacy-mask' : '';
 
-  const activeFilterChips: Array<{ id: string; label: string; onRemove: () => void }> = [];
-  if (filter !== 'all') {
-    activeFilterChips.push({
-      id: 'status',
-      label: filter === 'active' ? 'Statut : En cours' : 'Statut : Atteintes',
-      onRemove: () => setFilter('all')
-    });
-  }
-  if (siteFilter !== 'all') {
-    const sName = visibleSites.find((s) => s.id === siteFilter)?.name || siteFilter;
-    activeFilterChips.push({
-      id: 'site',
-      label: `Site : ${sName}`,
-      onRemove: () => setSiteFilter('all')
-    });
-  }
-  if (priorityFilter !== 'all') {
-    activeFilterChips.push({
-      id: 'priority',
-      label: `Priorité : ${priorityFilter}`,
-      onRemove: () => setPriorityFilter('all')
-    });
-  }
-  if (scopeFilter !== 'all') {
-    activeFilterChips.push({
-      id: 'scope',
-      label: `Périmètre : ${scopeFilter === 'ACHATS LOCAUX' ? 'Achats Locaux' : scopeFilter === 'COMEX' ? 'COMEX' : 'Transversal'}`,
-      onRemove: () => setScopeFilter('all')
-    });
-  }
-  if (assigneeFilter !== 'all') {
-    const aName = memoUsers.find((u) => u.id === assigneeFilter)?.name || assigneeFilter;
-    activeFilterChips.push({
-      id: 'assignee',
-      label: `Porteur : ${aName}`,
-      onRemove: () => setAssigneeFilter('all')
-    });
-  }
-  if (slaFilter !== 'all') {
-    const slaLabels: Record<string, string> = {
-      red: 'Dépassé',
-      orange: 'Vigilance ≤ 25 %',
-      paused: 'En attente tiers',
-      green: 'Conforme'
-    };
-    activeFilterChips.push({
-      id: 'sla',
-      label: `SLA : ${slaLabels[slaFilter] || slaFilter}`,
-      onRemove: () => setSlaFilter('all')
-    });
-  }
-  if (searchQuery.trim()) {
-    activeFilterChips.push({
-      id: 'search',
-      label: `Recherche : « ${searchQuery.trim()} »`,
-      onRemove: () => setSearchQuery('')
-    });
-  }
+  const hasActiveFilters =
+    typeFilter !== 'all' ||
+    slaFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    siteFilter !== 'all' ||
+    priorityFilter !== 'all' ||
+    assigneeFilter !== 'all' ||
+    searchQuery.trim().length > 0;
 
-  const drawerBadgeCount =
-    (siteFilter !== 'all' ? 1 : 0) +
-    (priorityFilter !== 'all' ? 1 : 0) +
-    (scopeFilter !== 'all' ? 1 : 0) +
-    (assigneeFilter !== 'all' ? 1 : 0) +
-    (slaFilter !== 'all' ? 1 : 0) +
-    Object.values(visibleCols).filter((v) => !v).length;
+  const handleResetFiltersWithUndo = () => {
+    const prevFilters = { ...tasksFilters };
+    const prevQuery = searchQuery;
+    resetTasksFilters();
+    setSearchQuery('');
+    showToast({
+      message: 'Filtres réinitialisés',
+      type: 'info',
+      durationMs: 6000,
+      undoLabel: 'Annuler',
+      onUndo: () => {
+        setTasksFilters(prevFilters);
+        setSearchQuery(prevQuery);
+      }
+    });
+  };
 
   const selectedObjectives = useMemo(
     () => filteredObjectives.filter((o) => selectedIds.has(o.id)),
     [filteredObjectives, selectedIds]
   );
 
-  const canBulkStart = useMemo(
+  const eligibleBulkStart = useMemo(
     () =>
-      selectedObjectives.some(
-        (o) => o.status !== 'En cours' && canTransitionObjectiveStatus(o.status, 'En cours').allowed
+      selectedObjectives.filter(
+        (o) => o.status === 'Nouveau' && canTransitionObjectiveStatus(o.status, 'En cours').allowed
       ),
     [selectedObjectives]
   );
 
-  const canBulkComplete = useMemo(
+  const eligibleBulkValidation = useMemo(
     () =>
-      selectedObjectives.some(
+      selectedObjectives.filter(
+        (o) => o.status !== 'En validation' && canTransitionObjectiveStatus(o.status, 'En validation').allowed
+      ),
+    [selectedObjectives]
+  );
+
+  const eligibleBulkClose = useMemo(
+    () =>
+      selectedObjectives.filter(
         (o) => o.status !== 'Terminé' && canTransitionObjectiveStatus(o.status, 'Terminé').allowed
       ),
     [selectedObjectives]
@@ -365,7 +297,7 @@ export function Tasks() {
     });
   };
 
-  const handleBulkStatus = async (newStatus: ObjectiveStatus) => {
+  const handleBulkAdvance = async (newStatus: ObjectiveStatus) => {
     if (!canEdit || selectedObjectives.length === 0) return;
 
     const eligible = selectedObjectives.filter(
@@ -375,7 +307,7 @@ export function Tasks() {
 
     if (eligible.length === 0) {
       showToast({
-        message: 'Action impossible : les tâches sélectionnées sont déjà engagées à une étape ultérieure ou verrouillées.',
+        message: 'Action impossible : les opérations sélectionnées sont déjà engagées à une étape ultérieure ou verrouillées.',
         type: 'error',
         durationMs: 6000
       });
@@ -390,33 +322,34 @@ export function Tasks() {
       showToast({
         message:
           skippedCount > 0
-            ? `${succeededCount} opération(s) avancée(s) vers « ${newStatus} » (${skippedCount} déjà verrouillée(s) ignorée(s))`
+            ? `${succeededCount} opération(s) avancée(s) vers « ${newStatus} » (${skippedCount} verrouillée(s) ignorée(s))`
             : `${succeededCount} opération(s) avancée(s) vers « ${newStatus} »`,
-        type: 'success'
+        type: 'success',
+        durationMs: 5500
       });
     }
   };
 
-  const handleExportCsv = () => {
-    const rowsToExport = selectedObjectives.length > 0 ? selectedObjectives : filteredObjectives;
-    const header = ['ID', 'Titre', 'Périmètre', 'Type', 'Site', 'Porteur', 'Statut', 'SLA', 'Priorité', 'Échéance'];
+  const handleExportSelectedCsv = () => {
+    if (selectedObjectives.length === 0) return;
+    const header = ['Référence', 'Titre', 'Flux', 'Périmètre', 'Site', 'Progression', 'Statut', 'SLA', 'Échéance'];
     const lines = [
       header.map(sanitizeCsvCell).join(','),
-      ...rowsToExport.map((o) => {
-        const site = memoSites.find((s) => s.id === o.siteId)?.name || '';
-        const assignee = memoUsers.find((u) => u.id === o.assigneeId)?.name || '';
+      ...selectedObjectives.map((o) => {
+        const siteName = memoSites.find((s) => s.id === o.siteId)?.name || '';
         const scope = resolveObjectiveScope(o, workflowTemplates);
+        const flow = getFlowBadgeMeta(o, workflowTemplates);
+        const progress = computeOperationProgress(o);
         const sla = evaluateObjectiveSla(o, nowRefMs);
         return [
-          o.id,
+          o.internalReference || `#${o.id.slice(-6).toUpperCase()}`,
           o.title,
+          flow.label,
           scope,
-          o.type,
-          site,
-          assignee,
+          siteName,
+          `${progress.completedCount}/${progress.totalCount} (${progress.pct}%)`,
           o.status,
           sla.label,
-          o.priority,
           format(new Date(o.dueDate), 'yyyy-MM-dd')
         ]
           .map(sanitizeCsvCell)
@@ -432,273 +365,310 @@ export function Tasks() {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    showToast({ message: `${rowsToExport.length} opération(s) exportée(s) en CSV`, type: 'info' });
+    showToast({
+      message: `${selectedObjectives.length} opération(s) exportée(s) en CSV`,
+      type: 'info',
+      durationMs: 5000
+    });
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 pb-6 animate-in fade-in duration-200">
-      {/* Cockpit Sticky Header: Single Primary CTA + Smart CSV + Drawer Filters Trigger */}
-      <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">Opérations</h1>
-            <Badge variant="secondary" className="tabular-nums">
-              {filteredObjectives.length}
-            </Badge>
-            <InfoTooltip
-              title="Cockpit Opérations"
-              definition="Tableau pleine largeur à colonnes épinglées (Opération et Actions fixes) avec filtres en tiroir et édition par panneau latéral."
-              howTo="Utilisez la barre de recherche supérieure pour filtrer instantanément, ou ouvrez le tiroir « Filtres & colonnes ». Cliquez sur une ligne pour ouvrir sa fiche."
-              impact="Accélère le traitement quotidien tout en éliminant tout défilement horizontal global."
-            />
-          </div>
-          <p className="mt-1 text-sm text-slate-400">
-            Suivi structuré pleine largeur, workflow à sens unique et édition par tiroir latéral
-          </p>
+    <div className="flex h-full min-h-0 w-full flex-col gap-2.5 animate-in fade-in duration-150 lg:overflow-hidden">
+      {/* =====================================================================
+          ZONE A — Ultra-compact Single-Line Command Bar (~52px)
+         ===================================================================== */}
+      <section
+        aria-label="Barre de commande des opérations"
+        className="liquid-glass flex shrink-0 flex-wrap items-center gap-1.5 rounded-2xl px-2.5 py-2 lg:h-[52px] lg:flex-nowrap lg:py-0 2xl:gap-2 2xl:px-3"
+      >
+        {/* Instant Search with '/' shortcut hint */}
+        <div className="relative min-w-[148px] flex-1 sm:w-[152px] sm:flex-none xl:w-[156px] 2xl:w-[240px]">
+          <Search
+            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+            aria-hidden="true"
+          />
+          <input
+            ref={searchInputRef}
+            type="search"
+            value={searchQuery}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            placeholder="Rechercher réf, titre…"
+            aria-label="Rechercher une opération par titre, référence, fournisseur ou code interne"
+            className="liquid-input h-8.5 w-full rounded-xl pl-8 pr-8 text-xs text-slate-50 placeholder:text-slate-400"
+          />
+          {searchQuery ? (
+            <button
+              type="button"
+              onClick={() => handleSearchChange('')}
+              aria-label="Effacer la recherche"
+              className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-100"
+            >
+              <X className="h-3 w-3" aria-hidden="true" />
+            </button>
+          ) : (
+            <kbd
+              title="Appuyez sur / pour rechercher ou Ctrl+K pour la palette globale"
+              className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 select-none rounded border border-[var(--surface-hairline-strong)] bg-[var(--surface-glass)] px-1 py-0.5 font-mono text-[10px] font-semibold text-slate-400"
+            >
+              /
+            </kbd>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setIsFiltersDrawerOpen(true)}
-            className="h-10"
-            data-tour="tasks-filters"
-          >
-            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-            Filtres & colonnes
-            {drawerBadgeCount > 0 && (
-              <Badge variant="success" className="ml-1 px-1.5 py-0 text-[10px] tabular-nums">
-                {drawerBadgeCount}
-              </Badge>
-            )}
-          </Button>
+        <span className="hidden h-5 w-px shrink-0 bg-[var(--surface-hairline-strong)] xl:block" aria-hidden="true" />
 
-          <Button type="button" variant="outline" size="sm" onClick={handleExportCsv} className="h-10">
-            <Download className="h-4 w-4" aria-hidden="true" />
-            {selectedObjectives.length > 0 ? `CSV (${selectedObjectives.length})` : 'CSV'}
-          </Button>
+        {/* Inline Quick Filter Pills: Flow Type + SLA Status */}
+        <div
+          data-tour="tasks-filters"
+          className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto no-scrollbar 2xl:gap-2"
+        >
+          {/* Flow Type Pills */}
+          <div
+            role="group"
+            aria-label="Filtrer par type de flux"
+            className="liquid-pill inline-flex shrink-0 items-center rounded-xl p-0.5"
+          >
+            {OPERATION_TYPE_OPTIONS.map((opt) => {
+              const active = typeFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() =>
+                    setTasksFilters({
+                      scopeFilter: opt.id,
+                      // Clear legacy priority drill-down when explicitly switching flow pill
+                      priorityFilter: 'all'
+                    })
+                  }
+                  className={`h-7 cursor-pointer whitespace-nowrap rounded-lg px-1.5 text-[10.5px] font-medium transition-colors 2xl:px-2.5 2xl:text-[11px] ${
+                    active
+                      ? 'bg-[var(--surface-glass-strong)] font-semibold text-emerald-700 shadow-xs'
+                      : 'text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <span className="h-4 w-px shrink-0 bg-[var(--surface-hairline-strong)]" aria-hidden="true" />
+
+          {/* SLA Status Pills */}
+          <div
+            role="group"
+            aria-label="Filtrer par statut SLA"
+            className="liquid-pill inline-flex shrink-0 items-center rounded-xl p-0.5"
+          >
+            {OPERATION_SLA_OPTIONS.map((opt) => {
+              const active = slaFilter === opt.id;
+              const activeStyle =
+                opt.id === 'overdue'
+                  ? 'bg-red-500/14 font-semibold text-red-700 shadow-xs'
+                  : opt.id === 'at_risk'
+                    ? 'bg-amber-500/16 font-semibold text-amber-800 shadow-xs'
+                    : opt.id === 'paused'
+                      ? 'bg-blue-500/14 font-semibold text-blue-700 shadow-xs'
+                      : 'bg-[var(--surface-glass-strong)] font-semibold text-emerald-700 shadow-xs';
+
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() =>
+                    setTasksFilters({
+                      slaFilter: opt.id,
+                      // Clear legacy status drill-down so SLA pill is authoritative
+                      statusFilter: 'all'
+                    })
+                  }
+                  className={`h-7 cursor-pointer whitespace-nowrap rounded-lg px-1.5 text-[10.5px] font-medium transition-colors 2xl:px-2.5 2xl:text-[11px] ${
+                    active ? activeStyle : 'text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Right: Discreet Sort + Reset (when active) + Single Primary CTA */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div className="relative flex items-center">
+            <ArrowUpDown
+              className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-slate-400"
+              aria-hidden="true"
+            />
+            <select
+              aria-label="Trier les opérations"
+              value={sortKey}
+              onChange={(e) => setSortKey(e.target.value as OperationSortKey)}
+              className="liquid-input h-8.5 w-[108px] cursor-pointer rounded-xl pl-6.5 pr-1.5 text-[11px] font-medium 2xl:w-[126px] 2xl:pl-7 2xl:pr-2.5"
+            >
+              {OPERATION_SORT_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={handleResetFiltersWithUndo}
+              aria-label="Réinitialiser les filtres"
+              title="Réinitialiser tous les filtres"
+              className="inline-flex h-8.5 w-8.5 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] text-slate-300 transition-colors hover:bg-[var(--surface-subtle-hover)] hover:text-slate-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+
+          {budgetMatchConfig?.needRequestsPortalEnabled !== false && (
+            <button
+              type="button"
+              onClick={() => setIsNeedPortalOpen(true)}
+              title="Portail Demandes de Besoin Terrain (Sites & Ateliers)"
+              className="inline-flex h-8.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-glass)] px-2.5 text-[11px] font-medium text-slate-300 transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)]"
+            >
+              <Inbox className="h-3.5 w-3.5 text-blue-500" aria-hidden="true" />
+              <span className="hidden xl:inline">Besoins</span>
+              {pendingNeedsCount > 0 && (
+                <span className="rounded-full bg-blue-500/15 px-1.5 text-[10px] font-bold text-blue-700 tabular-nums">
+                  {pendingNeedsCount}
+                </span>
+              )}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setIsRegistriesOpen(true)}
+            title="Registres Métier (COMEX D10/Surestaries, Fournisseurs KYC, Budgets, Contrats, Garanties)"
+            className="inline-flex h-8.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-glass)] px-2.5 text-[11px] font-medium text-slate-300 transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)]"
+          >
+            <Layers className="h-3.5 w-3.5 text-violet-500" aria-hidden="true" />
+            <span className="hidden xl:inline">Registres</span>
+          </button>
 
           {canCreate && (
-            <div data-tour="tasks-new">
-              <Button type="button" onClick={() => setIsModalOpen(true)}>
-                <Plus className="h-4 w-4" aria-hidden="true" />
+            <div data-tour="tasks-new" className="shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                className="min-h-[34px] h-8.5 px-2.5 text-[11px] font-semibold 2xl:px-3 2xl:text-xs"
+                onClick={() => {
+                  setConvertingNeed(null);
+                  setIsNewModalOpen(true);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Nouvelle opération
               </Button>
             </div>
           )}
         </div>
-      </div>
+      </section>
 
-      {/* Lightweight Segmented Status Switch + Active Removable Filter Chips */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5">
-        <div className="liquid-pill inline-flex rounded-xl p-1" role="group" aria-label="Filtre de statut">
-          {[
-            { id: 'all', label: 'Toutes' },
-            { id: 'active', label: 'En cours' },
-            { id: 'completed', label: 'Atteintes' }
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilter(tab.id)}
-              className={`min-h-[34px] cursor-pointer rounded-lg px-3 text-xs font-medium transition-colors ${
-                filter === tab.id
-                  ? 'bg-[var(--surface-glass-strong)] text-slate-50 shadow-xs'
-                  : 'text-slate-400 hover:text-slate-100'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {activeFilterChips.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            {activeFilterChips.map((chip) => (
-              <span
-                key={chip.id}
-                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700"
-              >
-                {chip.label}
-                <button
-                  type="button"
-                  onClick={chip.onRemove}
-                  aria-label={`Retirer le filtre ${chip.label}`}
-                  className="cursor-pointer rounded-full p-0.5 hover:bg-emerald-500/20"
-                >
-                  <X className="h-3 w-3" aria-hidden="true" />
-                </button>
-              </span>
-            ))}
-            <button
-              type="button"
-              onClick={() => {
-                resetTasksFilters();
-                setSearchQuery('');
-              }}
-              className="cursor-pointer text-xs font-medium text-slate-400 hover:text-red-500"
-            >
-              Tout effacer
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Desktop Cockpit Table (Sticky Header + Sticky First & Last Columns — Zero Global Horizontal Scroll) */}
-      <div
+      {/* =====================================================================
+          ZONE B — High-Density Operational Table (flex-1 min-h-0, internal Y scroll, 0 X scroll)
+         ===================================================================== */}
+      <section
+        aria-label="Liste des opérations"
         data-tour="tasks-list"
-        className="liquid-glass hidden min-h-0 flex-1 flex-col overflow-hidden rounded-2xl md:flex"
+        className="liquid-glass flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl"
       >
-        {filteredObjectives.length === 0 ? (
-          <div className="flex flex-1 flex-col items-center justify-center px-8 py-16 text-center">
-            <FileText className="mb-3 h-10 w-10 text-slate-400/50" aria-hidden="true" />
-            <h3 className="text-base font-semibold text-slate-100">Aucune opération trouvée</h3>
-            <p className="mt-1 max-w-sm text-sm text-slate-400">
-              {activeFilterChips.length > 0
-                ? 'Essayez d’élargir ou réinitialiser vos filtres actifs.'
-                : 'Utilisez « Nouvelle opération » en haut à droite pour démarrer un dossier industriel.'}
+        {isInitialDataLoading && scopedVisibleObjectives.length === 0 ? (
+          <OperationsTableSkeleton rows={9} />
+        ) : filteredObjectives.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center px-8 py-12 text-center">
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--surface-subtle)] text-slate-400">
+              <FileText className="h-6 w-6" aria-hidden="true" />
+            </div>
+            <h2 className="text-sm font-semibold text-slate-50">Aucune opération ne correspond à votre sélection</h2>
+            <p className="mt-1 max-w-md text-xs text-slate-400">
+              {hasActiveFilters
+                ? 'Ajustez votre recherche ou réinitialisez les filtres actifs pour retrouver l’ensemble de vos dossiers.'
+                : 'Utilisez le bouton « + Nouvelle opération » dans la barre supérieure pour démarrer un dossier.'}
             </p>
-            {activeFilterChips.length > 0 && (
+            {hasActiveFilters && (
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 className="mt-4"
-                onClick={() => {
-                  resetTasksFilters();
-                  setSearchQuery('');
-                }}
+                onClick={handleResetFiltersWithUndo}
               >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 Réinitialiser les filtres
               </Button>
             )}
           </div>
         ) : (
-          <div className="flex-1 overflow-auto custom-scrollbar">
-            <table className="w-full min-w-[820px] border-collapse text-left">
-              <thead className="sticky top-0 z-20 border-b border-[var(--surface-hairline)] bg-[var(--surface-glass-strong)] backdrop-blur-xl">
+          <div
+            ref={tableScrollRef}
+            className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar transition-opacity duration-150 ${
+              isFilteringStale ? 'opacity-70' : 'opacity-100'
+            }`}
+          >
+            <table className="w-full table-fixed border-collapse text-left">
+              <thead className="sticky top-0 z-10 border-b border-[var(--surface-hairline)] bg-[var(--surface-glass-strong)] backdrop-blur-xl">
                 <tr className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  <th className="sticky-col-left w-[300px] px-4 py-3.5">
+                  <th className="w-auto px-4 py-2.5">
                     <div className="flex items-center gap-3">
                       <input
                         type="checkbox"
                         aria-label="Tout sélectionner"
                         checked={allSelected}
                         onChange={toggleSelectAll}
-                        className="h-4 w-4 cursor-pointer accent-emerald-600"
+                        className="h-4 w-4 shrink-0 cursor-pointer accent-emerald-600"
                       />
-                      <button
-                        type="button"
-                        onClick={() => handleToggleSort('title')}
-                        className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-slate-50"
-                      >
-                        Opération
-                        {renderSortIcon('title')}
-                      </button>
+                      <span>Réf. &amp; Opération</span>
+                      <span className="rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-[10px] font-bold text-slate-300 tabular-nums">
+                        {filteredObjectives.length}
+                      </span>
                     </div>
                   </th>
-                  {visibleCols.site && <th className="px-4 py-3.5">Site</th>}
-                  {visibleCols.assignee && <th className="px-4 py-3.5">Porteur</th>}
-                  {visibleCols.status && (
-                    <th className="px-4 py-3.5">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleSort('status')}
-                        className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-slate-50"
-                      >
-                        Statut
-                        {renderSortIcon('status')}
-                      </button>
-                    </th>
-                  )}
-                  {visibleCols.sla && (
-                    <th className="px-4 py-3.5">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleSort('sla')}
-                        className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-slate-50"
-                      >
-                        SLA
-                        {renderSortIcon('sla')}
-                      </button>
-                    </th>
-                  )}
-                  {visibleCols.priority && (
-                    <th className="px-4 py-3.5">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleSort('priority')}
-                        className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-slate-50"
-                      >
-                        Priorité
-                        {renderSortIcon('priority')}
-                      </button>
-                    </th>
-                  )}
-                  {visibleCols.progress && (
-                    <th className="px-4 py-3.5">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleSort('progress')}
-                        className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-slate-50"
-                      >
-                        Avancement
-                        {renderSortIcon('progress')}
-                      </button>
-                    </th>
-                  )}
-                  {visibleCols.dueDate && (
-                    <th className="px-4 py-3.5">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleSort('dueDate')}
-                        className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-slate-50"
-                      >
-                        Échéance
-                        {renderSortIcon('dueDate')}
-                      </button>
-                    </th>
-                  )}
-                  <th className="sticky-col-right w-[112px] px-4 py-3.5 text-right">Actions</th>
+                  <th className="w-[148px] px-3 py-2.5 xl:w-[168px]">Flux / Type</th>
+                  <th className="w-[144px] px-3 py-2.5 xl:w-[164px]">Progression</th>
+                  <th className="w-[184px] px-3 py-2.5 xl:w-[214px]">SLA restant / État</th>
+                  <th className="w-[96px] px-4 py-2.5 text-right xl:w-[106px]">Action</th>
                 </tr>
               </thead>
+
               <tbody className="divide-y divide-[var(--surface-hairline)]">
                 {filteredObjectives.map((objective) => {
                   const site = memoSites.find((s) => s.id === objective.siteId);
-                  const assignee = memoUsers.find((u) => u.id === objective.assigneeId);
-                  const manager = memoUsers.find((u) => u.id === objective.managerId);
-                  const totalSteps = objective.workflow?.length || 0;
-                  const doneSteps = (objective.workflow || []).filter((s) => s.status === 'Validé').length;
-                  const pct = totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 0;
-                  const pctStep = Math.round((pct / 100) * 20) * 5;
-                  const isOverdue = new Date(objective.dueDate).getTime() < nowRefMs && objective.status !== 'Terminé';
+                  const flow = getFlowBadgeMeta(objective, workflowTemplates);
+                  const progress = computeOperationProgress(objective);
+                  const slaDisplay = formatOperationSlaDisplay(objective, nowRefMs);
                   const isSelected = selectedIds.has(objective.id);
                   const isLaunched = isObjectiveLaunched(objective.status);
                   const isTerminal = isObjectiveLockedTerminal(objective.status);
-                  const objScope = resolveObjectiveScope(objective, workflowTemplates);
-                  const slaEval = evaluateObjectiveSla(objective, nowRefMs);
-                  const slaBadgeCls =
-                    slaEval.level === 'paused'
-                      ? 'border-blue-500/25 bg-blue-500/12 text-blue-700'
-                      : slaEval.level === 'red'
-                        ? 'border-red-500/25 bg-red-500/12 text-red-700'
-                        : slaEval.level === 'orange'
-                          ? 'border-amber-500/30 bg-amber-500/14 text-amber-700'
-                          : slaEval.level === 'green' || slaEval.level === 'completed'
-                            ? 'border-emerald-500/25 bg-emerald-500/12 text-emerald-700'
-                            : 'border-[var(--surface-hairline)] bg-[var(--surface-subtle)] text-slate-400';
+                  const refCode = objective.internalReference || `#${objective.id.slice(-6).toUpperCase()}`;
 
                   return (
                     <tr
                       key={objective.id}
-                      onClick={() => setSelectedTaskId(objective.id)}
-                      className={`group cursor-pointer transition-colors hover:bg-[var(--surface-subtle)] ${
+                      tabIndex={0}
+                      onClick={() => setLocalSelectedTaskId(objective.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setLocalSelectedTaskId(objective.id);
+                        }
+                      }}
+                      className={`group cursor-pointer transition-colors hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none ${
                         isSelected ? 'bg-emerald-500/[0.06]' : ''
                       }`}
                     >
-                      {/* Sticky Left Column: Checkbox + Title + ID */}
-                      <td className="sticky-col-left px-4 py-3.5">
+                      {/* Col 1: Checkbox + Ref & Title + Compact Category/Domain subtitle */}
+                      <td className="px-4 py-2.5">
                         <div className="flex items-center gap-3">
                           <input
                             type="checkbox"
@@ -708,175 +678,114 @@ export function Tasks() {
                             onChange={() => toggleRow(objective.id)}
                             className="h-4 w-4 shrink-0 cursor-pointer accent-emerald-600"
                           />
-                          <div className="min-w-0 max-w-[240px]">
-                            <p className="truncate text-sm font-semibold text-slate-50 group-hover:text-emerald-600">
-                              {objective.title}
-                            </p>
-                            <div className="mt-0.5 flex items-center gap-1.5">
-                              <span
-                                className={`inline-flex shrink-0 rounded-md px-1.5 py-0 text-[10px] font-semibold ${
-                                  objScope === 'COMEX'
-                                    ? 'bg-blue-500/12 text-blue-700'
-                                    : objScope === 'TRANSVERSAL'
-                                      ? 'bg-amber-500/12 text-amber-700'
-                                      : 'bg-emerald-500/12 text-emerald-700'
-                                }`}
-                              >
-                                {objScope === 'COMEX' ? 'COMEX' : objScope === 'TRANSVERSAL' ? 'Transv.' : 'Local'}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-sm font-semibold text-slate-50 transition-colors group-hover:text-emerald-700">
+                                {objective.title}
                               </span>
-                              <p className="truncate font-mono text-[11px] text-slate-400">
-                                #{objective.id.slice(-6).toUpperCase()} · {objective.type}
-                              </p>
+                              {isLaunched && (
+                                <span
+                                  title={
+                                    isTerminal
+                                      ? 'Opération clôturée et verrouillée définitivement'
+                                      : 'Opération engagée : retour arrière verrouillé'
+                                  }
+                                  className="inline-flex shrink-0 text-slate-400"
+                                >
+                                  <Lock className="h-3 w-3" aria-hidden="true" />
+                                </span>
+                              )}
                             </div>
+                            <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                              <span className="font-mono font-medium text-slate-300 tabular-nums">{refCode}</span>
+                              {' · '}
+                              <span>{objective.department}</span>
+                              {' · '}
+                              <span>{objective.customType || objective.type}</span>
+                              {objective.supplierName ? ` · ${objective.supplierName}` : site ? ` · ${site.name}` : ''}
+                            </p>
                           </div>
                         </div>
                       </td>
 
-                      {visibleCols.site && (
-                        <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-300">{site?.name || '—'}</td>
-                      )}
-
-                      {visibleCols.assignee && (
-                        <td className="whitespace-nowrap px-4 py-3.5">
-                          <div className="flex items-center gap-2">
-                            <Avatar className="h-7 w-7 border border-[var(--surface-hairline)]">
-                              <AvatarImage src={assignee?.avatar} />
-                              <AvatarFallback className="text-[10px]">
-                                {assignee?.name?.charAt(0) || '?'}
-                              </AvatarFallback>
-                            </Avatar>
-                            <span className="max-w-[130px] truncate text-xs text-slate-200">
-                              {assignee?.name || 'Non assigné'}
-                            </span>
-                          </div>
-                        </td>
-                      )}
-
-                      {visibleCols.status && (
-                        <td className="whitespace-nowrap px-4 py-3.5">
-                          <div className="inline-flex items-center gap-1.5">
-                            <Badge
-                              variant={
-                                objective.status === 'Terminé'
-                                  ? 'success'
-                                  : objective.status === 'Bloqué' || objective.status === 'En retard'
-                                    ? 'destructive'
-                                    : objective.status === 'En validation'
-                                      ? 'warning'
-                                      : 'default'
-                              }
-                            >
-                              {objective.status}
-                            </Badge>
-                            {isLaunched && (
-                              <span
-                                title={
-                                  isTerminal
-                                    ? 'Statut final verrouillé définitivement'
-                                    : 'Tâche lancée : retour arrière verrouillé'
-                                }
-                                className="inline-flex text-slate-400"
-                              >
-                                <Lock className="h-3 w-3" aria-hidden="true" />
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                      )}
-
-                      {visibleCols.sla && (
-                        <td className="whitespace-nowrap px-4 py-3.5">
+                      {/* Col 2: Flux / Type Badge */}
+                      <td className="px-3 py-2.5">
+                        <div className="flex flex-col items-start gap-0.5">
                           <span
-                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums ${slaBadgeCls}`}
+                            className={`inline-flex max-w-full items-center truncate rounded-full border px-2 py-0.5 text-[11px] font-semibold ${flow.className}`}
                           >
-                            {slaEval.level === 'paused' ? (
-                              <PauseCircle className="h-3 w-3" aria-hidden="true" />
-                            ) : (
-                              <Clock className="h-3 w-3" aria-hidden="true" />
-                            )}
-                            {slaEval.label}
+                            {flow.label}
                           </span>
-                        </td>
-                      )}
-
-                      {visibleCols.priority && (
-                        <td className="whitespace-nowrap px-4 py-3.5">
-                          <Badge
-                            variant={
-                              objective.priority === 'Urgent'
-                                ? 'destructive'
-                                : objective.priority === 'Haute'
-                                  ? 'warning'
-                                  : 'secondary'
-                            }
-                          >
-                            {objective.priority}
-                          </Badge>
-                        </td>
-                      )}
-
-                      {visibleCols.progress && (
-                        <td className="whitespace-nowrap px-4 py-3.5">
-                          <div className="flex items-center gap-2">
-                            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
-                              <div className={`h-full rounded-full bg-emerald-500 w-p-${pctStep}`} />
-                            </div>
-                            <span className={`text-xs font-medium text-slate-300 tabular-nums ${maskClass}`}>
-                              {pct}%
-                            </span>
-                          </div>
-                        </td>
-                      )}
-
-                      {visibleCols.dueDate && (
-                        <td className="whitespace-nowrap px-4 py-3.5">
-                          <span
-                            className={`inline-flex items-center gap-1.5 text-xs tabular-nums ${
-                              isOverdue ? 'font-semibold text-red-500' : 'text-slate-300'
-                            }`}
-                          >
-                            <Clock className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
-                            {format(new Date(objective.dueDate), 'dd MMM yyyy', { locale: fr })}
+                          <span className="truncate text-[10px] font-medium text-slate-400">
+                            {objective.status}
                           </span>
-                        </td>
-                      )}
-
-                      {/* Sticky Right Column: Actions */}
-                      <td className="sticky-col-right px-4 py-3.5 text-right">
-                        <div className="inline-flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              generateObjectivePDF(
-                                objective,
-                                site,
-                                assignee,
-                                manager,
-                                memoUsers,
-                                reportConfig,
-                                companyInfo
-                              );
-                            }}
-                            aria-label={`Ouvrir le rapport PDF de ${objective.title}`}
-                            title="Rapport PDF"
-                            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-emerald-500"
-                          >
-                            <FileText className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedTaskId(objective.id);
-                            }}
-                            aria-label={`Ouvrir la fiche de ${objective.title}`}
-                            title="Ouvrir le tiroir"
-                            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50"
-                          >
-                            <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                          </button>
                         </div>
+                      </td>
+
+                      {/* Col 3: Mini Progress Bar + Micro-step Counter (e.g., 3/7) */}
+                      <td className="px-3 py-2.5">
+                        <div
+                          className="flex items-center gap-2"
+                          title={
+                            progress.totalMicroSteps > 0
+                              ? `${progress.completedMicroSteps}/${progress.totalMicroSteps} micro-étapes · ${progress.completedSteps}/${progress.totalSteps} étapes validées`
+                              : `${progress.completedSteps}/${progress.totalSteps} étapes validées`
+                          }
+                        >
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
+                            <div
+                              className={`h-full rounded-full transition-all w-p-${progress.pctStep} ${
+                                slaDisplay.tone === 'red'
+                                  ? 'bg-red-500'
+                                  : slaDisplay.tone === 'blue'
+                                    ? 'bg-blue-500'
+                                    : 'bg-emerald-500'
+                              }`}
+                            />
+                          </div>
+                          <span className={`shrink-0 text-xs font-semibold text-slate-200 tabular-nums ${maskClass}`}>
+                            {progress.completedCount}/{progress.totalCount}
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* Col 4: High-Legibility SLA Remaining / State + Third-Party Pause Tag */}
+                      <td className="px-3 py-2.5">
+                        <div className="flex flex-col items-start gap-0.5" title={slaDisplay.tooltip}>
+                          <span
+                            className={`inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${slaDisplay.badgeClass}`}
+                          >
+                            {slaDisplay.isPausedThirdParty ? (
+                              <PauseCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            ) : slaDisplay.tone === 'red' ? (
+                              <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            )}
+                            <span className="truncate">{slaDisplay.label}</span>
+                          </span>
+                          {slaDisplay.isPausedThirdParty && (
+                            <span className="text-[10px] font-medium text-blue-700">
+                              SLA en pause · tiers externe
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* Col 5: Single Clean Action */}
+                      <td className="px-4 py-2.5 text-right">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLocalSelectedTaskId(objective.id);
+                          }}
+                          aria-label={`Ouvrir ${objective.title}`}
+                          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-transparent px-2.5 text-xs font-semibold text-slate-300 transition-colors group-hover:border-[var(--surface-hairline-strong)] group-hover:bg-[var(--surface-glass-strong)] group-hover:text-emerald-700"
+                        >
+                          Ouvrir
+                          <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                        </button>
                       </td>
                     </tr>
                   );
@@ -885,201 +794,135 @@ export function Tasks() {
             </table>
           </div>
         )}
-      </div>
+      </section>
 
-      {/* Mobile Touch-First Field View */}
-      <div className="md:hidden">
-        <TerrainView objectives={filteredObjectives} onSelectTask={(id) => setSelectedTaskId(id)} />
-      </div>
-
-      {/* Floating Contextual Bulk Action Bar (strictly forward-only actions, no duplicate CSV button) */}
-      {selectedIds.size > 0 && canEdit && (canBulkStart || canBulkComplete) && (
+      {/* =====================================================================
+          FLOATING CONTEXTUAL BULK ACTION BAR (Zero layout push, forward-only)
+         ===================================================================== */}
+      {selectedIds.size > 0 && (
         <div
           role="region"
-          aria-label="Actions groupées"
-          className="liquid-glass-strong fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-emerald-500/35 px-4 py-2.5 animate-in fade-in slide-in-from-bottom-4 duration-200"
+          aria-label="Actions groupées sur la sélection"
+          className="liquid-glass-strong fixed bottom-4 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-emerald-500/35 px-3.5 py-2 shadow-2xl animate-in fade-in slide-in-from-bottom-4 duration-150"
         >
-          <span className="pr-2 text-xs font-semibold text-slate-50 tabular-nums">
+          <span className="pr-1 text-xs font-semibold text-slate-50 tabular-nums">
             {selectedIds.size} sélectionnée{selectedIds.size > 1 ? 's' : ''}
           </span>
-          <span className="h-5 w-px bg-[var(--surface-hairline-strong)]" />
-          {canBulkStart && (
-            <Button type="button" variant="outline" size="sm" onClick={() => handleBulkStatus('En cours')}>
-              <Play className="h-3.5 w-3.5 text-blue-500" aria-hidden="true" /> Lancer
+          <span className="h-4 w-px bg-[var(--surface-hairline-strong)]" aria-hidden="true" />
+
+          {canEdit && eligibleBulkStart.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-[32px] h-8 px-2.5 text-xs"
+              onClick={() => handleBulkAdvance('En cours')}
+            >
+              <Play className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+              Lancer ({eligibleBulkStart.length})
             </Button>
           )}
-          {canBulkComplete && (
-            <Button type="button" size="sm" onClick={() => handleBulkStatus('Terminé')}>
-              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Marquer atteint
+
+          {canEdit && eligibleBulkValidation.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-[32px] h-8 px-2.5 text-xs"
+              onClick={() => handleBulkAdvance('En validation')}
+            >
+              <Send className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+              En validation ({eligibleBulkValidation.length})
             </Button>
           )}
+
+          {canEdit && eligibleBulkClose.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-[32px] h-8 px-2.5 text-xs"
+              onClick={() => setConfirmBulkClose(true)}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Clôturer ({eligibleBulkClose.length})
+            </Button>
+          )}
+
+          {canEdit &&
+            eligibleBulkStart.length === 0 &&
+            eligibleBulkValidation.length === 0 &&
+            eligibleBulkClose.length === 0 && (
+              <span
+                title="Les opérations sélectionnées sont déjà clôturées ou verrouillées : aucun retour arrière n’est possible."
+                className="inline-flex items-center gap-1 rounded-lg bg-[var(--surface-subtle)] px-2 py-1 text-[11px] font-medium text-slate-400"
+              >
+                <Lock className="h-3 w-3" aria-hidden="true" />
+                Sélection verrouillée
+              </span>
+            )}
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="min-h-[32px] h-8 px-2.5 text-xs"
+            onClick={handleExportSelectedCsv}
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            CSV
+          </Button>
+
           <button
             type="button"
             onClick={() => setSelectedIds(new Set())}
             aria-label="Annuler la sélection"
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50"
+            title="Effacer la sélection"
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       )}
 
-      {/* Slide-Over Filters & Column Visibility Drawer (Task 1) */}
-      <Drawer
-        isOpen={isFiltersDrawerOpen}
-        onClose={() => setIsFiltersDrawerOpen(false)}
-        size="md"
-        headerLeft={
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600">
-            <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
-          </div>
-        }
-        title="Filtres & colonnes"
-        subtitle="Personnalisez l’affichage du tableau sans encombrer la barre d’outils"
-        bodyClassName="p-6 space-y-6"
-        footer={
-          <div className="flex items-center justify-between gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                resetTasksFilters();
-                setVisibleCols({
-                  site: true,
-                  assignee: true,
-                  status: true,
-                  sla: true,
-                  priority: true,
-                  progress: true,
-                  dueDate: true
-                });
-              }}
-            >
-              Réinitialiser
-            </Button>
-            <Button type="button" size="sm" onClick={() => setIsFiltersDrawerOpen(false)}>
-              Appliquer
-            </Button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          <div className="space-y-1.5">
-            <label htmlFor="tasks-filter-site" className="text-xs font-semibold text-slate-300">
-              Site d’exploitation
-            </label>
-            <select
-              id="tasks-filter-site"
-              value={siteFilter}
-              onChange={(e) => setSiteFilter(e.target.value)}
-              className="liquid-input h-10 w-full cursor-pointer rounded-xl px-3 text-sm"
-            >
-              <option value="all">Tous mes sites ({visibleSites.length})</option>
-              {visibleSites.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
+      {/* Confirmation dialog for irreversible bulk closure */}
+      <ConfirmDialog
+        isOpen={confirmBulkClose}
+        onClose={() => setConfirmBulkClose(false)}
+        onConfirm={() => handleBulkAdvance('Terminé')}
+        title={`Clôturer définitivement ${eligibleBulkClose.length} opération${eligibleBulkClose.length > 1 ? 's' : ''} ?`}
+        description="Les opérations sélectionnées passeront au statut Terminé et seront verrouillées définitivement (aucun retour arrière possible)."
+        variant="default"
+        requireCheckboxLabel="Je confirme la clôture définitive de la sélection."
+        confirmLabel="Confirmer la clôture"
+      />
 
-          <div className="space-y-1.5">
-            <label htmlFor="tasks-filter-scope" className="text-xs font-semibold text-slate-300">
-              Périmètre métier
-            </label>
-            <select
-              id="tasks-filter-scope"
-              value={scopeFilter}
-              onChange={(e) => setScopeFilter(e.target.value as 'all' | WorkflowScope)}
-              className="liquid-input h-10 w-full cursor-pointer rounded-xl px-3 text-sm"
-            >
-              <option value="all">Tous périmètres</option>
-              <option value="ACHATS LOCAUX">Achats Locaux</option>
-              <option value="COMEX">COMEX</option>
-              <option value="TRANSVERSAL">Transversal</option>
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="tasks-filter-sla" className="text-xs font-semibold text-slate-300">
-              État SLA temps réel
-            </label>
-            <select
-              id="tasks-filter-sla"
-              value={slaFilter}
-              onChange={(e) => setSlaFilter(e.target.value as 'all' | 'green' | 'orange' | 'red' | 'paused')}
-              className="liquid-input h-10 w-full cursor-pointer rounded-xl px-3 text-sm"
-            >
-              <option value="all">Tous états SLA</option>
-              <option value="red">SLA dépassé (Rouge)</option>
-              <option value="orange">Vigilance ≤ 25 % (Orange)</option>
-              <option value="paused">En attente tiers (Pause SLA)</option>
-              <option value="green">SLA conforme &gt; 25 % (Vert)</option>
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="tasks-filter-assignee" className="text-xs font-semibold text-slate-300">
-              Porteur assigné
-            </label>
-            <select
-              id="tasks-filter-assignee"
-              value={assigneeFilter}
-              onChange={(e) => setAssigneeFilter(e.target.value)}
-              className="liquid-input h-10 w-full cursor-pointer rounded-xl px-3 text-sm"
-            >
-              <option value="all">Tous les porteurs</option>
-              {memoUsers.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="tasks-filter-priority" className="text-xs font-semibold text-slate-300">
-              Priorité
-            </label>
-            <select
-              id="tasks-filter-priority"
-              value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value)}
-              className="liquid-input h-10 w-full cursor-pointer rounded-xl px-3 text-sm"
-            >
-              <option value="all">Toutes priorités</option>
-              <option value="Faible">Faible</option>
-              <option value="Normale">Normale</option>
-              <option value="Haute">Haute</option>
-              <option value="Urgent">Urgent</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="space-y-2 border-t border-[var(--surface-hairline)] pt-5">
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Colonnes affichées</p>
-          <div className="space-y-1">
-            {OPTIONAL_COLUMNS.map((col) => (
-              <label
-                key={col.key}
-                className="flex min-h-[40px] cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm font-medium text-slate-200 transition-colors hover:bg-[var(--surface-subtle)]"
-              >
-                <span>{col.label}</span>
-                <input
-                  type="checkbox"
-                  checked={visibleCols[col.key]}
-                  onChange={(e) => setVisibleCols((prev) => ({ ...prev, [col.key]: e.target.checked }))}
-                  className="h-4 w-4 accent-emerald-600"
-                />
-              </label>
-            ))}
-          </div>
-        </div>
-      </Drawer>
-
-      <NewTaskModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
-      <TaskDetailsModal taskId={selectedTaskId} isOpen={!!selectedTaskId} onClose={handleCloseDetails} />
+      {/* Zone C: XL Full-Screen Modals (Create, Inspect/Process, Need Requests Portal & Business Registries) */}
+      <NewTaskModal
+        isOpen={isNewModalOpen}
+        initialNeedRequest={convertingNeed}
+        onClose={() => {
+          setIsNewModalOpen(false);
+          setConvertingNeed(null);
+        }}
+      />
+      <OperationDetailsModal
+        taskId={selectedTaskId}
+        isOpen={!!selectedTaskId}
+        onClose={handleCloseDetails}
+      />
+      <NeedRequestsPortalModal
+        isOpen={isNeedPortalOpen}
+        onClose={() => setIsNeedPortalOpen(false)}
+        onConvertToOperation={(need) => {
+          setConvertingNeed(need);
+          setIsNewModalOpen(true);
+        }}
+      />
+      <BusinessRegistriesModal
+        isOpen={isRegistriesOpen}
+        onClose={() => setIsRegistriesOpen(false)}
+        onOpenOperation={(id) => setLocalSelectedTaskId(id)}
+      />
     </div>
   );
 }

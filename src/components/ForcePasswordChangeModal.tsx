@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Lock, AlertCircle, CheckCircle2, LogOut, ShieldCheck } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { api } from '../lib/api';
 import { Button } from './ui/button';
+import { pushModalLayer } from './ui/modalStack';
 
 /**
  * Lot 2: Enforces mandatory password change on first login or after an Admin password reset
@@ -16,7 +18,16 @@ export function ForcePasswordChangeModal() {
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  if (!isAuthenticated || !currentUser || currentUser.isLocal === false || !currentUser.mustChangePassword) {
+  const isVisible = Boolean(
+    isAuthenticated && currentUser && currentUser.isLocal !== false && currentUser.mustChangePassword
+  );
+
+  useEffect(() => {
+    if (!isVisible) return;
+    return pushModalLayer(Symbol('force-password-change'));
+  }, [isVisible]);
+
+  if (!isVisible || !currentUser) {
     return null;
   }
 
@@ -55,14 +66,14 @@ export function ForcePasswordChangeModal() {
     }
   };
 
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/65 backdrop-blur-md p-4 animate-in fade-in duration-200"
+      className="liquid-scrim-strong fixed inset-0 z-[90] flex items-center justify-center p-4 backdrop-blur-md animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
       aria-labelledby="force-pwd-title"
     >
-      <div className="liquid-glass-strong w-full max-w-md overflow-hidden rounded-3xl">
+      <div className="liquid-modal w-full max-w-md overflow-hidden rounded-3xl animate-in zoom-in-95 duration-150">
         <div className="border-b border-[var(--surface-hairline)] px-6 py-5">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-500">
@@ -162,4 +173,6 @@ export function ForcePasswordChangeModal() {
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

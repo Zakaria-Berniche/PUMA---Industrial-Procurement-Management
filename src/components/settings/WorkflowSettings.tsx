@@ -9,19 +9,28 @@ import {
   Zap,
   Layout,
   Clock,
-  Library,
   Copy,
   Search,
   Play,
-  ListChecks
+  ListChecks,
+  Sliders,
+  Link2
 } from 'lucide-react';
 import { useStore } from '../../store/useStore';
-import { WorkflowTemplate, TaskConfiguration, WorkflowScope } from '../../types';
+import { WorkflowTemplate, WorkflowScope } from '../../types';
 import { VisualWorkflowBuilder } from '../VisualWorkflowBuilder';
 import { NewTaskModal } from '../NewTaskModal';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { matchesNormalizedSearch } from '../../lib/textNormalization';
 
 type ScopeFilter = 'ALL' | WorkflowScope;
+
+export interface WorkflowSettingsProps {
+  canCreate?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
+  onOpenOperationalUnits?: () => void;
+}
 
 function buildDuplicatedTemplate(tpl: WorkflowTemplate): WorkflowTemplate {
   return {
@@ -34,14 +43,48 @@ function buildDuplicatedTemplate(tpl: WorkflowTemplate): WorkflowTemplate {
   };
 }
 
-export function WorkflowSettings() {
-  const { workflowTemplates, addWorkflowTemplate, deleteWorkflowTemplate, taskConfigurations, showToast } = useStore();
+export function WorkflowSettings({
+  canCreate: canCreateProp,
+  canEdit: canEditProp,
+  canDelete: canDeleteProp,
+  onOpenOperationalUnits
+}: WorkflowSettingsProps = {}) {
+  const {
+    currentUser,
+    hasPermission,
+    objectives,
+    workflowTemplates,
+    taskConfigurations,
+    addWorkflowTemplate,
+    deleteWorkflowTemplate,
+    showToast
+  } = useStore();
+
+  const canCreate = canCreateProp ?? hasPermission(currentUser, 'workflow_settings.create');
+  const canEdit = canEditProp ?? hasPermission(currentUser, 'workflow_settings.edit');
+  const canDelete = canDeleteProp ?? hasPermission(currentUser, 'workflow_settings.delete');
+  const canCreateTask = hasPermission(currentUser, 'tasks.create');
+
   const [isWorkflowModalOpen, setIsWorkflowModalOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<WorkflowTemplate | null>(null);
   const [cloneTemplateId, setCloneTemplateId] = useState<string | null>(null);
   const [templateToDelete, setTemplateToDelete] = useState<WorkflowTemplate | null>(null);
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
+
+  const usageByTemplateId = useMemo(() => {
+    const map = new Map<string, { total: number; active: number }>();
+    for (const obj of objectives || []) {
+      if (!obj.workflowTemplateId) continue;
+      const prev = map.get(obj.workflowTemplateId) || { total: 0, active: 0 };
+      prev.total += 1;
+      if (obj.status !== 'Terminé' && obj.status !== 'Annulé') {
+        prev.active += 1;
+      }
+      map.set(obj.workflowTemplateId, prev);
+    }
+    return map;
+  }, [objectives]);
 
   const scopeCounts = useMemo(
     () => ({
@@ -54,51 +97,65 @@ export function WorkflowSettings() {
   );
 
   const filteredTemplates = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
+    const q = searchTerm.trim();
     return workflowTemplates.filter((t) => {
       if (scopeFilter !== 'ALL' && t.scope !== scopeFilter) return false;
       if (!q) return true;
-      return (
-        t.name.toLowerCase().includes(q) ||
-        (t.code || '').toLowerCase().includes(q) ||
-        (t.description || '').toLowerCase().includes(q)
-      );
+      return matchesNormalizedSearch(`${t.name} ${t.code || ''} ${t.description || ''}`, q);
     });
   }, [workflowTemplates, scopeFilter, searchTerm]);
 
   const handleDuplicate = async (tpl: WorkflowTemplate) => {
+    if (!canCreate) return;
     const copy = buildDuplicatedTemplate(tpl);
-    await addWorkflowTemplate(copy);
-    showToast({ message: `Modèle « ${copy.name} » créé`, type: 'success' });
+    const res = await addWorkflowTemplate(copy);
+    showToast({
+      message: res.ok ? `Modèle « ${copy.name} » créé` : res.error || 'Échec de la duplication',
+      type: res.ok ? 'success' : 'error'
+    });
   };
 
+  const deleteUsage = templateToDelete ? usageByTemplateId.get(templateToDelete.id) : undefined;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <Card>
-        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600">
+        <CardHeader className="flex flex-col gap-3 border-b border-[var(--surface-hairline)] sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600">
               <Zap className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <CardTitle className="text-lg">Bibliothèque de Modèles (Achats Locaux & COMEX)</CardTitle>
-              <CardDescription>
-                Gabarits pré-configurés avec SLA, catégories métier et checklists clonables en 1 clic
+              <CardTitle className="text-base">Modèles de workflows ({filteredTemplates.length})</CardTitle>
+              <CardDescription className="text-xs">
+                Conception, règles de transition, automatisation des flux Achats Locaux & COMEX et clonage en 1 clic
               </CardDescription>
             </div>
           </div>
-          <Button
-            onClick={() => {
-              setEditingTemplate(null);
-              setIsWorkflowModalOpen(true);
-            }}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Nouveau modèle
-          </Button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenOperationalUnits && (
+              <Button type="button" variant="outline" size="sm" onClick={onOpenOperationalUnits}>
+                <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
+                Unités ({(taskConfigurations || []).filter((c) => !c.isArchived).length})
+              </Button>
+            )}
+            {canCreate && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingTemplate(null);
+                  setIsWorkflowModalOpen(true);
+                }}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Ajouter un modèle
+              </Button>
+            )}
+          </div>
         </CardHeader>
 
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 pt-4">
           {/* Scope Filter Tabs + Search */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="liquid-pill inline-flex flex-wrap rounded-xl p-1" role="group" aria-label="Filtrer par périmètre">
@@ -114,7 +171,7 @@ export function WorkflowSettings() {
                   key={tab.id}
                   type="button"
                   onClick={() => setScopeFilter(tab.id)}
-                  className={`min-h-[34px] cursor-pointer rounded-lg px-3 text-xs font-medium transition-colors ${
+                  className={`min-h-[32px] cursor-pointer rounded-lg px-3 text-xs font-medium transition-colors ${
                     scopeFilter === tab.id
                       ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs'
                       : 'text-slate-400 hover:text-slate-100'
@@ -125,7 +182,7 @@ export function WorkflowSettings() {
               ))}
             </div>
 
-            <div className="relative w-full sm:w-64">
+            <div className="relative w-full sm:w-72">
               <Search
                 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
                 aria-hidden="true"
@@ -141,15 +198,16 @@ export function WorkflowSettings() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 2xl:grid-cols-3">
             {filteredTemplates.map((template: WorkflowTemplate) => {
               const microCount = template.steps.reduce((acc, s) => acc + (s.microSteps?.length || 0), 0);
+              const usage = usageByTemplateId.get(template.id);
               return (
                 <div
                   key={template.id}
-                  className="liquid-surface group flex items-start justify-between gap-4 rounded-2xl p-5 transition-colors hover:border-emerald-500/35"
+                  className="liquid-surface group flex items-start justify-between gap-3 rounded-2xl p-4 transition-colors hover:border-emerald-500/35"
                 >
-                  <div className="min-w-0 space-y-2.5">
+                  <div className="min-w-0 flex-1 space-y-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       {template.code && (
                         <span className="rounded-md bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-300">
@@ -182,124 +240,101 @@ export function WorkflowSettings() {
                       >
                         {template.complexity || 'Standard'}
                       </Badge>
+                      {usage && usage.total > 0 && (
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full bg-blue-500/12 px-2 py-0.5 text-[10px] font-semibold text-blue-700 tabular-nums"
+                          title={`${usage.active} opération(s) active(s) sur ${usage.total} au total`}
+                        >
+                          <Link2 className="h-2.5 w-2.5" aria-hidden="true" />
+                          {usage.total} dossier{usage.total > 1 ? 's' : ''}
+                        </span>
+                      )}
                     </div>
                     <h3 className="text-sm font-semibold text-slate-50 transition-colors group-hover:text-emerald-600">
                       {template.name}
                     </h3>
                     <p className="line-clamp-2 text-xs leading-relaxed text-slate-400">{template.description}</p>
-                    <div className="flex flex-wrap items-center gap-3.5 text-xs text-slate-400 tabular-nums">
-                      <span className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 tabular-nums">
+                      <span className="flex items-center gap-1">
                         <Layout className="h-3.5 w-3.5" aria-hidden="true" /> {template.steps.length} unités
                       </span>
-                      <span className="flex items-center gap-1.5">
-                        <Clock className="h-3.5 w-3.5" aria-hidden="true" /> {template.estimatedTotalSlaHours}h SLA
+                      <span className="flex items-center gap-1">
+                        <Clock className="h-3.5 w-3.5" aria-hidden="true" /> {template.estimatedTotalSlaHours || 0}h SLA
                       </span>
-                      <span className="flex items-center gap-1.5">
+                      <span className="flex items-center gap-1">
                         <ListChecks className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" /> {microCount} contrôles
                       </span>
                     </div>
                   </div>
-                  <div className="flex shrink-0 flex-col gap-1.5">
-                    <button
-                      type="button"
-                      aria-label={`Cloner ${template.name} en opération`}
-                      title="Cloner en opération active"
-                      onClick={() => setCloneTemplateId(template.id)}
-                      className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 transition-colors hover:bg-emerald-600 hover:text-white"
-                    >
-                      <Play className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Modifier ${template.name}`}
-                      title="Modifier le modèle"
-                      onClick={() => {
-                        setEditingTemplate(template);
-                        setIsWorkflowModalOpen(true);
-                      }}
-                      className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-emerald-500/12 hover:text-emerald-600"
-                    >
-                      <Edit2 className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Dupliquer ${template.name}`}
-                      title="Dupliquer le modèle"
-                      onClick={() => handleDuplicate(template)}
-                      className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-blue-500/12 hover:text-blue-500"
-                    >
-                      <Copy className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Supprimer ${template.name}`}
-                      title="Supprimer le modèle"
-                      onClick={() => setTemplateToDelete(template)}
-                      className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-red-500/12 hover:text-red-500"
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    </button>
+                  <div className="flex shrink-0 flex-col gap-1">
+                    {canCreateTask && (
+                      <button
+                        type="button"
+                        aria-label={`Cloner ${template.name} en opération`}
+                        title="Cloner en opération active"
+                        onClick={() => setCloneTemplateId(template.id)}
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 transition-colors hover:bg-emerald-600 hover:text-white"
+                      >
+                        <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                    {canEdit && (
+                      <button
+                        type="button"
+                        aria-label={`Éditer ${template.name}`}
+                        title="Éditer le modèle"
+                        onClick={() => {
+                          setEditingTemplate(template);
+                          setIsWorkflowModalOpen(true);
+                        }}
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-emerald-500/12 hover:text-emerald-600"
+                      >
+                        <Edit2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                    {canCreate && (
+                      <button
+                        type="button"
+                        aria-label={`Dupliquer ${template.name}`}
+                        title="Dupliquer le modèle"
+                        onClick={() => handleDuplicate(template)}
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-blue-500/12 hover:text-blue-500"
+                      >
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button
+                        type="button"
+                        aria-label={`Supprimer ${template.name}`}
+                        title="Supprimer le modèle"
+                        onClick={() => setTemplateToDelete(template)}
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-red-500/12 hover:text-red-500"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
                 </div>
               );
             })}
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card className="overflow-hidden">
-        <CardHeader className="border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)]">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600">
-              <Library className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div>
-              <CardTitle className="text-base">
-                Bibliothèque des unités opérationnelles ({(taskConfigurations || []).length})
-              </CardTitle>
-              <CardDescription>Référentiel utilisé lors de l’assemblage des workflows</CardDescription>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div className="max-h-[420px] overflow-auto custom-scrollbar">
-            <table className="w-full border-collapse text-left">
-              <thead className="sticky top-0 z-10 bg-[var(--surface-glass-strong)]">
-                <tr className="border-b border-[var(--surface-hairline)] text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  <th className="px-5 py-3.5">Titre</th>
-                  <th className="px-5 py-3.5">Catégorie</th>
-                  <th className="px-5 py-3.5">SLA standard</th>
-                  <th className="px-5 py-3.5">Micro-étapes</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--surface-hairline)]">
-                {(taskConfigurations || []).map((config: TaskConfiguration) => (
-                  <tr key={config.id} className="transition-colors hover:bg-[var(--surface-subtle)]">
-                    <td className="px-5 py-3.5 text-sm font-medium text-slate-100">{config.title}</td>
-                    <td className="px-5 py-3.5">
-                      <Badge variant="secondary">{config.category || config.type}</Badge>
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600 tabular-nums">
-                        <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                        {config.defaultSlaHours}h
-                      </span>
-                    </td>
-                    <td className="px-5 py-3.5 text-xs text-slate-400 tabular-nums">
-                      {config.defaultMicroSteps.length} points de contrôle
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {filteredTemplates.length === 0 && (
+              <div className="col-span-full rounded-2xl border border-dashed border-[var(--surface-hairline-strong)] py-12 text-center text-xs text-slate-400">
+                Aucun modèle de workflow ne correspond à vos filtres.
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>
 
       {isWorkflowModalOpen && (
         <VisualWorkflowBuilder
+          key={editingTemplate?.id || 'new-workflow'}
           isOpen={isWorkflowModalOpen}
-          onClose={() => setIsWorkflowModalOpen(false)}
+          onClose={() => {
+            setIsWorkflowModalOpen(false);
+            setEditingTemplate(null);
+          }}
           templateToEdit={editingTemplate}
         />
       )}
@@ -316,14 +351,23 @@ export function WorkflowSettings() {
       <ConfirmDialog
         isOpen={!!templateToDelete}
         onClose={() => setTemplateToDelete(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (templateToDelete) {
-            deleteWorkflowTemplate(templateToDelete.id);
-            showToast({ message: `Modèle « ${templateToDelete.name} » supprimé`, type: 'info' });
+            const res = await deleteWorkflowTemplate(templateToDelete.id);
+            showToast({
+              message: res.ok
+                ? `Modèle « ${templateToDelete.name} » supprimé`
+                : res.error || 'Échec de la suppression du modèle',
+              type: res.ok ? 'info' : 'error'
+            });
           }
         }}
         title={templateToDelete ? `Supprimer le modèle « ${templateToDelete.name} » ?` : 'Supprimer ce modèle ?'}
-        description="Ce modèle sera supprimé définitivement. Les opérations déjà en cours conservent leur propre séquence d’étapes."
+        description={
+          deleteUsage && deleteUsage.total > 0
+            ? `Attention : ce modèle est référencé par ${deleteUsage.total} dossier(s) (dont ${deleteUsage.active} actif(s)). Les opérations déjà créées conserveront leur séquence, mais ce modèle sera définitivement supprimé et journalisé.`
+            : 'Ce modèle sera supprimé définitivement et l’opération sera consignée dans le journal d’audit.'
+        }
         variant="destructive"
         confirmTextMatch={templateToDelete?.name}
         confirmLabel="Supprimer définitivement"

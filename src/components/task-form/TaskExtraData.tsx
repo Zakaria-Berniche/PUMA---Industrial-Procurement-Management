@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import { useFormContext } from 'react-hook-form';
+import { useStore } from '../../store/useStore';
+import { normalizeDescription, normalizeShortText } from '../../lib/textNormalization';
 import { Button } from '../ui/button';
 
 interface TaskExtraDataProps {
@@ -11,14 +13,20 @@ interface TaskExtraDataProps {
 }
 
 export function TaskExtraData({ tags, setTags, customFields, setCustomFields }: TaskExtraDataProps) {
-  const { register } = useFormContext();
+  const { register, setValue } = useFormContext();
+  const inputGovernance = useStore((s) => s.inputGovernance);
   const [tagsInput, setTagsInput] = useState('');
+  const initialCommentReg = register('initialComment');
 
   const handleAddTag = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && tagsInput.trim()) {
       e.preventDefault();
-      if (!tags.includes(tagsInput.trim())) {
-        setTags([...tags, tagsInput.trim()]);
+      const cleanTag = normalizeShortText(tagsInput, inputGovernance, {
+        stripTrailingPeriod: true,
+        filterSpecialChars: true
+      }).value;
+      if (cleanTag && !tags.includes(cleanTag)) {
+        setTags([...tags, cleanTag]);
       }
       setTagsInput('');
     }
@@ -90,7 +98,12 @@ export function TaskExtraData({ tags, setTags, customFields, setCustomFields }: 
 
         <div className="liquid-surface rounded-2xl p-5">
           <textarea
-            {...register('initialComment')}
+            {...initialCommentReg}
+            onBlur={(e) => {
+              const res = normalizeDescription(e.target.value, inputGovernance);
+              if (res.changed) setValue('initialComment', res.value, { shouldDirty: true });
+              initialCommentReg.onBlur(e);
+            }}
             rows={3}
             className="liquid-input w-full resize-none rounded-xl px-3.5 py-2.5 text-sm placeholder:text-slate-400"
             placeholder="Notes complémentaires pour l’équipe…"
@@ -117,6 +130,10 @@ export function TaskExtraData({ tags, setTags, customFields, setCustomFields }: 
                   type="text"
                   value={field.key}
                   onChange={(e) => updateCustomField(index, 'key', e.target.value)}
+                  onBlur={(e) => {
+                    const res = normalizeShortText(e.target.value, inputGovernance, { stripTrailingPeriod: true });
+                    if (res.changed) updateCustomField(index, 'key', res.value);
+                  }}
                   className="liquid-input min-h-[40px] flex-1 rounded-xl px-3.5 text-sm placeholder:text-slate-400"
                   placeholder="Clé (ex. N° Conteneur)"
                 />
@@ -124,6 +141,10 @@ export function TaskExtraData({ tags, setTags, customFields, setCustomFields }: 
                   type="text"
                   value={field.value}
                   onChange={(e) => updateCustomField(index, 'value', e.target.value)}
+                  onBlur={(e) => {
+                    const res = normalizeShortText(e.target.value, inputGovernance, { stripTrailingPeriod: false });
+                    if (res.changed) updateCustomField(index, 'value', res.value);
+                  }}
                   className="liquid-input min-h-[40px] flex-1 rounded-xl px-3.5 text-sm placeholder:text-slate-400"
                   placeholder="Valeur"
                 />

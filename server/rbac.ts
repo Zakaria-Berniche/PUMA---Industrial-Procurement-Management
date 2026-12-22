@@ -30,8 +30,13 @@ export const VALID_PERMISSION_ACTIONS = [
   'modules.calendar',
   'modules.analysis',
   'modules.workflows',
+  'modules.workflow_settings',
   'modules.reports',
-  'modules.admin'
+  'modules.admin',
+  'workflow_settings.view',
+  'workflow_settings.create',
+  'workflow_settings.edit',
+  'workflow_settings.delete'
 ] as const;
 
 export type PermissionAction = (typeof VALID_PERMISSION_ACTIONS)[number];
@@ -102,8 +107,13 @@ export const DEFAULT_PERMISSIONS: Record<Role, Record<PermissionAction, boolean>
     'modules.calendar': true,
     'modules.analysis': true,
     'modules.workflows': true,
+    'modules.workflow_settings': true,
     'modules.reports': true,
-    'modules.admin': true
+    'modules.admin': true,
+    'workflow_settings.view': true,
+    'workflow_settings.create': true,
+    'workflow_settings.edit': true,
+    'workflow_settings.delete': true
   },
   'Responsable Global': {
     'tasks.view': true,
@@ -123,8 +133,13 @@ export const DEFAULT_PERMISSIONS: Record<Role, Record<PermissionAction, boolean>
     'modules.calendar': true,
     'modules.analysis': true,
     'modules.workflows': true,
+    'modules.workflow_settings': true,
     'modules.reports': true,
-    'modules.admin': false
+    'modules.admin': false,
+    'workflow_settings.view': true,
+    'workflow_settings.create': true,
+    'workflow_settings.edit': true,
+    'workflow_settings.delete': false
   },
   'Responsable Local': {
     'tasks.view': true,
@@ -144,8 +159,13 @@ export const DEFAULT_PERMISSIONS: Record<Role, Record<PermissionAction, boolean>
     'modules.calendar': true,
     'modules.analysis': true,
     'modules.workflows': false,
+    'modules.workflow_settings': false,
     'modules.reports': true,
-    'modules.admin': false
+    'modules.admin': false,
+    'workflow_settings.view': false,
+    'workflow_settings.create': false,
+    'workflow_settings.edit': false,
+    'workflow_settings.delete': false
   },
   Collaborateur: {
     'tasks.view': true,
@@ -165,8 +185,13 @@ export const DEFAULT_PERMISSIONS: Record<Role, Record<PermissionAction, boolean>
     'modules.calendar': true,
     'modules.analysis': true,
     'modules.workflows': false,
+    'modules.workflow_settings': false,
     'modules.reports': false,
-    'modules.admin': false
+    'modules.admin': false,
+    'workflow_settings.view': false,
+    'workflow_settings.create': false,
+    'workflow_settings.edit': false,
+    'workflow_settings.delete': false
   }
 };
 
@@ -190,10 +215,16 @@ export function createDefaultRbacPolicy(): RbacPolicy {
   };
 }
 
+export interface RbacPolicyInput {
+  permissions?: Partial<Record<Role, Partial<Record<PermissionAction, boolean>>>>;
+  scopes?: Partial<Record<Role, SiteScope>>;
+  auditLogs?: RbacAuditLog[];
+}
+
 /**
  * Hard security invariants that cannot be weakened even via Admin UI misconfiguration.
  */
-export function enforceRbacInvariants(policy: RbacPolicy): RbacPolicy {
+export function enforceRbacInvariants(policy: RbacPolicyInput): RbacPolicy {
   const normalized = createDefaultRbacPolicy();
 
   for (const role of VALID_ROLES) {
@@ -228,7 +259,7 @@ export function getRbacPolicy(db: Database.Database): RbacPolicy {
     return createDefaultRbacPolicy();
   }
   try {
-    const parsed = JSON.parse(row.data) as RbacPolicy;
+    const parsed = JSON.parse(row.data) as RbacPolicyInput;
     return enforceRbacInvariants(parsed);
   } catch {
     return createDefaultRbacPolicy();
@@ -237,7 +268,7 @@ export function getRbacPolicy(db: Database.Database): RbacPolicy {
 
 export function saveRbacPolicy(
   db: Database.Database,
-  nextInput: { permissions: Record<Role, Record<PermissionAction, boolean>>; scopes: Record<Role, SiteScope> },
+  nextInput: { permissions: Record<Role, Partial<Record<PermissionAction, boolean>>>; scopes: Record<Role, SiteScope> },
   actor: { id: string; name: string }
 ): RbacPolicy {
   const current = getRbacPolicy(db);

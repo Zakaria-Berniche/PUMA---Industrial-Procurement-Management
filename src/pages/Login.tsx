@@ -89,10 +89,8 @@ export function Login() {
       <div className="pointer-events-none absolute -top-28 -left-24 h-96 w-96 rounded-full bg-emerald-500/12 blur-3xl" aria-hidden="true" />
       <div className="pointer-events-none absolute -bottom-28 -right-24 h-96 w-96 rounded-full bg-blue-500/12 blur-3xl" aria-hidden="true" />
 
-      {/* Permanent Top-Right Help Trigger */}
-      <div className="fixed right-4 top-4 z-[120] sm:right-6 sm:top-6">
-        <HelpMenuButton />
-      </div>
+      {/* Permanent Top-Right Help Trigger (portaled directly to document.body at z-[115]) */}
+      <HelpMenuButton hideSpacer />
 
       {/* Main Responsive Split Container */}
       <div className="relative z-10 grid w-full max-w-5xl grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">

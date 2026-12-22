@@ -14,10 +14,10 @@ export interface AnalysisSlice {
   addComparisonMatrix: (matrix: ComparisonMatrix) => Promise<void>;
   updateComparisonMatrix: (matrix: ComparisonMatrix) => Promise<void>;
   deleteComparisonMatrix: (matrixId: string) => Promise<void>;
-  updateAnalysisSettings: (settings: AnalysisSettings) => Promise<void>;
+  updateAnalysisSettings: (settings: AnalysisSettings) => Promise<{ ok: boolean; error?: string }>;
 }
 
-export const createAnalysisSlice: StateCreator<AnalysisSlice, [], [], AnalysisSlice> = (set) => ({
+export const createAnalysisSlice: StateCreator<AnalysisSlice, [], [], AnalysisSlice> = (set, get) => ({
   comparisonMatrices: [],
   analysisSettings: {
     defaultCriteria: [
@@ -47,7 +47,17 @@ export const createAnalysisSlice: StateCreator<AnalysisSlice, [], [], AnalysisSl
   },
 
   updateAnalysisSettings: async (settings) => {
+    const prev = get().analysisSettings;
     set({ analysisSettings: settings });
-    await api.put('/settings/analysis_settings', settings).catch(console.error);
+    try {
+      await api.put('/settings/analysis_settings', settings);
+      return { ok: true };
+    } catch (err) {
+      set({ analysisSettings: prev });
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "Erreur lors de l'enregistrement des critères d'analyses"
+      };
+    }
   }
 });

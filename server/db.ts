@@ -9,6 +9,13 @@ import {
   buildSeedWorkflowTemplates,
   LEGACY_GENERIC_TEMPLATE_IDS
 } from './workflowTemplatesSeed.js';
+import { DEFAULT_INPUT_GOVERNANCE } from './textNormalization.js';
+import {
+  DEFAULT_BUDGET_MATCH_CONFIG,
+  DEFAULT_BUSINESS_RULES_CONFIG,
+  DEFAULT_COMEX_CONFIG,
+  DEFAULT_SUPPLIER_GOVERNANCE_CONFIG
+} from './businessConfig.js';
 
 export interface UserDbRow {
   id: string;
@@ -116,88 +123,8 @@ export function toDirectoryUser(user: SafeUser) {
 }
 
 function seedDefaults(db: Database.Database) {
-  const configCount = (db.prepare('SELECT count(*) as count FROM task_configurations').get() as { count: number }).count;
-  if (configCount === 0) {
-    const defaults = [
-      { id: 'tc_1_1', category: 'ANALYSE BESOIN', title: 'Vérifier demande interne', type: 'Analyse', defaultSlaHours: 8, defaultMicroSteps: [] },
-      { id: 'tc_1_2', category: 'ANALYSE BESOIN', title: 'Identifier article / service demandé', type: 'Analyse', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_1_3', category: 'ANALYSE BESOIN', title: 'Contrôler spécifications techniques', type: 'Analyse', defaultSlaHours: 12, defaultMicroSteps: [] },
-      { id: 'tc_1_4', category: 'ANALYSE BESOIN', title: 'Vérifier quantité nécessaire', type: 'Analyse', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_1_5', category: 'ANALYSE BESOIN', title: 'Vérifier stock existant', type: 'Analyse', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_1_6', category: 'ANALYSE BESOIN', title: 'Analyser historique consommation', type: 'Analyse', defaultSlaHours: 8, defaultMicroSteps: [] },
-      { id: 'tc_1_7', category: 'ANALYSE BESOIN', title: 'Valider urgence de la demande', type: 'Analyse', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_1_8', category: 'ANALYSE BESOIN', title: 'Confirmer budget prévisionnel', type: 'Validation', defaultSlaHours: 12, defaultMicroSteps: [] },
-      { id: 'tc_1_9', category: 'ANALYSE BESOIN', title: 'Reformuler besoin si incomplet', type: 'Analyse', defaultSlaHours: 8, defaultMicroSteps: [] },
-      { id: 'tc_2_1', category: 'CONSULTATION FOURNISSEURS', title: 'Rechercher fournisseurs disponibles', type: 'Consultation', defaultSlaHours: 24, defaultMicroSteps: [] },
-      { id: 'tc_2_2', category: 'CONSULTATION FOURNISSEURS', title: 'Sélectionner fournisseurs qualifiés', type: 'Consultation', defaultSlaHours: 8, defaultMicroSteps: [] },
-      { id: 'tc_2_3', category: 'CONSULTATION FOURNISSEURS', title: 'Envoyer demande de devis', type: 'Consultation', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_2_4', category: 'CONSULTATION FOURNISSEURS', title: 'Relancer fournisseurs', type: 'Consultation', defaultSlaHours: 24, defaultMicroSteps: [] },
-      { id: 'tc_2_5', category: 'CONSULTATION FOURNISSEURS', title: 'Réceptionner devis', type: 'Consultation', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_2_6', category: 'CONSULTATION FOURNISSEURS', title: 'Vérifier conformité devis', type: 'Consultation', defaultSlaHours: 8, defaultMicroSteps: [] },
-      { id: 'tc_2_7', category: 'CONSULTATION FOURNISSEURS', title: 'Demander clarification technique', type: 'Consultation', defaultSlaHours: 12, defaultMicroSteps: [] },
-      { id: 'tc_2_8', category: 'CONSULTATION FOURNISSEURS', title: 'Mettre à jour base fournisseurs', type: 'Administratif', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_2_9', category: 'CONSULTATION FOURNISSEURS', title: 'Vérifier disponibilité produit', type: 'Consultation', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_3_1', category: 'ANALYSE & COMPARAISON', title: 'Comparer prix fournisseurs', type: 'Analyse', defaultSlaHours: 8, defaultMicroSteps: [] },
-      { id: 'tc_3_2', category: 'ANALYSE & COMPARAISON', title: 'Comparer délais de livraison', type: 'Analyse', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_3_3', category: 'ANALYSE & COMPARAISON', title: 'Comparer conditions de paiement', type: 'Analyse', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_3_4', category: 'ANALYSE & COMPARAISON', title: 'Analyser qualité produit', type: 'Analyse', defaultSlaHours: 12, defaultMicroSteps: [] },
-      { id: 'tc_3_5', category: 'ANALYSE & COMPARAISON', title: 'Évaluer fiabilité fournisseur', type: 'Analyse', defaultSlaHours: 8, defaultMicroSteps: [] },
-      { id: 'tc_3_6', category: 'ANALYSE & COMPARAISON', title: 'Calculer coût total (TCO)', type: 'Analyse', defaultSlaHours: 8, defaultMicroSteps: [] },
-      { id: 'tc_3_7', category: 'ANALYSE & COMPARAISON', title: 'Préparer tableau comparatif', type: 'Analyse', defaultSlaHours: 12, defaultMicroSteps: [] },
-      { id: 'tc_3_8', category: 'ANALYSE & COMPARAISON', title: 'Identifier meilleure offre', type: 'Analyse', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_3_9', category: 'ANALYSE & COMPARAISON', title: 'Rédiger rapport de comparaison', type: 'Analyse', defaultSlaHours: 8, defaultMicroSteps: [] },
-      { id: 'tc_4_1', category: 'NÉGOCIATION', title: 'Contacter fournisseur pour négociation', type: 'Négociation', defaultSlaHours: 8, defaultMicroSteps: [] },
-      { id: 'tc_4_2', category: 'NÉGOCIATION', title: 'Demander réduction prix', type: 'Négociation', defaultSlaHours: 24, defaultMicroSteps: [] },
-      { id: 'tc_4_3', category: 'NÉGOCIATION', title: 'Négocier délais livraison', type: 'Négociation', defaultSlaHours: 24, defaultMicroSteps: [] },
-      { id: 'tc_4_4', category: 'NÉGOCIATION', title: 'Négocier conditions paiement', type: 'Négociation', defaultSlaHours: 24, defaultMicroSteps: [] },
-      { id: 'tc_4_5', category: 'NÉGOCIATION', title: 'Valider remises obtenues', type: 'Négociation', defaultSlaHours: 12, defaultMicroSteps: [] },
-      { id: 'tc_4_6', category: 'NÉGOCIATION', title: 'Ajuster quantités si nécessaire', type: 'Négociation', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_4_7', category: 'NÉGOCIATION', title: 'Confirmer accord commercial', type: 'Négociation', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_4_8', category: 'NÉGOCIATION', title: 'Formaliser accord par écrit', type: 'Négociation', defaultSlaHours: 8, defaultMicroSteps: [] },
-      { id: 'tc_5_1', category: 'VALIDATION', title: 'Préparer dossier achat', type: 'Administratif', defaultSlaHours: 12, defaultMicroSteps: [] },
-      { id: 'tc_5_2', category: 'VALIDATION', title: 'Vérifier conformité budget', type: 'Validation', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_5_3', category: 'VALIDATION', title: 'Envoyer demande validation manager', type: 'Validation', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_5_4', category: 'VALIDATION', title: 'Envoyer demande validation direction', type: 'Validation', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_5_5', category: 'VALIDATION', title: 'Attendre approbation', type: 'Validation', defaultSlaHours: 72, defaultMicroSteps: [] },
-      { id: 'tc_5_6', category: 'VALIDATION', title: 'Gérer refus ou modification', type: 'Analyse', defaultSlaHours: 24, defaultMicroSteps: [] },
-      { id: 'tc_5_7', category: 'VALIDATION', title: 'Mettre à jour statut validation', type: 'Administratif', defaultSlaHours: 2, defaultMicroSteps: [] },
-      { id: 'tc_5_8', category: 'VALIDATION', title: 'Archiver validation', type: 'Administratif', defaultSlaHours: 2, defaultMicroSteps: [] },
-      { id: 'tc_6_1', category: 'COMMANDE', title: 'Créer bon de commande', type: 'Administratif', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_6_2', category: 'COMMANDE', title: 'Vérifier données commande', type: 'Administratif', defaultSlaHours: 2, defaultMicroSteps: [] },
-      { id: 'tc_6_3', category: 'COMMANDE', title: 'Envoyer bon de commande fournisseur', type: 'Administratif', defaultSlaHours: 2, defaultMicroSteps: [] },
-      { id: 'tc_6_4', category: 'COMMANDE', title: 'Confirmer réception commande fournisseur', type: 'Administratif', defaultSlaHours: 24, defaultMicroSteps: [] },
-      { id: 'tc_6_5', category: 'COMMANDE', title: 'Mettre à jour système ERP', type: 'Administratif', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_6_6', category: 'COMMANDE', title: 'Vérifier délai confirmé', type: 'Administratif', defaultSlaHours: 24, defaultMicroSteps: [] },
-      { id: 'tc_6_7', category: 'COMMANDE', title: 'Planifier livraison', type: 'Logistique', defaultSlaHours: 8, defaultMicroSteps: [] },
-      { id: 'tc_7_1', category: 'SUIVI LIVRAISON', title: 'Suivre statut livraison', type: 'Logistique', defaultSlaHours: 24, defaultMicroSteps: [] },
-      { id: 'tc_7_2', category: 'SUIVI LIVRAISON', title: 'Relancer fournisseur livraison', type: 'Logistique', defaultSlaHours: 24, defaultMicroSteps: [] },
-      { id: 'tc_7_3', category: 'SUIVI LIVRAISON', title: 'Vérifier transport', type: 'Logistique', defaultSlaHours: 12, defaultMicroSteps: [] },
-      { id: 'tc_7_4', category: 'SUIVI LIVRAISON', title: 'Confirmer date livraison', type: 'Logistique', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_7_5', category: 'SUIVI LIVRAISON', title: 'Gérer retard livraison', type: 'Logistique', defaultSlaHours: 24, defaultMicroSteps: [] },
-      { id: 'tc_7_6', category: 'SUIVI LIVRAISON', title: 'Informer responsable', type: 'Administratif', defaultSlaHours: 2, defaultMicroSteps: [] },
-      { id: 'tc_7_7', category: 'SUIVI LIVRAISON', title: 'Mettre à jour planning', type: 'Administratif', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_8_1', category: 'RÉCEPTION', title: 'Vérifier livraison reçue', type: 'Contrôle', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_8_2', category: 'RÉCEPTION', title: 'Contrôler quantité livrée', type: 'Contrôle', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_8_3', category: 'RÉCEPTION', title: 'Contrôler qualité produit', type: 'Contrôle', defaultSlaHours: 12, defaultMicroSteps: [] },
-      { id: 'tc_8_4', category: 'RÉCEPTION', title: 'Comparer avec bon de commande', type: 'Contrôle', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_8_5', category: 'RÉCEPTION', title: 'Signaler non-conformité', type: 'Contrôle', defaultSlaHours: 8, defaultMicroSteps: [] },
-      { id: 'tc_8_6', category: 'RÉCEPTION', title: 'Valider réception', type: 'Contrôle', defaultSlaHours: 2, defaultMicroSteps: [] },
-      { id: 'tc_8_7', category: 'RÉCEPTION', title: 'Refuser livraison si problème', type: 'Contrôle', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_9_1', category: 'CLÔTURE', title: 'Valider dossier complet', type: 'Administratif', defaultSlaHours: 8, defaultMicroSteps: [] },
-      { id: 'tc_9_2', category: 'CLÔTURE', title: 'Archiver documents', type: 'Administratif', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_9_3', category: 'CLÔTURE', title: 'Clôturer objectif', type: 'Administratif', defaultSlaHours: 2, defaultMicroSteps: [] },
-      { id: 'tc_9_4', category: 'CLÔTURE', title: 'Mettre à jour historique fournisseur', type: 'Administratif', defaultSlaHours: 4, defaultMicroSteps: [] },
-      { id: 'tc_9_5', category: 'CLÔTURE', title: 'Calculer coût final', type: 'Analyse', defaultSlaHours: 8, defaultMicroSteps: [] },
-      { id: 'tc_9_6', category: 'CLÔTURE', title: 'Générer rapport final achat', type: 'Analyse', defaultSlaHours: 12, defaultMicroSteps: [] }
-    ];
-
-    const insert = db.prepare('INSERT OR IGNORE INTO task_configurations (id, data) VALUES (?, ?)');
-    for (const config of defaults) {
-      insert.run(config.id, JSON.stringify(config));
-    }
-  }
-
-  // Enrich task_configurations idempotently with all 57 operational units & checklists from the 12 templates
+  // Seed ONLY the 57 canonical enriched operational units (9 unified categories, checklists, proof badges)
+  // Legacy 0-micro-step units are no longer seeded on fresh installations (archived cleanly by migration v8 on upgrades).
   const insertUnitConfig = db.prepare('INSERT OR IGNORE INTO task_configurations (id, data) VALUES (?, ?)');
   for (const unitConfig of buildSeedTaskConfigurations()) {
     insertUnitConfig.run(unitConfig.id, JSON.stringify(unitConfig));
@@ -236,13 +163,14 @@ function seedDefaults(db: Database.Database) {
         Consultation: 48,
         Validation: 24,
         Négociation: 24,
+        Finance: 24,
         Administratif: 24,
         Logistique: 168,
         Contrôle: 24,
         Autre: 24
       },
       urgentModeSlaHours: 4,
-      departments: ['Achat', 'COMEX', 'Production', 'Maintenance', 'Logistique', 'Qualité', 'Direction', 'Comptabilité / Finance', 'IT / DSI']
+      departments: ['Achat', 'COMEX', 'Production', 'Maintenance', 'Logistique', 'Qualité', 'HSE', 'Commercial', 'Direction', 'Comptabilité / Finance', 'IT / DSI']
     })
   );
 
@@ -284,6 +212,11 @@ function seedDefaults(db: Database.Database) {
   );
 
   insertSetting.run('rbac_policy', JSON.stringify(createDefaultRbacPolicy()));
+  insertSetting.run('input_governance', JSON.stringify(DEFAULT_INPUT_GOVERNANCE));
+  insertSetting.run('business_rules_config', JSON.stringify(DEFAULT_BUSINESS_RULES_CONFIG));
+  insertSetting.run('supplier_governance_config', JSON.stringify(DEFAULT_SUPPLIER_GOVERNANCE_CONFIG));
+  insertSetting.run('comex_config', JSON.stringify(DEFAULT_COMEX_CONFIG));
+  insertSetting.run('budget_match_config', JSON.stringify(DEFAULT_BUDGET_MATCH_CONFIG));
 }
 
 /**

@@ -1,4 +1,5 @@
 import type {
+  BusinessRulesConfig,
   Objective,
   WaitingThirdPartyType,
   WorkflowBlock,
@@ -6,6 +7,7 @@ import type {
   WorkflowStep,
   WorkflowTemplate
 } from '../types';
+import { addBusinessHoursClient, computeBusinessElapsedMsClient } from './businessLogic';
 
 export type StepSlaLevel = 'completed' | 'paused' | 'green' | 'orange' | 'red' | 'pending';
 
@@ -45,7 +47,8 @@ export function formatDurationCompact(ms: number): string {
  */
 export function computeSequentialStepSchedule(
   blocks: WorkflowBlock[],
-  startIso?: string
+  startIso?: string,
+  businessRules?: BusinessRulesConfig
 ): {
   blocks: WorkflowBlock[];
   totalSlaHours: number;
@@ -62,7 +65,10 @@ export function computeSequentialStepSchedule(
     const scheduledTasks: WorkflowStep[] = (block.tasks || []).map((task, tIdx) => {
       const hours = typeof task.slaHours === 'number' && task.slaHours >= 0 ? task.slaHours : 24;
       const stepStartMs = cursorMs;
-      const stepDueMs = stepStartMs + hours * HOUR_MS;
+      const stepDueDate = businessRules?.businessHoursSlaEnabled
+        ? addBusinessHoursClient(new Date(stepStartMs), hours, businessRules)
+        : new Date(stepStartMs + hours * HOUR_MS);
+      const stepDueMs = stepDueDate.getTime();
       cursorMs = stepDueMs;
       blockSla += hours;
       totalSlaHours += hours;
@@ -104,7 +110,11 @@ export function computeSequentialStepSchedule(
  * Note: Upon resuming from a third-party wait, `step.dueDate` is shifted forward by the
  * exact pause duration so `dueDate` always reflects the true adjusted deadline.
  */
-export function evaluateStepSla(step: WorkflowStep, nowMs: number = Date.now()): StepSlaEvaluation {
+export function evaluateStepSla(
+  step: WorkflowStep,
+  nowMs: number = Date.now(),
+  businessRules?: BusinessRulesConfig
+): StepSlaEvaluation {
   if (step.status === 'Validé') {
     return {
       level: 'completed',
@@ -117,15 +127,22 @@ export function evaluateStepSla(step: WorkflowStep, nowMs: number = Date.now()):
   const dueMs = step.dueDate ? new Date(step.dueDate).getTime() : NaN;
   const startMs = step.startDate ? new Date(step.startDate).getTime() : NaN;
   const slaHours = typeof step.slaHours === 'number' && step.slaHours > 0 ? step.slaHours : 24;
+  const useBiz = Boolean(businessRules?.businessHoursSlaEnabled);
   const windowMs =
     Number.isFinite(dueMs) && Number.isFinite(startMs) && dueMs > startMs
-      ? dueMs - startMs
+      ? useBiz
+        ? Math.max(60_000, computeBusinessElapsedMsClient(startMs, dueMs, businessRules))
+        : dueMs - startMs
       : slaHours * HOUR_MS;
 
   if (step.status === 'En attente tiers') {
     const freezeMs = step.slaPausedAt ? new Date(step.slaPausedAt).getTime() : nowMs;
     const effectiveFreeze = Number.isFinite(freezeMs) ? freezeMs : nowMs;
-    const remainingMs = Number.isFinite(dueMs) ? dueMs - effectiveFreeze : windowMs;
+    const remainingMs = Number.isFinite(dueMs)
+      ? useBiz
+        ? computeBusinessElapsedMsClient(effectiveFreeze, dueMs, businessRules)
+        : dueMs - effectiveFreeze
+      : windowMs;
     const remainingPct = Math.max(0, Math.min(100, Math.round((remainingMs / windowMs) * 100)));
     const party = step.waitingThirdParty || 'Fournisseur';
     return {
@@ -146,8 +163,9 @@ export function evaluateStepSla(step: WorkflowStep, nowMs: number = Date.now()):
     };
   }
 
-  const remainingMs = dueMs - nowMs;
+  const remainingMs = useBiz ? computeBusinessElapsedMsClient(nowMs, dueMs, businessRules) : dueMs - nowMs;
   const remainingPct = Math.round((remainingMs / windowMs) * 100);
+  const warningRemainingPct = Math.max(5, 100 - (businessRules?.slaWarningPct ?? 75));
 
   if (remainingMs < 0) {
     return {
@@ -158,7 +176,7 @@ export function evaluateStepSla(step: WorkflowStep, nowMs: number = Date.now()):
     };
   }
 
-  if (remainingPct <= 25) {
+  if (remainingPct <= warningRemainingPct) {
     return {
       level: 'orange',
       remainingMs,

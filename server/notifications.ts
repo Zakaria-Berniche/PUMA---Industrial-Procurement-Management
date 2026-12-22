@@ -10,7 +10,10 @@ export type ServerNotificationType =
   | 'VALIDATION_REQUIRED'
   | 'TASK_OVERDUE'
   | 'NEW_COMMENT'
-  | 'TASK_COMPLETED';
+  | 'TASK_COMPLETED'
+  | 'SLA_ESCALATION'
+  | 'BUSINESS_ALERT'
+  | 'NEED_REQUEST';
 
 export interface ServerNotification {
   id: string;
@@ -29,7 +32,10 @@ const PREF_KEY_BY_TYPE: Record<ServerNotificationType, keyof NonNullable<ReturnT
   VALIDATION_REQUIRED: 'validationRequired',
   TASK_OVERDUE: 'taskOverdue',
   NEW_COMMENT: 'newComment',
-  TASK_COMPLETED: 'taskCompleted'
+  TASK_COMPLETED: 'taskCompleted',
+  SLA_ESCALATION: 'taskOverdue',
+  BUSINESS_ALERT: 'validationRequired',
+  NEED_REQUEST: 'taskAssigned'
 };
 
 /**

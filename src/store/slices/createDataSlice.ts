@@ -1,6 +1,16 @@
 import { StateCreator } from 'zustand';
-import { User, Site, WorkflowTemplate, TaskConfiguration, FunctionalBlock, GlobalRules, ReportConfig } from '../../types';
+import {
+  User,
+  Site,
+  WorkflowTemplate,
+  TaskConfiguration,
+  FunctionalBlock,
+  GlobalRules,
+  ReportConfig,
+  InputGovernanceConfig
+} from '../../types';
 import { api } from '../../lib/api';
+import { DEFAULT_INPUT_GOVERNANCE, resolveInputGovernanceConfig } from '../../lib/textNormalization';
 
 export interface CompanyInfo {
   name: string;
@@ -25,6 +35,7 @@ export interface DataSlice {
   globalRules: GlobalRules;
   reportConfig: ReportConfig;
   companyInfo: CompanyInfo;
+  inputGovernance: InputGovernanceConfig;
   searchQuery: string;
   isLearningMode: boolean;
   dashboardWidgetOrder: string[];
@@ -44,21 +55,22 @@ export interface DataSlice {
   deleteSite: (siteId: string) => Promise<void>;
   restoreSite: (siteId: string) => Promise<void>;
 
-  addWorkflowTemplate: (template: WorkflowTemplate) => Promise<void>;
-  updateWorkflowTemplate: (template: WorkflowTemplate) => Promise<void>;
-  deleteWorkflowTemplate: (templateId: string) => Promise<void>;
+  addWorkflowTemplate: (template: WorkflowTemplate) => Promise<{ ok: boolean; error?: string }>;
+  updateWorkflowTemplate: (template: WorkflowTemplate) => Promise<{ ok: boolean; error?: string }>;
+  deleteWorkflowTemplate: (templateId: string) => Promise<{ ok: boolean; error?: string }>;
 
-  addTaskConfiguration: (config: TaskConfiguration) => Promise<void>;
-  updateTaskConfiguration: (config: TaskConfiguration) => Promise<void>;
-  deleteTaskConfiguration: (configId: string) => Promise<void>;
+  addTaskConfiguration: (config: TaskConfiguration) => Promise<{ ok: boolean; error?: string }>;
+  updateTaskConfiguration: (config: TaskConfiguration) => Promise<{ ok: boolean; error?: string }>;
+  deleteTaskConfiguration: (configId: string) => Promise<{ ok: boolean; error?: string }>;
 
   updateGlobalRules: (rules: GlobalRules) => Promise<void>;
   updateReportConfig: (config: ReportConfig) => Promise<void>;
   updateCompanyInfo: (info: CompanyInfo) => Promise<void>;
+  updateInputGovernance: (config: InputGovernanceConfig) => Promise<{ ok: boolean; error?: string }>;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const createDataSlice: StateCreator<DataSlice & any, [], [], DataSlice> = (set) => ({
+export const createDataSlice: StateCreator<DataSlice & any, [], [], DataSlice> = (set, get) => ({
   users: [],
   sites: [],
   workflowTemplates: [],
@@ -212,6 +224,18 @@ export const createDataSlice: StateCreator<DataSlice & any, [], [], DataSlice> =
       ]
     },
     {
+      id: 'fb_finance',
+      name: 'Finance & Paiement',
+      description: 'Domiciliation bancaire, LC/RemDoc, 3-Way Match et règlement',
+      icon: 'FileText',
+      type: 'Finance',
+      suggestedSlaHours: 24,
+      defaultTasks: [
+        { title: 'Ouverture de Domiciliation Bancaire', isMandatory: true, slaHours: 24 },
+        { title: 'Contrôle Facture (3-Way Match) & Paiement', isMandatory: true, slaHours: 48 }
+      ]
+    },
+    {
       id: 'fb_stock',
       name: 'Vérification Stock',
       description: 'Disponibilité en magasin interne',
@@ -232,6 +256,7 @@ export const createDataSlice: StateCreator<DataSlice & any, [], [], DataSlice> =
       Consultation: 48,
       Validation: 24,
       Négociation: 24,
+      Finance: 24,
       Administratif: 24,
       Logistique: 168,
       Contrôle: 24,
@@ -239,7 +264,7 @@ export const createDataSlice: StateCreator<DataSlice & any, [], [], DataSlice> =
     },
     urgentModeSlaHours: 4,
     defaultCurrency: 'DZD',
-    departments: ['Achat', 'Production', 'Maintenance', 'Logistique', 'Qualité', 'Direction', 'IT / DSI'],
+    departments: ['Achat', 'COMEX', 'Production', 'Maintenance', 'Logistique', 'Qualité', 'HSE', 'Commercial', 'Direction', 'Comptabilité / Finance', 'IT / DSI'],
     undoDurationSec: 6.5,
     slaHealthyThresholdPct: 80,
     riskWarningThreshold: 40,
@@ -272,6 +297,7 @@ export const createDataSlice: StateCreator<DataSlice & any, [], [], DataSlice> =
     sector: 'Plateforme de gestion des tâches et tickets pour les services Achat et COMEX.',
     logo: '/logo.png'
   },
+  inputGovernance: { ...DEFAULT_INPUT_GOVERNANCE },
   searchQuery: '',
   isLearningMode: false,
   dashboardWidgetOrder: ['healthRate', 'inProgress', 'critical', 'completed'],
@@ -368,45 +394,83 @@ export const createDataSlice: StateCreator<DataSlice & any, [], [], DataSlice> =
   },
 
   addWorkflowTemplate: async (template) => {
-    set((state) => ({
-      workflowTemplates: [...state.workflowTemplates, template]
-    }));
-    await api.post('/workflow_templates', template).catch(console.error);
+    const prev = get().workflowTemplates;
+    set({ workflowTemplates: [...prev, template] });
+    try {
+      await api.post('/workflow_templates', template);
+      return { ok: true };
+    } catch (err) {
+      set({ workflowTemplates: prev });
+      return { ok: false, error: err instanceof Error ? err.message : 'Erreur lors de la création du modèle' };
+    }
   },
 
   updateWorkflowTemplate: async (template) => {
-    set((state) => ({
-      workflowTemplates: state.workflowTemplates.map((t: WorkflowTemplate) => (t.id === template.id ? template : t))
-    }));
-    await api.put(`/workflow_templates/${template.id}`, template).catch(console.error);
+    const prev = get().workflowTemplates;
+    set({
+      workflowTemplates: prev.map((t: WorkflowTemplate) => (t.id === template.id ? template : t))
+    });
+    try {
+      await api.put(`/workflow_templates/${template.id}`, template);
+      return { ok: true };
+    } catch (err) {
+      set({ workflowTemplates: prev });
+      return { ok: false, error: err instanceof Error ? err.message : 'Erreur lors de la mise à jour du modèle' };
+    }
   },
 
   deleteWorkflowTemplate: async (templateId) => {
-    set((state) => ({
-      workflowTemplates: state.workflowTemplates.filter((t: WorkflowTemplate) => t.id !== templateId)
-    }));
-    await api.delete(`/workflow_templates/${templateId}`).catch(console.error);
+    const prev = get().workflowTemplates;
+    set({
+      workflowTemplates: prev.filter((t: WorkflowTemplate) => t.id !== templateId)
+    });
+    try {
+      await api.delete(`/workflow_templates/${templateId}`);
+      return { ok: true };
+    } catch (err) {
+      set({ workflowTemplates: prev });
+      return { ok: false, error: err instanceof Error ? err.message : 'Erreur lors de la suppression du modèle' };
+    }
   },
 
   addTaskConfiguration: async (config) => {
-    set((state) => ({
-      taskConfigurations: [...state.taskConfigurations, config]
-    }));
-    await api.post('/task_configurations', config).catch(console.error);
+    const prev = get().taskConfigurations;
+    set({ taskConfigurations: [...prev, config] });
+    try {
+      await api.post('/task_configurations', config);
+      return { ok: true };
+    } catch (err) {
+      set({ taskConfigurations: prev });
+      return { ok: false, error: err instanceof Error ? err.message : "Erreur lors de l'ajout de l'unité" };
+    }
   },
 
   updateTaskConfiguration: async (config) => {
-    set((state) => ({
-      taskConfigurations: state.taskConfigurations.map((c: TaskConfiguration) => (c.id === config.id ? config : c))
-    }));
-    await api.put(`/task_configurations/${config.id}`, config).catch(console.error);
+    const prev = get().taskConfigurations;
+    set({
+      taskConfigurations: prev.map((c: TaskConfiguration) => (c.id === config.id ? config : c))
+    });
+    try {
+      await api.put(`/task_configurations/${config.id}`, config);
+      return { ok: true };
+    } catch (err) {
+      set({ taskConfigurations: prev });
+      return { ok: false, error: err instanceof Error ? err.message : "Erreur lors de la mise à jour de l'unité" };
+    }
   },
 
   deleteTaskConfiguration: async (configId) => {
-    set((state) => ({
-      taskConfigurations: state.taskConfigurations.filter((c: TaskConfiguration) => c.id !== configId)
-    }));
-    await api.delete(`/task_configurations/${configId}`).catch(console.error);
+    const prev = get().taskConfigurations;
+    set({
+      taskConfigurations: prev.filter((c: TaskConfiguration) => c.id !== configId)
+    });
+    try {
+      await api.delete(`/task_configurations/${configId}`);
+      return { ok: true };
+    } catch (err) {
+      set({ taskConfigurations: prev });
+      return { ok: false, error: err instanceof Error ? err.message : "Erreur lors de la suppression de l'unité" };
+    }
   },
 
   updateGlobalRules: async (rules) => {
@@ -422,5 +486,24 @@ export const createDataSlice: StateCreator<DataSlice & any, [], [], DataSlice> =
   updateCompanyInfo: async (info) => {
     set({ companyInfo: info });
     await api.put('/settings/company_info', info).catch(console.error);
+  },
+
+  updateInputGovernance: async (config) => {
+    const prev = get().inputGovernance;
+    const resolved = resolveInputGovernanceConfig(config);
+    set({ inputGovernance: resolved });
+    try {
+      const saved = await api.put<InputGovernanceConfig>('/settings/input_governance', resolved);
+      if (saved && saved.id === 'input_governance') {
+        set({ inputGovernance: resolveInputGovernanceConfig(saved) });
+      }
+      return { ok: true };
+    } catch (err) {
+      set({ inputGovernance: prev });
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Erreur lors de la sauvegarde des règles de saisie'
+      };
+    }
   }
 });

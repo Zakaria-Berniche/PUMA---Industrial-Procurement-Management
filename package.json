@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev:ui": "vite --port=3000 --host=0.0.0.0",
-    "dev:server": "tsx server/index.ts",
+    "dev:server": "tsx watch --clear-screen=false --exclude=*.sqlite* --exclude=backups/** server/index.ts",
     "dev": "concurrently \"npm run dev:server\" \"npm run dev:ui\"",
     "build": "vite build",
     "build:server": "tsc -p tsconfig.server.json",

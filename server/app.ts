@@ -44,6 +44,19 @@ import {
 import { SSEBroker } from './sse.js';
 import { handleTaskCreatedNotifications, handleTaskUpdatedNotifications } from './notifications.js';
 import { validateTaskUpdateTransitions } from './workflowStateMachine.js';
+import { normalizeLegacyCategory } from './workflowTemplatesSeed.js';
+import {
+  buildTaskSearchText,
+  findSimilarOperations,
+  normalizeDescription,
+  normalizeForSearch,
+  normalizeOperationTitle,
+  normalizeShortText,
+  resolveInputGovernanceConfig,
+  validateOperationDescription,
+  validateOperationTitle,
+  type InputGovernanceConfig
+} from './textNormalization.js';
 import {
   authenticateWithLdap,
   defaultLdapClientFactory,
@@ -67,6 +80,7 @@ import {
   type SmtpTransporterFactory
 } from './smtpService.js';
 import { formatSecurityAuditLogsCsv, querySecurityAuditLogs, recordSecurityAudit } from './auditLog.js';
+import { registerBusinessRoutes } from './businessRoutes.js';
 
 // Pre-computed dummy bcrypt hash for constant-time rejection of unknown emails (C16)
 const DUMMY_BCRYPT_HASH = bcrypt.hashSync('puma_dummy_constant_time_value_do_not_use', 12);
@@ -82,7 +96,19 @@ const PUBLIC_SETTINGS_KEYS = new Set([
   'company_info',
   'global_rules',
   'report_config',
-  'analysis_settings'
+  'analysis_settings',
+  'input_governance',
+  'business_rules_config',
+  'supplier_governance_config',
+  'comex_config',
+  'budget_match_config'
+]);
+
+const BUSINESS_MODULE_SETTINGS_KEYS = new Set([
+  'business_rules_config',
+  'supplier_governance_config',
+  'comex_config',
+  'budget_match_config'
 ]);
 
 const ACCESS_TOKEN_TTL = '15m';
@@ -284,6 +310,118 @@ export function createApp({
     processEmailQueue(db, validJwtSecret, smtpTransporterFactory).catch((err) => {
       console.error('[SMTP] Queue processing error:', err instanceof Error ? err.message : err);
     });
+  };
+
+  const getInputGovernanceConfig = (): InputGovernanceConfig => {
+    const row = db.prepare(`SELECT data FROM settings WHERE id = 'input_governance'`).get() as
+      | { data: string }
+      | undefined;
+    if (!row) return resolveInputGovernanceConfig();
+    try {
+      return resolveInputGovernanceConfig(JSON.parse(row.data) as Partial<InputGovernanceConfig>);
+    } catch {
+      return resolveInputGovernanceConfig();
+    }
+  };
+
+  const normalizeAndValidateTaskPayload = (
+    rawTask: ReturnType<typeof taskSchema.parse>,
+    config: InputGovernanceConfig,
+    previousTask?: { title?: string; description?: string; comments?: Array<{ id: string }> }
+  ):
+    | { ok: true; data: ReturnType<typeof taskSchema.parse>; searchTitle: string; searchText: string }
+    | { ok: false; error: string } => {
+    const titleResult = normalizeOperationTitle(rawTask.title, config);
+    const descResult = normalizeDescription(rawTask.description || '', config);
+
+    const isUpdate = Boolean(previousTask);
+    const titleChanged = !isUpdate || rawTask.title !== previousTask?.title;
+    const descChanged = !isUpdate || (rawTask.description || '') !== (previousTask?.description || '');
+
+    if (titleChanged) {
+      const titleCheck = validateOperationTitle(titleResult.value, config);
+      if (!titleCheck.valid) {
+        return { ok: false, error: titleCheck.error || 'Titre d’opération invalide' };
+      }
+    }
+
+    if (descChanged) {
+      const descCheck = validateOperationDescription(descResult.value, config);
+      if (!descCheck.valid) {
+        return { ok: false, error: descCheck.error || 'Description d’opération invalide' };
+      }
+    }
+
+    const existingCommentIds = new Set((previousTask?.comments || []).map((c) => c.id));
+    const normalizedComments = (rawTask.comments || []).map((comment) =>
+      existingCommentIds.has(comment.id)
+        ? comment
+        : {
+            ...comment,
+            content: normalizeDescription(comment.content, config).value || comment.content.trim()
+          }
+    );
+
+    const normalizeStep = <T extends { title: string; description?: string; blockingComment?: string; microSteps?: Array<{ id: string; title: string; isCompleted: boolean; completedAt?: string; completedBy?: string }> }>(
+      step: T
+    ): T => ({
+      ...step,
+      title: normalizeShortText(step.title, config, { stripTrailingPeriod: true, filterSpecialChars: false }).value || step.title,
+      ...(step.description ? { description: normalizeDescription(step.description, config).value } : {}),
+      ...(step.blockingComment ? { blockingComment: normalizeDescription(step.blockingComment, config).value } : {}),
+      ...(Array.isArray(step.microSteps)
+        ? {
+            microSteps: step.microSteps.map((ms) => ({
+              ...ms,
+              title: normalizeShortText(ms.title, config, { stripTrailingPeriod: true, filterSpecialChars: false }).value || ms.title
+            }))
+          }
+        : {})
+    });
+
+    const normalizedBlocks = (rawTask.blocks || []).map((block) => ({
+      ...block,
+      tasks: (block.tasks || []).map(normalizeStep)
+    }));
+
+    const normalizedWorkflow = (rawTask.workflow || []).map(normalizeStep);
+
+    const normalizedTags = Array.isArray(rawTask.tags)
+      ? Array.from(
+          new Set(
+            rawTask.tags
+              .map((tag) => normalizeShortText(tag, config, { stripTrailingPeriod: true, filterSpecialChars: true }).value)
+              .filter((tag) => tag.length > 0)
+          )
+        )
+      : undefined;
+
+    const normalizedTask: ReturnType<typeof taskSchema.parse> = {
+      ...rawTask,
+      title: titleResult.value,
+      description: descResult.value,
+      ...(rawTask.supplierName !== undefined
+        ? {
+            supplierName:
+              normalizeShortText(rawTask.supplierName, config, { stripTrailingPeriod: false, filterSpecialChars: false })
+                .value || undefined
+          }
+        : {}),
+      ...(rawTask.initialComment !== undefined
+        ? {
+            initialComment: normalizeDescription(rawTask.initialComment, config).value || undefined
+          }
+        : {}),
+      ...(normalizedTags ? { tags: normalizedTags } : {}),
+      blocks: normalizedBlocks,
+      workflow: normalizedWorkflow,
+      comments: normalizedComments
+    };
+
+    const searchTitle = normalizeForSearch(normalizedTask.title);
+    const searchText = buildTaskSearchText(normalizedTask);
+
+    return { ok: true, data: normalizedTask, searchTitle, searchText };
   };
 
   // --- PUBLIC ROUTES ---
@@ -1302,7 +1440,8 @@ export function createApp({
         siteId: nextData.siteId || undefined,
         allowedModules,
         isActive: nextActive,
-        isLocal: existing.isLocal ?? true
+        isLocal: existing.isLocal ?? true,
+        mustChangePassword: existing.mustChangePassword
       };
 
       db.prepare(
@@ -1487,7 +1626,11 @@ export function createApp({
       if (!parsed.success) {
         return res.status(400).json({ error: 'Données de site invalides' });
       }
-      const data = { ...parsed.data, isArchived: false, archivedAt: null };
+      const govCfg = getInputGovernanceConfig();
+      const normalizedSiteName =
+        normalizeShortText(parsed.data.name, govCfg, { stripTrailingPeriod: true, filterSpecialChars: false }).value ||
+        parsed.data.name;
+      const data = { ...parsed.data, name: normalizedSiteName, isArchived: false, archivedAt: null };
       db.prepare(`INSERT INTO sites (id, name, type, managerId, isArchived, data) VALUES (?, ?, ?, ?, 0, ?)`).run(
         data.id,
         data.name,
@@ -1525,8 +1668,13 @@ export function createApp({
         | undefined;
       if (!existing) return res.status(404).json({ error: 'Site introuvable' });
 
+      const govCfg = getInputGovernanceConfig();
+      const normalizedSiteName =
+        normalizeShortText(parsed.data.name, govCfg, { stripTrailingPeriod: true, filterSpecialChars: false }).value ||
+        parsed.data.name;
       const data = {
         ...parsed.data,
+        name: normalizedSiteName,
         isArchived: parsed.data.isArchived ?? existing.isArchived === 1
       };
       db.prepare(`UPDATE sites SET name = ?, type = ?, managerId = ?, isArchived = ?, data = ? WHERE id = ?`).run(
@@ -1604,7 +1752,20 @@ export function createApp({
   app.get('/api/tasks', requirePermission('tasks.view'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const policy = getRbacPolicy(db);
-      const rows = db.prepare(`SELECT data FROM tasks`).all() as Array<{ data: string }>;
+      const rawQuery =
+        typeof req.query.q === 'string'
+          ? req.query.q
+          : typeof req.query.search === 'string'
+            ? req.query.search
+            : '';
+      const normQuery = normalizeForSearch(rawQuery);
+
+      const rows = normQuery
+        ? (db
+            .prepare(`SELECT data, searchTitle, searchText FROM tasks WHERE searchText LIKE ? OR searchTitle LIKE ?`)
+            .all(`%${normQuery}%`, `%${normQuery}%`) as Array<{ data: string; searchTitle?: string | null; searchText?: string | null }>)
+        : (db.prepare(`SELECT data FROM tasks`).all() as Array<{ data: string }>);
+
       const accessible = rows
         .map((r) => JSON.parse(r.data))
         .filter((task) => canAccessTask(policy, req.user!, task));
@@ -1626,6 +1787,68 @@ export function createApp({
       }
 
       res.json(accessible);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Non-blocking duplicate detection against RBAC-scoped normalized searchTitle index
+  app.get('/api/tasks/duplicates', requirePermission('tasks.view'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const titleParam = typeof req.query.title === 'string' ? req.query.title : '';
+      const excludeId = typeof req.query.excludeId === 'string' ? req.query.excludeId : undefined;
+      const govCfg = getInputGovernanceConfig();
+
+      if (!govCfg.duplicateDetectionEnabled || normalizeForSearch(titleParam).length < 4) {
+        return res.json({
+          enabled: govCfg.duplicateDetectionEnabled,
+          thresholdPct: govCfg.duplicateSimilarityThresholdPct,
+          matches: []
+        });
+      }
+
+      const policy = getRbacPolicy(db);
+      const rows = db.prepare(`SELECT id, title, searchTitle, data FROM tasks`).all() as Array<{
+        id: string;
+        title: string | null;
+        searchTitle: string | null;
+        data: string;
+      }>;
+
+      const candidates: Array<{
+        id: string;
+        title: string;
+        searchTitle?: string;
+        status?: string;
+        priority?: string;
+        dueDate?: string;
+        internalReference?: string;
+      }> = [];
+
+      for (const row of rows) {
+        try {
+          const parsedTask = JSON.parse(row.data);
+          if (!canAccessTask(policy, req.user!, parsedTask)) continue;
+          candidates.push({
+            id: row.id,
+            title: parsedTask.title || row.title || '',
+            searchTitle: row.searchTitle || undefined,
+            status: parsedTask.status,
+            priority: parsedTask.priority,
+            dueDate: parsedTask.dueDate,
+            internalReference: parsedTask.internalReference
+          });
+        } catch {
+          // Ignore malformed row
+        }
+      }
+
+      const matches = findSimilarOperations(titleParam, candidates, govCfg, excludeId);
+      return res.json({
+        enabled: govCfg.duplicateDetectionEnabled,
+        thresholdPct: govCfg.duplicateSimilarityThresholdPct,
+        matches
+      });
     } catch (err) {
       next(err);
     }
@@ -1664,7 +1887,12 @@ export function createApp({
       if (!parsed.success) {
         return res.status(400).json({ error: 'Données d’opération invalides' });
       }
-      const data = parsed.data;
+      const govCfg = getInputGovernanceConfig();
+      const normalized = normalizeAndValidateTaskPayload(parsed.data, govCfg);
+      if ('error' in normalized) {
+        return res.status(400).json({ error: normalized.error });
+      }
+      const data = normalized.data;
       const policy = getRbacPolicy(db);
       if (!canAccessTask(policy, req.user!, data)) {
         recordSecurityAudit(db, {
@@ -1683,8 +1911,8 @@ export function createApp({
       }
 
       db.prepare(
-        `INSERT INTO tasks (id, title, siteId, department, assigneeId, priority, status, type, healthStatus, riskLevel, startDate, dueDate, createdAt, data)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO tasks (id, title, siteId, department, assigneeId, priority, status, type, healthStatus, riskLevel, startDate, dueDate, createdAt, searchTitle, searchText, data)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         data.id,
         data.title,
@@ -1699,6 +1927,8 @@ export function createApp({
         data.startDate,
         data.dueDate,
         data.createdAt,
+        normalized.searchTitle,
+        normalized.searchText,
         JSON.stringify(data)
       );
 
@@ -1738,7 +1968,12 @@ export function createApp({
       if (!parsed.success) {
         return res.status(400).json({ error: 'Données d’opération invalides' });
       }
-      const data = parsed.data;
+      const govCfg = getInputGovernanceConfig();
+      const normalized = normalizeAndValidateTaskPayload(parsed.data, govCfg, oldTask);
+      if ('error' in normalized) {
+        return res.status(400).json({ error: normalized.error });
+      }
+      const data = normalized.data;
       if (!canAccessTask(policy, req.user!, data)) {
         recordSecurityAudit(db, {
           eventType: 'ACCESS_DENIED',
@@ -1778,7 +2013,7 @@ export function createApp({
       }
 
       db.prepare(
-        `UPDATE tasks SET title = ?, siteId = ?, department = ?, assigneeId = ?, priority = ?, status = ?, type = ?, healthStatus = ?, riskLevel = ?, startDate = ?, dueDate = ?, createdAt = ?, data = ? WHERE id = ?`
+        `UPDATE tasks SET title = ?, siteId = ?, department = ?, assigneeId = ?, priority = ?, status = ?, type = ?, healthStatus = ?, riskLevel = ?, startDate = ?, dueDate = ?, createdAt = ?, searchTitle = ?, searchText = ?, data = ? WHERE id = ?`
       ).run(
         data.title,
         data.siteId,
@@ -1792,6 +2027,8 @@ export function createApp({
         data.startDate,
         data.dueDate,
         data.createdAt,
+        normalized.searchTitle,
+        normalized.searchText,
         JSON.stringify(data),
         req.params.id
       );
@@ -1959,37 +2196,106 @@ export function createApp({
     }
   });
 
-  app.post('/api/workflow_templates', requirePermission('workflows.edit'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  app.post('/api/workflow_templates', requirePermission('workflow_settings.create'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const parsed = workflowTemplateSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: 'Modèle de workflow invalide' });
-      db.prepare(`INSERT INTO workflow_templates (id, data) VALUES (?, ?)`).run(parsed.data.id, JSON.stringify(parsed.data));
-      sse.broadcastAuthenticated(db, 'WORKFLOW_TEMPLATES_CREATED', parsed.data);
-      res.status(201).json(parsed.data);
+      const govCfg = getInputGovernanceConfig();
+      const tplData = {
+        ...parsed.data,
+        name: normalizeShortText(parsed.data.name, govCfg, { stripTrailingPeriod: true }).value || parsed.data.name,
+        description: normalizeDescription(parsed.data.description || '', govCfg).value,
+        steps: parsed.data.steps.map((s) => ({
+          ...s,
+          title: normalizeShortText(s.title, govCfg, { stripTrailingPeriod: true }).value || s.title,
+          ...(s.description ? { description: normalizeDescription(s.description, govCfg).value } : {})
+        }))
+      };
+      db.prepare(`INSERT INTO workflow_templates (id, data) VALUES (?, ?)`).run(tplData.id, JSON.stringify(tplData));
+      recordSecurityAudit(db, {
+        eventType: 'WORKFLOW_CREATED',
+        severity: 'info',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'workflow_template',
+        targetId: tplData.id,
+        details: { name: tplData.name, code: tplData.code || null, scope: tplData.scope || null, stepsCount: tplData.steps.length }
+      });
+      sse.broadcastAuthenticated(db, 'WORKFLOW_TEMPLATES_CREATED', tplData);
+      res.status(201).json(tplData);
     } catch (err) {
       next(err);
     }
   });
 
-  app.put('/api/workflow_templates/:id', requirePermission('workflows.edit'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  app.put('/api/workflow_templates/:id', requirePermission('workflow_settings.edit'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const parsed = workflowTemplateSchema.safeParse({ ...req.body, id: req.params.id });
       if (!parsed.success) return res.status(400).json({ error: 'Modèle de workflow invalide' });
+      const govCfg = getInputGovernanceConfig();
+      const tplData = {
+        ...parsed.data,
+        name: normalizeShortText(parsed.data.name, govCfg, { stripTrailingPeriod: true }).value || parsed.data.name,
+        description: normalizeDescription(parsed.data.description || '', govCfg).value,
+        steps: parsed.data.steps.map((s) => ({
+          ...s,
+          title: normalizeShortText(s.title, govCfg, { stripTrailingPeriod: true }).value || s.title,
+          ...(s.description ? { description: normalizeDescription(s.description, govCfg).value } : {})
+        }))
+      };
       const result = db
         .prepare(`UPDATE workflow_templates SET data = ? WHERE id = ?`)
-        .run(JSON.stringify(parsed.data), req.params.id);
+        .run(JSON.stringify(tplData), req.params.id);
       if (result.changes === 0) return res.status(404).json({ error: 'Modèle introuvable' });
-      sse.broadcastAuthenticated(db, 'WORKFLOW_TEMPLATES_UPDATED', parsed.data);
-      res.json(parsed.data);
+
+      const taskRows = db.prepare(`SELECT data FROM tasks`).all() as Array<{ data: string }>;
+      let inUseTasksCount = 0;
+      for (const row of taskRows) {
+        try {
+          const t = JSON.parse(row.data) as { workflowTemplateId?: string };
+          if (t.workflowTemplateId === req.params.id) inUseTasksCount += 1;
+        } catch {
+          // ignore malformed task JSON
+        }
+      }
+
+      recordSecurityAudit(db, {
+        eventType: 'WORKFLOW_UPDATED',
+        severity: inUseTasksCount > 0 ? 'warning' : 'info',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'workflow_template',
+        targetId: req.params.id,
+        details: { name: tplData.name, code: tplData.code || null, version: tplData.version ?? null, inUseTasksCount }
+      });
+      sse.broadcastAuthenticated(db, 'WORKFLOW_TEMPLATES_UPDATED', tplData);
+      res.json(tplData);
     } catch (err) {
       next(err);
     }
   });
 
-  app.delete('/api/workflow_templates/:id', requirePermission('workflows.edit'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  app.delete('/api/workflow_templates/:id', requirePermission('workflow_settings.delete'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
+      const existingRow = db.prepare(`SELECT data FROM workflow_templates WHERE id = ?`).get(req.params.id) as { data: string } | undefined;
       const result = db.prepare(`DELETE FROM workflow_templates WHERE id = ?`).run(req.params.id);
       if (result.changes === 0) return res.status(404).json({ error: 'Modèle introuvable' });
+
+      let templateName: string | null = null;
+      if (existingRow) {
+        try {
+          templateName = (JSON.parse(existingRow.data) as { name?: string }).name || null;
+        } catch {
+          templateName = null;
+        }
+      }
+
       recordSecurityAudit(db, {
         eventType: 'WORKFLOW_DELETED',
         severity: 'warning',
@@ -1999,7 +2305,8 @@ export function createApp({
         actorRole: req.user!.role,
         ip: req.ip ?? null,
         targetType: 'workflow_template',
-        targetId: req.params.id
+        targetId: req.params.id,
+        details: { name: templateName }
       });
       sse.broadcastAuthenticated(db, 'WORKFLOW_TEMPLATES_DELETED', { id: req.params.id });
       res.status(204).end();
@@ -2008,44 +2315,112 @@ export function createApp({
     }
   });
 
-  app.get('/api/task_configurations', (_req, res, next) => {
+  app.get('/api/task_configurations', (req, res, next) => {
     try {
+      const includeArchived = req.query.includeArchived === 'true';
       const rows = db.prepare(`SELECT data FROM task_configurations`).all() as Array<{ data: string }>;
-      res.json(rows.map((r) => JSON.parse(r.data)));
+      const parsed = rows.map((r) => JSON.parse(r.data) as { isArchived?: boolean; legacy?: boolean });
+      res.json(includeArchived ? parsed : parsed.filter((c) => !c.isArchived));
     } catch (err) {
       next(err);
     }
   });
 
-  app.post('/api/task_configurations', requireAdmin, (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  app.post('/api/task_configurations', requirePermission('workflow_settings.create'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const parsed = taskConfigurationSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: 'Configuration de tâche invalide' });
-      db.prepare(`INSERT INTO task_configurations (id, data) VALUES (?, ?)`).run(parsed.data.id, JSON.stringify(parsed.data));
-      res.status(201).json(parsed.data);
+      const govCfg = getInputGovernanceConfig();
+      const cfgData = {
+        ...parsed.data,
+        category: normalizeLegacyCategory(parsed.data.category),
+        title: normalizeShortText(parsed.data.title, govCfg, { stripTrailingPeriod: true }).value || parsed.data.title,
+        defaultMicroSteps: parsed.data.defaultMicroSteps.map(
+          (ms) => normalizeShortText(ms, govCfg, { stripTrailingPeriod: true }).value || ms
+        )
+      };
+      db.prepare(`INSERT INTO task_configurations (id, data) VALUES (?, ?)`).run(cfgData.id, JSON.stringify(cfgData));
+      recordSecurityAudit(db, {
+        eventType: 'OPERATIONAL_UNIT_CREATED',
+        severity: 'info',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'task_configuration',
+        targetId: cfgData.id,
+        details: { title: cfgData.title, category: cfgData.category, type: cfgData.type, defaultSlaHours: cfgData.defaultSlaHours }
+      });
+      sse.broadcastAuthenticated(db, 'TASK_CONFIGURATIONS_CREATED', cfgData);
+      res.status(201).json(cfgData);
     } catch (err) {
       next(err);
     }
   });
 
-  app.put('/api/task_configurations/:id', requireAdmin, (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  app.put('/api/task_configurations/:id', requirePermission('workflow_settings.edit'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const parsed = taskConfigurationSchema.safeParse({ ...req.body, id: req.params.id });
       if (!parsed.success) return res.status(400).json({ error: 'Configuration de tâche invalide' });
+      const govCfg = getInputGovernanceConfig();
+      const cfgData = {
+        ...parsed.data,
+        category: normalizeLegacyCategory(parsed.data.category),
+        title: normalizeShortText(parsed.data.title, govCfg, { stripTrailingPeriod: true }).value || parsed.data.title,
+        defaultMicroSteps: parsed.data.defaultMicroSteps.map(
+          (ms) => normalizeShortText(ms, govCfg, { stripTrailingPeriod: true }).value || ms
+        )
+      };
       const result = db
         .prepare(`UPDATE task_configurations SET data = ? WHERE id = ?`)
-        .run(JSON.stringify(parsed.data), req.params.id);
+        .run(JSON.stringify(cfgData), req.params.id);
       if (result.changes === 0) return res.status(404).json({ error: 'Configuration introuvable' });
-      res.json(parsed.data);
+      recordSecurityAudit(db, {
+        eventType: 'OPERATIONAL_UNIT_UPDATED',
+        severity: 'info',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'task_configuration',
+        targetId: req.params.id,
+        details: { title: cfgData.title, category: cfgData.category, defaultSlaHours: cfgData.defaultSlaHours }
+      });
+      sse.broadcastAuthenticated(db, 'TASK_CONFIGURATIONS_UPDATED', cfgData);
+      res.json(cfgData);
     } catch (err) {
       next(err);
     }
   });
 
-  app.delete('/api/task_configurations/:id', requireAdmin, (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  app.delete('/api/task_configurations/:id', requirePermission('workflow_settings.delete'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
+      const existingRow = db.prepare(`SELECT data FROM task_configurations WHERE id = ?`).get(req.params.id) as { data: string } | undefined;
       const result = db.prepare(`DELETE FROM task_configurations WHERE id = ?`).run(req.params.id);
       if (result.changes === 0) return res.status(404).json({ error: 'Configuration introuvable' });
+      let unitTitle: string | null = null;
+      if (existingRow) {
+        try {
+          unitTitle = (JSON.parse(existingRow.data) as { title?: string }).title || null;
+        } catch {
+          unitTitle = null;
+        }
+      }
+      recordSecurityAudit(db, {
+        eventType: 'OPERATIONAL_UNIT_DELETED',
+        severity: 'warning',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'task_configuration',
+        targetId: req.params.id,
+        details: { title: unitTitle }
+      });
+      sse.broadcastAuthenticated(db, 'TASK_CONFIGURATIONS_DELETED', { id: req.params.id });
       res.status(204).end();
     } catch (err) {
       next(err);
@@ -2066,8 +2441,19 @@ export function createApp({
     try {
       const parsed = comparisonMatrixSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: 'Matrice de comparaison invalide' });
-      db.prepare(`INSERT INTO comparison_matrices (id, data) VALUES (?, ?)`).run(parsed.data.id, JSON.stringify(parsed.data));
-      res.status(201).json(parsed.data);
+      const govCfg = getInputGovernanceConfig();
+      const matData = {
+        ...parsed.data,
+        title: normalizeShortText(parsed.data.title, govCfg, { stripTrailingPeriod: true }).value || parsed.data.title,
+        ...(parsed.data.productName
+          ? { productName: normalizeShortText(parsed.data.productName, govCfg, { stripTrailingPeriod: true }).value }
+          : {}),
+        ...(parsed.data.recommendation
+          ? { recommendation: normalizeDescription(parsed.data.recommendation, govCfg).value }
+          : {})
+      };
+      db.prepare(`INSERT INTO comparison_matrices (id, data) VALUES (?, ?)`).run(matData.id, JSON.stringify(matData));
+      res.status(201).json(matData);
     } catch (err) {
       next(err);
     }
@@ -2077,11 +2463,22 @@ export function createApp({
     try {
       const parsed = comparisonMatrixSchema.safeParse({ ...req.body, id: req.params.id });
       if (!parsed.success) return res.status(400).json({ error: 'Matrice de comparaison invalide' });
+      const govCfg = getInputGovernanceConfig();
+      const matData = {
+        ...parsed.data,
+        title: normalizeShortText(parsed.data.title, govCfg, { stripTrailingPeriod: true }).value || parsed.data.title,
+        ...(parsed.data.productName
+          ? { productName: normalizeShortText(parsed.data.productName, govCfg, { stripTrailingPeriod: true }).value }
+          : {}),
+        ...(parsed.data.recommendation
+          ? { recommendation: normalizeDescription(parsed.data.recommendation, govCfg).value }
+          : {})
+      };
       const result = db
         .prepare(`UPDATE comparison_matrices SET data = ? WHERE id = ?`)
-        .run(JSON.stringify(parsed.data), req.params.id);
+        .run(JSON.stringify(matData), req.params.id);
       if (result.changes === 0) return res.status(404).json({ error: 'Matrice introuvable' });
-      res.json(parsed.data);
+      res.json(matData);
     } catch (err) {
       next(err);
     }
@@ -2101,7 +2498,9 @@ export function createApp({
   app.get('/api/settings', requireAdmin, (_req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const rows = db
-        .prepare(`SELECT id, data FROM settings WHERE id IN ('company_info', 'global_rules', 'report_config', 'analysis_settings', 'dashboard_widget_order')`)
+        .prepare(
+          `SELECT id, data FROM settings WHERE id IN ('company_info', 'global_rules', 'report_config', 'analysis_settings', 'dashboard_widget_order', 'input_governance', 'business_rules_config', 'supplier_governance_config', 'comex_config', 'budget_match_config')`
+        )
         .all() as Array<{ id: string; data: string }>;
       res.json(rows.map((r) => ({ id: r.id, ...JSON.parse(r.data) })));
     } catch (err) {
@@ -2112,8 +2511,13 @@ export function createApp({
   app.get('/api/settings/:id', (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const settingId = req.params.id;
-      // Never expose ldap_config or smtp_config through generic /api/settings (they have dedicated Admin routes without secrets)
-      if (settingId === 'ldap_config' || settingId === 'smtp_config' || settingId === 'rbac_policy') {
+      // Never expose ldap_config, smtp_config, erp_connector_config or rbac_policy through generic /api/settings
+      if (
+        settingId === 'ldap_config' ||
+        settingId === 'smtp_config' ||
+        settingId === 'erp_connector_config' ||
+        settingId === 'rbac_policy'
+      ) {
         return res.status(403).json({ error: 'Utilisez la route d’administration dédiée pour ce paramètre' });
       }
       if (!PUBLIC_SETTINGS_KEYS.has(settingId) && req.user!.role !== 'Admin') {
@@ -2127,24 +2531,213 @@ export function createApp({
     }
   });
 
-  app.put('/api/settings/:id', requireAdmin, (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  app.put('/api/settings/:id', (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const settingId = req.params.id;
       const schema = SETTINGS_SCHEMAS[settingId];
       if (!schema) {
         return res.status(400).json({ error: 'Clé de paramètre non autorisée' });
       }
+
+      if (settingId === 'analysis_settings') {
+        const policy = getRbacPolicy(db);
+        const canCreate = hasPermission(policy, req.user ?? null, 'workflow_settings.create');
+        const canEdit = hasPermission(policy, req.user ?? null, 'workflow_settings.edit');
+        const canDelete = hasPermission(policy, req.user ?? null, 'workflow_settings.delete');
+
+        const parsed = schema.safeParse(req.body);
+        if (!parsed.success) {
+          return res.status(400).json({ error: 'Valeur de paramètre invalide' });
+        }
+
+        const existingRow = db.prepare(`SELECT data FROM settings WHERE id = 'analysis_settings'`).get() as
+          | { data: string }
+          | undefined;
+        let existingCriteria: Array<{ id: string; [key: string]: unknown }> = [];
+        let existingWindow: string | undefined;
+        let existingThreshold: number | undefined;
+        if (existingRow) {
+          try {
+            const prev = JSON.parse(existingRow.data) as {
+              defaultCriteria?: Array<{ id: string; [key: string]: unknown }>;
+              defaultCompareWindow?: string;
+              autoRecommendThreshold?: number;
+            };
+            existingCriteria = Array.isArray(prev.defaultCriteria) ? prev.defaultCriteria : [];
+            existingWindow = prev.defaultCompareWindow;
+            existingThreshold = prev.autoRecommendThreshold;
+          } catch {
+            existingCriteria = [];
+          }
+        }
+
+        const incoming = parsed.data as {
+          defaultCriteria: Array<{ id: string; [key: string]: unknown }>;
+          defaultCompareWindow?: string;
+          autoRecommendThreshold?: number;
+        };
+        const existingMap = new Map(existingCriteria.map((c) => [c.id, c]));
+        const incomingMap = new Map(incoming.defaultCriteria.map((c) => [c.id, c]));
+
+        const hasAdded = incoming.defaultCriteria.some((c) => !existingMap.has(c.id));
+        const hasRemoved = existingCriteria.some((c) => !incomingMap.has(c.id));
+        const hasModifiedExisting =
+          incoming.defaultCriteria.some((c) => {
+            const prev = existingMap.get(c.id);
+            return prev ? JSON.stringify(prev) !== JSON.stringify(c) : false;
+          }) ||
+          (incoming.defaultCompareWindow !== undefined && incoming.defaultCompareWindow !== existingWindow) ||
+          (incoming.autoRecommendThreshold !== undefined && incoming.autoRecommendThreshold !== existingThreshold);
+
+        const requiredMissing: PermissionAction[] = [];
+        if (hasAdded && !canCreate) requiredMissing.push('workflow_settings.create');
+        if (hasRemoved && !canDelete) requiredMissing.push('workflow_settings.delete');
+        if (hasModifiedExisting && !canEdit) requiredMissing.push('workflow_settings.edit');
+        if (!hasAdded && !hasRemoved && !hasModifiedExisting && !canEdit && !canCreate && !canDelete) {
+          requiredMissing.push('workflow_settings.edit');
+        }
+
+        if (requiredMissing.length > 0) {
+          recordSecurityAudit(db, {
+            eventType: 'ACCESS_DENIED',
+            severity: 'warning',
+            status: 'denied',
+            actorId: req.user?.id ?? null,
+            actorEmail: req.user?.email ?? null,
+            actorRole: req.user?.role ?? null,
+            ip: req.ip ?? null,
+            targetType: 'analysis_settings',
+            targetId: settingId,
+            details: { method: req.method, path: req.path, required: requiredMissing }
+          });
+          return res.status(403).json({ error: 'Permission insuffisante pour modifier les critères d’analyses' });
+        }
+
+        db.prepare(`INSERT OR REPLACE INTO settings (id, data) VALUES (?, ?)`).run(settingId, JSON.stringify(parsed.data));
+        recordSecurityAudit(db, {
+          eventType: 'ANALYSIS_SETTINGS_UPDATED',
+          severity: hasRemoved ? 'warning' : 'info',
+          status: 'success',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'analysis_settings',
+          targetId: settingId,
+          details: {
+            criteriaCount: incoming.defaultCriteria.length,
+            defaultCompareWindow: incoming.defaultCompareWindow ?? null,
+            autoRecommendThreshold: incoming.autoRecommendThreshold ?? null
+          }
+        });
+        sse.broadcastAuthenticated(db, 'SETTINGS_UPDATED', { id: settingId, data: parsed.data });
+        return res.json(parsed.data);
+      }
+
+      if (BUSINESS_MODULE_SETTINGS_KEYS.has(settingId)) {
+        const policy = getRbacPolicy(db);
+        const canEditBusiness =
+          req.user?.role === 'Admin' || hasPermission(policy, req.user ?? null, 'workflow_settings.edit');
+        if (!canEditBusiness) {
+          recordSecurityAudit(db, {
+            eventType: 'ACCESS_DENIED',
+            severity: 'warning',
+            status: 'denied',
+            actorId: req.user?.id ?? null,
+            actorEmail: req.user?.email ?? null,
+            actorRole: req.user?.role ?? null,
+            ip: req.ip ?? null,
+            targetType: 'business_settings',
+            targetId: settingId,
+            details: { method: req.method, path: req.path, required: 'workflow_settings.edit' }
+          });
+          return res.status(403).json({ error: 'Permission insuffisante pour modifier ces réglages métier' });
+        }
+        const parsed = schema.safeParse(req.body);
+        if (!parsed.success) {
+          return res.status(400).json({
+            error: parsed.error.issues[0]?.message || 'Valeur de paramètre métier invalide'
+          });
+        }
+        const valueToSave = { ...(parsed.data as Record<string, unknown>), id: settingId };
+        db.prepare(`INSERT OR REPLACE INTO settings (id, data) VALUES (?, ?)`).run(settingId, JSON.stringify(valueToSave));
+        recordSecurityAudit(db, {
+          eventType: 'BUSINESS_SETTINGS_UPDATED',
+          severity: 'warning',
+          status: 'success',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'business_settings',
+          targetId: settingId
+        });
+        sse.broadcastAuthenticated(db, 'SETTINGS_UPDATED', { id: settingId, data: valueToSave });
+        return res.json(valueToSave);
+      }
+
+      // All Application Settings keys remain strictly Admin-only (N7)
+      if (req.user?.role !== 'Admin') {
+        recordSecurityAudit(db, {
+          eventType: 'ACCESS_DENIED',
+          severity: 'warning',
+          status: 'denied',
+          actorId: req.user?.id ?? null,
+          actorEmail: req.user?.email ?? null,
+          actorRole: req.user?.role ?? null,
+          ip: req.ip ?? null,
+          targetType: 'settings',
+          targetId: settingId,
+          details: { method: req.method, path: req.path, required: 'Admin' }
+        });
+        return res.status(403).json({ error: 'Accès réservé aux administrateurs' });
+      }
+
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ error: 'Valeur de paramètre invalide' });
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Valeur de paramètre invalide'
+        });
       }
-      db.prepare(`INSERT OR REPLACE INTO settings (id, data) VALUES (?, ?)`).run(settingId, JSON.stringify(parsed.data));
-      sse.broadcastAuthenticated(db, 'SETTINGS_UPDATED', { id: settingId, data: parsed.data });
-      res.json(parsed.data);
+      const valueToSave =
+        settingId === 'input_governance'
+          ? { ...(parsed.data as Record<string, unknown>), id: 'input_governance' }
+          : settingId === 'company_info'
+            ? {
+                ...(parsed.data as { name: string; sector: string; logo: string | null }),
+                sector: normalizeDescription((parsed.data as { sector: string }).sector || '', getInputGovernanceConfig()).value
+              }
+            : parsed.data;
+      db.prepare(`INSERT OR REPLACE INTO settings (id, data) VALUES (?, ?)`).run(settingId, JSON.stringify(valueToSave));
+      recordSecurityAudit(db, {
+        eventType: settingId === 'input_governance' ? 'INPUT_GOVERNANCE_UPDATED' : 'SETTINGS_UPDATED',
+        severity: settingId === 'global_rules' || settingId === 'input_governance' ? 'warning' : 'info',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'settings',
+        targetId: settingId,
+        ...(settingId === 'input_governance'
+          ? {
+              details: {
+                enabled: (valueToSave as InputGovernanceConfig).enabled,
+                titleMinLength: (valueToSave as InputGovernanceConfig).titleMinLength,
+                titleMaxLength: (valueToSave as InputGovernanceConfig).titleMaxLength,
+                antiScreamCaseEnabled: (valueToSave as InputGovernanceConfig).antiScreamCaseEnabled
+              }
+            }
+          : {})
+      });
+      sse.broadcastAuthenticated(db, 'SETTINGS_UPDATED', { id: settingId, data: valueToSave });
+      res.json(valueToSave);
     } catch (err) {
       next(err);
     }
   });
+
+  registerBusinessRoutes(app, { db, sse, jwtSecret, requireAdmin, requirePermission });
 
   app.all('/api/*', (_req, res) => {
     res.status(404).json({ error: 'Endpoint API introuvable' });

@@ -29,10 +29,10 @@ import { Button } from '../components/ui/button';
 import { InfoTooltip } from '../components/ui/InfoTooltip';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { NewTaskModal } from '../components/NewTaskModal';
-import { TaskDetailsModal } from '../components/TaskDetailsModal';
+import { OperationDetailsModal } from '../components/operations/OperationDetailsModal';
 import { DashboardSkeleton } from '../components/dashboard/DashboardSkeleton';
-import { CriticalDeadlinesDrawer } from '../components/dashboard/CriticalDeadlinesDrawer';
-import { PerformanceAnalyticsDrawer } from '../components/dashboard/PerformanceAnalyticsDrawer';
+import { CriticalDeadlinesModal } from '../components/dashboard/CriticalDeadlinesModal';
+import { PerformanceAnalyticsModal } from '../components/dashboard/PerformanceAnalyticsModal';
 import {
   buildActivityFeed,
   computeComplianceMetrics,
@@ -57,6 +57,7 @@ import {
 } from '../components/dashboard/dashboardHelpers';
 import { canViewObjective } from '../lib/scope';
 import { evaluateObjectiveSla, resolveObjectiveScope } from '../lib/slaUtils';
+import { normalizeForSearch } from '../lib/textNormalization';
 import { canTransitionObjectiveStatus, isObjectiveLaunched } from '../lib/workflowStateMachine';
 import { generateCOMEXReport } from '../lib/pdfGenerator';
 import type { Objective } from '../types';
@@ -175,8 +176,8 @@ export function Dashboard() {
   const [statusFilter, setStatusFilter] = useState<DashboardStatusFilter>('all');
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [isDeadlinesDrawerOpen, setIsDeadlinesDrawerOpen] = useState(false);
-  const [isPerformanceDrawerOpen, setIsPerformanceDrawerOpen] = useState(false);
+  const [isDeadlinesModalOpen, setIsDeadlinesModalOpen] = useState(false);
+  const [isPerformanceModalOpen, setIsPerformanceModalOpen] = useState(false);
   const [taskToComplete, setTaskToComplete] = useState<Objective | null>(null);
   const [nowRefMs] = useState(() => Date.now());
 
@@ -185,26 +186,29 @@ export function Dashboard() {
 
   // 1. RBAC-scoped + search + dossier-type filtered pool (for period & KPI comparison)
   const scopedBaseObjectives = useMemo(() => {
-    const q = (searchQuery || '').trim().toLowerCase();
-    const siteMap = new Map((sites || []).map((s) => [s.id, s.name.toLowerCase()]));
-    const userMap = new Map((users || []).map((u) => [u.id, u.name.toLowerCase()]));
+    const q = normalizeForSearch(searchQuery || '');
+    const siteMap = new Map((sites || []).map((s) => [s.id, s.name]));
+    const userMap = new Map((users || []).map((u) => [u.id, u.name]));
 
     return (objectives || []).filter((o) => {
       if (o.type === 'Consultation Fournisseur') return false;
       if (!canViewObjective(o, currentUser, userScope)) return false;
       if (!matchesDossierFlowFilter(o, dossierTypeFilter, workflowTemplates)) return false;
       if (q) {
-        const hay = [
-          o.title,
-          o.id,
-          o.department,
-          o.type,
-          o.supplierName || '',
-          siteMap.get(o.siteId) || '',
-          userMap.get(o.assigneeId) || ''
-        ]
-          .join(' ')
-          .toLowerCase();
+        const hay = normalizeForSearch(
+          [
+            o.title,
+            o.description || '',
+            o.id,
+            o.internalReference || '',
+            o.department,
+            o.type,
+            o.supplierName || '',
+            ...(o.tags || []),
+            siteMap.get(o.siteId) || '',
+            userMap.get(o.assigneeId) || ''
+          ].join(' ')
+        );
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -459,7 +463,7 @@ export function Dashboard() {
       <section
         aria-label="Barre de pilotage du tableau de bord"
         data-tour="dashboard-toolbar"
-        className="liquid-glass flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2 lg:h-[52px] lg:flex-nowrap lg:py-0"
+        className="liquid-glass flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2 xl:h-[52px] xl:flex-nowrap xl:py-0"
       >
         {/* Left: Compact Title + Period Selector */}
         <div className="flex min-w-0 items-center gap-2.5">
@@ -496,7 +500,7 @@ export function Dashboard() {
         </div>
 
         {/* Right: Inline Global Filters + Single Primary CTA */}
-        <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
+        <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
           <select
             aria-label="Filtrer par type de dossier"
             value={dossierTypeFilter}
@@ -531,7 +535,7 @@ export function Dashboard() {
               className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] px-2 text-xs font-medium text-slate-300 transition-colors hover:bg-[var(--surface-subtle-hover)] hover:text-slate-50"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden xl:inline">RAZ</span>
+              <span className="hidden 2xl:inline">RAZ</span>
             </button>
           )}
 
@@ -539,7 +543,7 @@ export function Dashboard() {
             <Button
               type="button"
               size="sm"
-              className="min-h-[34px] h-8.5 shrink-0 px-3 text-xs font-semibold"
+              className="min-h-[34px] h-[34px] shrink-0 px-3 text-xs font-semibold"
               onClick={() => setIsNewModalOpen(true)}
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -658,15 +662,15 @@ export function Dashboard() {
           </div>
         </div>
 
-        {/* KPI 3: Échéances critiques (< 48h) — opens Quick Action Drawer */}
+        {/* KPI 3: Échéances critiques (< 48h) — opens Quick Action XL Modal */}
         <div
           role="button"
           tabIndex={0}
-          onClick={() => setIsDeadlinesDrawerOpen(true)}
+          onClick={() => setIsDeadlinesModalOpen(true)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              setIsDeadlinesDrawerOpen(true);
+              setIsDeadlinesModalOpen(true);
             }
           }}
           className={`liquid-glass liquid-card-interactive group flex cursor-pointer flex-col justify-between rounded-2xl px-3.5 py-2.5 transition-all ${
@@ -688,7 +692,7 @@ export function Dashboard() {
               {kpiData.critical48hOps.length}
             </span>
             <span className="rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-              Tiroir rapide
+              Traitement rapide
             </span>
           </div>
           <div className="mt-1.5 flex items-center justify-between gap-1 text-[11px] text-slate-400">
@@ -699,15 +703,15 @@ export function Dashboard() {
           </div>
         </div>
 
-        {/* KPI 4: Délai moyen de cycle (vs cible SLA globale) — opens Performance Drawer */}
+        {/* KPI 4: Délai moyen de cycle (vs cible SLA globale) — opens Performance XL Modal */}
         <div
           role="button"
           tabIndex={0}
-          onClick={() => setIsPerformanceDrawerOpen(true)}
+          onClick={() => setIsPerformanceModalOpen(true)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              setIsPerformanceDrawerOpen(true);
+              setIsPerformanceModalOpen(true);
             }
           }}
           className="liquid-glass liquid-card-interactive group flex cursor-pointer flex-col justify-between rounded-2xl px-3.5 py-2.5 transition-all"
@@ -738,15 +742,15 @@ export function Dashboard() {
           </div>
         </div>
 
-        {/* KPI 5: Taux de conformité (en %, variation discrète) — opens Performance & Compliance Drawer */}
+        {/* KPI 5: Taux de conformité (en %, variation discrète) — opens Performance & Compliance XL Modal */}
         <div
           role="button"
           tabIndex={0}
-          onClick={() => setIsPerformanceDrawerOpen(true)}
+          onClick={() => setIsPerformanceModalOpen(true)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              setIsPerformanceDrawerOpen(true);
+              setIsPerformanceModalOpen(true);
             }
           }}
           className="liquid-glass liquid-card-interactive group col-span-2 flex cursor-pointer flex-col justify-between rounded-2xl px-3.5 py-2.5 transition-all sm:col-span-1"
@@ -806,7 +810,7 @@ export function Dashboard() {
         <section
           aria-label="À traiter maintenant"
           data-tour="dashboard-action-queue"
-          className="liquid-glass flex min-h-[280px] flex-col overflow-hidden rounded-2xl lg:col-span-6 lg:min-h-0"
+          className="liquid-glass flex min-h-[280px] min-w-0 flex-col overflow-hidden rounded-2xl lg:col-span-6 lg:min-h-0"
         >
           <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--surface-hairline)] px-3.5 py-2.5">
             <div className="flex min-w-0 items-center gap-2">
@@ -987,9 +991,9 @@ export function Dashboard() {
         <section
           aria-label="Pilotage et santé SLA"
           data-tour="dashboard-sla-health"
-          className="liquid-glass flex min-h-0 flex-col overflow-hidden rounded-2xl lg:col-span-3"
+          className="liquid-glass flex min-h-0 min-w-0 flex-col rounded-2xl lg:col-span-3"
         >
-          <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--surface-hairline)] px-3.5 py-2.5">
+          <header className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--surface-hairline)] px-3.5 py-2.5">
             <div className="flex min-w-0 items-center">
               <h2 className="truncate text-sm font-semibold tracking-tight text-slate-50">
                 Pilotage & Santé SLA
@@ -1015,7 +1019,7 @@ export function Dashboard() {
             )}
           </header>
 
-          <div className="flex min-h-0 flex-1 flex-col justify-between gap-3.5 overflow-y-auto p-3.5 custom-scrollbar">
+          <div className="flex min-h-0 flex-1 flex-col justify-between gap-3.5 overflow-y-auto overflow-x-hidden rounded-b-2xl p-3.5 custom-scrollbar">
             {/* Block 1: Segmented SLA Health Bar (100% strict-CSP SVG) */}
             <div className="space-y-2.5">
               <div className="flex items-baseline justify-between gap-2">
@@ -1090,7 +1094,7 @@ export function Dashboard() {
 
                 <button
                   type="button"
-                  onClick={() => setIsDeadlinesDrawerOpen(true)}
+                  onClick={() => setIsDeadlinesModalOpen(true)}
                   className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1 text-xs transition-colors hover:bg-[var(--surface-subtle)]"
                 >
                   <span className="flex items-center gap-2 text-slate-200">
@@ -1123,7 +1127,7 @@ export function Dashboard() {
                 {slaHealthBreakdown.paused > 0 && (
                   <button
                     type="button"
-                    onClick={() => setIsPerformanceDrawerOpen(true)}
+                    onClick={() => setIsPerformanceModalOpen(true)}
                     className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1 text-xs transition-colors hover:bg-[var(--surface-subtle)]"
                   >
                     <span className="flex items-center gap-2 text-slate-200">
@@ -1199,10 +1203,10 @@ export function Dashboard() {
               </div>
             </div>
 
-            {/* Block 3: Compact Executive Footer Strip (Committed Volume + Third-party Pauses -> Drawer) */}
+            {/* Block 3: Compact Executive Footer Strip (Committed Volume + Third-party Pauses -> XL Modal) */}
             <button
               type="button"
-              onClick={() => setIsPerformanceDrawerOpen(true)}
+              onClick={() => setIsPerformanceModalOpen(true)}
               className="liquid-surface group flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition-colors hover:border-[var(--surface-hairline-strong)]"
             >
               <div className="min-w-0 flex-1">
@@ -1233,7 +1237,7 @@ export function Dashboard() {
         <section
           aria-label="Dernières activités"
           data-tour="dashboard-activity-feed"
-          className="liquid-glass flex min-h-[240px] flex-col overflow-hidden rounded-2xl lg:col-span-3 lg:min-h-0"
+          className="liquid-glass flex min-h-[240px] min-w-0 flex-col overflow-hidden rounded-2xl lg:col-span-3 lg:min-h-0"
         >
           <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--surface-hairline)] px-3.5 py-2.5">
             <h2 className="truncate text-sm font-semibold tracking-tight text-slate-50">
@@ -1294,19 +1298,19 @@ export function Dashboard() {
       </div>
 
       {/* =====================================================================
-          SLIDE-OUT DRAWERS & CRITICAL IRREVERSIBLE MODAL ONLY
+          XL FULL-SCREEN MODALS & CRITICAL IRREVERSIBLE CONFIRMATIONS
          ===================================================================== */}
       <NewTaskModal isOpen={isNewModalOpen} onClose={() => setIsNewModalOpen(false)} />
 
-      <TaskDetailsModal
+      <OperationDetailsModal
         taskId={selectedTaskId}
         isOpen={!!selectedTaskId}
         onClose={() => setSelectedTaskId(null)}
       />
 
-      <CriticalDeadlinesDrawer
-        isOpen={isDeadlinesDrawerOpen}
-        onClose={() => setIsDeadlinesDrawerOpen(false)}
+      <CriticalDeadlinesModal
+        isOpen={isDeadlinesModalOpen}
+        onClose={() => setIsDeadlinesModalOpen(false)}
         critical48hList={kpiData.critical48hOps}
         overdueList={kpiData.overdueOps}
         nowMs={nowRefMs}
@@ -1315,9 +1319,9 @@ export function Dashboard() {
         onRequestCloseTask={handleRequestQuickComplete}
       />
 
-      <PerformanceAnalyticsDrawer
-        isOpen={isPerformanceDrawerOpen}
-        onClose={() => setIsPerformanceDrawerOpen(false)}
+      <PerformanceAnalyticsModal
+        isOpen={isPerformanceModalOpen}
+        onClose={() => setIsPerformanceModalOpen(false)}
         isManager={isManager}
         privacyMode={privacyMode}
         procurementSnapshot={kpiData.procurementSnapshot}

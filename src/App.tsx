@@ -18,6 +18,9 @@ const Kanban = React.lazy(() => import('./pages/Kanban').then((module) => ({ def
 const Tasks = React.lazy(() => import('./pages/Tasks').then((module) => ({ default: module.Tasks })));
 const CalendarView = React.lazy(() => import('./pages/Calendar').then((module) => ({ default: module.CalendarView })));
 const Settings = React.lazy(() => import('./pages/Settings').then((module) => ({ default: module.Settings })));
+const WorkflowSettingsPage = React.lazy(() =>
+  import('./pages/WorkflowSettingsPage').then((module) => ({ default: module.WorkflowSettingsPage }))
+);
 const Profile = React.lazy(() => import('./pages/Profile').then((module) => ({ default: module.Profile })));
 const Login = React.lazy(() => import('./pages/Login').then((module) => ({ default: module.Login })));
 const Analysis = React.lazy(() => import('./pages/Analysis'));
@@ -35,12 +38,24 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-function ModuleRoute({ children, moduleName }: { children: React.ReactNode; moduleName: PermissionAction }) {
+function ModuleRoute({
+  children,
+  moduleName,
+  requiredPermission
+}: {
+  children: React.ReactNode;
+  moduleName: PermissionAction;
+  requiredPermission?: PermissionAction;
+}) {
   const { isAuthenticated, currentUser, hasPermission } = useStore();
 
   if (!isAuthenticated) return <Navigate to="/login" replace />;
 
-  if (!hasPermission(currentUser, moduleName)) {
+  const allowed =
+    hasPermission(currentUser, moduleName) &&
+    (!requiredPermission || hasPermission(currentUser, requiredPermission));
+
+  if (!allowed) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-12 text-center h-full min-h-[60vh] animate-in fade-in">
         <div className="w-20 h-20 bg-red-500/10 rounded-full flex items-center justify-center mb-6 border-2 border-red-500/20 shadow-[0_0_30px_rgba(239,68,68,0.15)]">
@@ -62,8 +77,15 @@ import { Toast } from './components/ui/Toast';
 import { GlobalSearch } from './components/GlobalSearch';
 import { ForcePasswordChangeModal } from './components/ForcePasswordChangeModal';
 import { SpotlightTour } from './components/tutorial/SpotlightTour';
-import { HelpCenterDrawer } from './components/tutorial/HelpCenterDrawer';
+import { HelpCenterModal } from './components/tutorial/HelpCenterModal';
 import { api, getAccessToken, refreshAccessToken } from './lib/api';
+import { resolveInputGovernanceConfig } from './lib/textNormalization';
+import {
+  resolveBudgetMatchClient,
+  resolveBusinessRulesClient,
+  resolveComexConfigClient,
+  resolveSupplierGovernanceClient
+} from './lib/businessLogic';
 
 export default function App() {
   const toast = useStore((state) => state.toast);
@@ -154,6 +176,127 @@ export default function App() {
               case 'RBAC_UPDATED':
                 state.loadRbacPolicy(state.currentUser?.role === 'Admin');
                 break;
+              case 'WORKFLOW_TEMPLATES_CREATED':
+                if (!state.workflowTemplates.find((t) => t.id === data.id)) {
+                  useStore.setState({ workflowTemplates: [...state.workflowTemplates, data] });
+                }
+                break;
+              case 'WORKFLOW_TEMPLATES_UPDATED':
+                useStore.setState({
+                  workflowTemplates: state.workflowTemplates.map((t) => (t.id === data.id ? data : t))
+                });
+                break;
+              case 'WORKFLOW_TEMPLATES_DELETED':
+                useStore.setState({
+                  workflowTemplates: state.workflowTemplates.filter((t) => t.id !== data.id)
+                });
+                break;
+              case 'TASK_CONFIGURATIONS_CREATED':
+                if (!state.taskConfigurations.find((c) => c.id === data.id)) {
+                  useStore.setState({ taskConfigurations: [...state.taskConfigurations, data] });
+                }
+                break;
+              case 'TASK_CONFIGURATIONS_UPDATED':
+                useStore.setState({
+                  taskConfigurations: state.taskConfigurations.map((c) => (c.id === data.id ? data : c))
+                });
+                break;
+              case 'TASK_CONFIGURATIONS_DELETED':
+                useStore.setState({
+                  taskConfigurations: state.taskConfigurations.filter((c) => c.id !== data.id)
+                });
+                break;
+              case 'SETTINGS_UPDATED':
+                if (data?.id === 'company_info' && data.data) {
+                  useStore.setState({ companyInfo: data.data });
+                } else if (data?.id === 'global_rules' && data.data) {
+                  useStore.setState({ globalRules: data.data });
+                } else if (data?.id === 'report_config' && data.data) {
+                  useStore.setState({ reportConfig: data.data });
+                } else if (data?.id === 'analysis_settings' && data.data) {
+                  useStore.setState({ analysisSettings: data.data });
+                } else if (data?.id === 'input_governance' && data.data) {
+                  useStore.setState({ inputGovernance: resolveInputGovernanceConfig(data.data) });
+                } else if (data?.id === 'business_rules_config' && data.data) {
+                  useStore.setState({ businessRulesConfig: resolveBusinessRulesClient(data.data) });
+                } else if (data?.id === 'supplier_governance_config' && data.data) {
+                  useStore.setState({ supplierGovernanceConfig: resolveSupplierGovernanceClient(data.data) });
+                } else if (data?.id === 'comex_config' && data.data) {
+                  useStore.setState({ comexConfig: resolveComexConfigClient(data.data) });
+                } else if (data?.id === 'budget_match_config' && data.data) {
+                  useStore.setState({ budgetMatchConfig: resolveBudgetMatchClient(data.data) });
+                }
+                break;
+              case 'ERP_CONFIG_UPDATED':
+                if (data) useStore.setState({ erpStatus: { ...state.erpStatus, ...data } });
+                break;
+              case 'SUPPLIERS_CREATED':
+                if (!state.suppliers.find((s) => s.id === data.id)) {
+                  useStore.setState({ suppliers: [...state.suppliers, data] });
+                }
+                break;
+              case 'SUPPLIERS_UPDATED':
+                useStore.setState({ suppliers: state.suppliers.map((s) => (s.id === data.id ? data : s)) });
+                break;
+              case 'SUPPLIERS_DELETED':
+                useStore.setState({ suppliers: state.suppliers.filter((s) => s.id !== data.id) });
+                break;
+              case 'BUDGETS_CREATED':
+                if (!state.budgets.find((b) => b.id === data.id)) {
+                  useStore.setState({ budgets: [...state.budgets, data] });
+                }
+                break;
+              case 'BUDGETS_UPDATED':
+                useStore.setState({ budgets: state.budgets.map((b) => (b.id === data.id ? data : b)) });
+                break;
+              case 'BUDGETS_DELETED':
+                useStore.setState({ budgets: state.budgets.filter((b) => b.id !== data.id) });
+                break;
+              case 'CONTRACTS_CREATED':
+                if (!state.frameworkContracts.find((c) => c.id === data.id)) {
+                  useStore.setState({ frameworkContracts: [...state.frameworkContracts, data] });
+                }
+                break;
+              case 'CONTRACTS_UPDATED':
+                useStore.setState({
+                  frameworkContracts: state.frameworkContracts.map((c) => (c.id === data.id ? data : c))
+                });
+                break;
+              case 'CONTRACTS_DELETED':
+                useStore.setState({
+                  frameworkContracts: state.frameworkContracts.filter((c) => c.id !== data.id)
+                });
+                break;
+              case 'NEED_REQUESTS_CREATED':
+                if (!state.needRequests.find((nr) => nr.id === data.id)) {
+                  useStore.setState({ needRequests: [data, ...state.needRequests] });
+                }
+                break;
+              case 'NEED_REQUESTS_UPDATED':
+                useStore.setState({
+                  needRequests: state.needRequests.map((nr) => (nr.id === data.id ? data : nr))
+                });
+                break;
+              case 'NEED_REQUESTS_DELETED':
+                useStore.setState({
+                  needRequests: state.needRequests.filter((nr) => nr.id !== data.id)
+                });
+                break;
+              case 'DELEGATIONS_CREATED':
+                if (!state.delegations.find((d) => d.id === data.id)) {
+                  useStore.setState({ delegations: [...state.delegations, data] });
+                }
+                break;
+              case 'DELEGATIONS_UPDATED':
+                useStore.setState({
+                  delegations: state.delegations.map((d) => (d.id === data.id ? data : d))
+                });
+                break;
+              case 'DELEGATIONS_DELETED':
+                useStore.setState({
+                  delegations: state.delegations.filter((d) => d.id !== data.id)
+                });
+                break;
             }
           } catch (err) {
             console.error('Failed to parse SSE message', err);
@@ -239,7 +382,7 @@ export default function App() {
           <GlobalSearch />
           <ForcePasswordChangeModal />
           <SpotlightTour />
-          <HelpCenterDrawer />
+          <HelpCenterModal />
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route
@@ -301,6 +444,16 @@ export default function App() {
                 }
               />
 
+              <Route
+                path="workflow-settings"
+                element={
+                  <Suspense fallback={<PageLoader />}>
+                    <ModuleRoute moduleName="modules.workflow_settings" requiredPermission="workflow_settings.view">
+                      <WorkflowSettingsPage />
+                    </ModuleRoute>
+                  </Suspense>
+                }
+              />
               <Route
                 path="settings"
                 element={

@@ -162,9 +162,9 @@ export function SpotlightTour() {
       aria-modal="true"
       aria-label={`Visite guidée : ${currentStep.title}`}
     >
-      {/* Soft backdrop scrim */}
+      {/* Darkened soft backdrop scrim */}
       <div
-        className="pointer-events-auto fixed inset-0 bg-slate-900/35 backdrop-blur-[1.5px] transition-opacity"
+        className="pointer-events-auto fixed inset-0 bg-[#0b1220]/45 backdrop-blur-[2px] transition-opacity"
         onClick={() => closeTour(true)}
       />
 

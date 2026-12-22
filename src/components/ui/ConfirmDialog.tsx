@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, HelpCircle, Loader2 } from 'lucide-react';
 import { Button } from './button';
+import { isTopModalLayer, pushModalLayer } from './modalStack';
 
 export interface ConfirmDialogProps {
   isOpen: boolean;
@@ -57,6 +59,8 @@ function ConfirmDialogContent({
   const busy = isLoading || submitting;
 
   useEffect(() => {
+    const layerId = Symbol('confirm-dialog');
+    const releaseLayer = pushModalLayer(layerId);
     const previousFocused = document.activeElement as HTMLElement | null;
 
     // Move initial focus inside dialog
@@ -68,8 +72,13 @@ function ConfirmDialogContent({
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!isTopModalLayer(layerId)) return;
+
       if (e.key === 'Escape') {
-        if (!busy) onClose();
+        if (!busy) {
+          e.preventDefault();
+          onClose();
+        }
         return;
       }
       if (e.key === 'Tab' && formRef.current) {
@@ -92,6 +101,7 @@ function ConfirmDialogContent({
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      releaseLayer();
       previousFocused?.focus?.();
     };
   }, [onClose, busy]);
@@ -113,9 +123,9 @@ function ConfirmDialogContent({
     }
   };
 
-  return (
+  const dialogContent = (
     <div
-      className="fixed inset-0 z-[85] flex items-center justify-center bg-black/55 p-4 backdrop-blur-md animate-in fade-in duration-150"
+      className="liquid-scrim-strong fixed inset-0 z-[85] flex items-center justify-center p-4 backdrop-blur-md animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
@@ -127,7 +137,7 @@ function ConfirmDialogContent({
         ref={formRef}
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="liquid-glass-strong w-full max-w-md overflow-hidden rounded-2xl shadow-2xl animate-in zoom-in-95 duration-150"
+        className="liquid-modal w-full max-w-md overflow-hidden rounded-2xl animate-in zoom-in-95 duration-150"
       >
         <div className="space-y-4 p-6">
           <div className="flex items-start gap-3.5">
@@ -221,4 +231,6 @@ function ConfirmDialogContent({
       </form>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(dialogContent, document.body) : dialogContent;
 }

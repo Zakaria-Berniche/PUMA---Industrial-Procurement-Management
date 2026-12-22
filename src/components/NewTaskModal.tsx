@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useStore } from '../store/useStore';
 import { generateDefaultWorkflowBlocks } from '../store/slices/createTaskSlice';
 import {
@@ -42,37 +43,81 @@ import { TaskGeneralInfo } from './task-form/TaskGeneralInfo';
 import { TaskOrganization } from './task-form/TaskOrganization';
 import { TaskFinancials } from './task-form/TaskFinancials';
 import { TaskExtraData } from './task-form/TaskExtraData';
-import { TemplateLibraryDrawer } from './TemplateLibraryDrawer';
+import { TemplateLibraryModal } from './TemplateLibraryModal';
 import { getVisibleSites } from '../lib/scope';
 import { computeSequentialStepSchedule } from '../lib/slaUtils';
+import {
+  computeBudgetConsumption,
+  computeSupplierMetrics,
+  convertAmountToDZD,
+  injectDoaStepsIntoBlocks
+} from '../lib/businessLogic';
+import type { NeedRequest, WorkflowScope } from '../types';
+import {
+  normalizeDescription,
+  normalizeOperationTitle,
+  normalizeShortText,
+  resolveInputGovernanceConfig,
+  validateOperationDescription,
+  validateOperationTitle
+} from '../lib/textNormalization';
+import type { InputGovernanceConfig } from '../types';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
+import { isTopModalLayer, pushModalLayer } from './ui/modalStack';
 
-const objectiveSchema = z
-  .object({
-    title: z.string().min(1, 'Le titre est requis'),
-    description: z.string().min(1, 'La description est requise'),
-    objectiveType: z.string().min(1, "Le type d'opération est requis"),
-    siteId: z.string().min(1, 'Le site est requis'),
-    department: z.string().min(1, 'Le département est requis'),
-    assigneeId: z.string().min(1, "Le porteur de l'opération est requis"),
-    managerId: z.string().min(1, "Le donneur d'ordre est requis"),
-    priority: z.enum(['Faible', 'Normale', 'Haute', 'Urgent']),
-    startDate: z.string().min(1, 'La date de début est requise'),
-    dueDate: z.string().min(1, 'La date limite est requise'),
-    supplierName: z.string().optional(),
-    quoteNumber: z.string().optional(),
-    quoteAmount: z.string().optional(),
-    currency: z.string(),
-    internalReference: z.string().optional(),
-    initialComment: z.string().optional()
-  })
-  .refine((data) => new Date(data.dueDate) >= new Date(data.startDate), {
-    message: "La date d'échéance doit être postérieure ou égale à la date de début",
-    path: ['dueDate']
-  });
+function buildObjectiveSchema(rawConfig?: Partial<InputGovernanceConfig> | null) {
+  const cfg = resolveInputGovernanceConfig(rawConfig);
+  return z
+    .object({
+      title: z.string().superRefine((val, ctx) => {
+        const normalized = normalizeOperationTitle(val, cfg);
+        const check = validateOperationTitle(normalized.value, cfg);
+        if (!check.valid) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: check.error || 'Le titre est invalide'
+          });
+        }
+      }),
+      description: z.string().superRefine((val, ctx) => {
+        const normalized = normalizeDescription(val, cfg);
+        const check = validateOperationDescription(normalized.value, cfg);
+        if (!check.valid) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: check.error || 'La description est invalide'
+          });
+        }
+      }),
+      objectiveType: z.string().min(1, "Le type d'opération est requis"),
+      siteId: z.string().min(1, 'Le site est requis'),
+      department: z.string().min(1, 'Le département est requis'),
+      assigneeId: z.string().min(1, "Le porteur de l'opération est requis"),
+      managerId: z.string().min(1, "Le donneur d'ordre est requis"),
+      delegateId: z.string().optional(),
+      observerIds: z.array(z.string()).optional(),
+      priority: z.enum(['Faible', 'Normale', 'Haute', 'Urgent']),
+      startDate: z.string().min(1, 'La date de début est requise'),
+      dueDate: z.string().min(1, 'La date limite est requise'),
+      supplierId: z.string().optional(),
+      supplierName: z.string().optional(),
+      quoteNumber: z.string().optional(),
+      initialEstimateAmount: z.string().optional(),
+      quoteAmount: z.string().optional(),
+      currency: z.string(),
+      internalReference: z.string().optional(),
+      frameworkContractId: z.string().optional(),
+      budgetCategory: z.enum(['OPEX', 'CAPEX']).optional(),
+      initialComment: z.string().optional()
+    })
+    .refine((data) => new Date(data.dueDate) >= new Date(data.startDate), {
+      message: "La date d'échéance doit être postérieure ou égale à la date de début",
+      path: ['dueDate']
+    });
+}
 
-type ObjectiveFormValues = z.infer<typeof objectiveSchema>;
+type ObjectiveFormValues = z.infer<ReturnType<typeof buildObjectiveSchema>>;
 
 interface NewTaskModalProps {
   isOpen: boolean;
@@ -80,6 +125,7 @@ interface NewTaskModalProps {
   defaultStatus?: ObjectiveStatus;
   defaultDueDate?: string;
   initialTemplateId?: string;
+  initialNeedRequest?: NeedRequest | null;
 }
 
 const TABS = [
@@ -113,7 +159,8 @@ export function NewTaskModal({
   onClose,
   defaultStatus = 'Nouveau',
   defaultDueDate,
-  initialTemplateId
+  initialTemplateId,
+  initialNeedRequest = null
 }: NewTaskModalProps) {
   const {
     users,
@@ -122,8 +169,17 @@ export function NewTaskModal({
     taskConfigurations,
     functionalBlocks,
     globalRules,
+    inputGovernance,
+    businessRulesConfig,
+    supplierGovernanceConfig,
+    comexConfig,
+    budgetMatchConfig,
+    suppliers,
+    budgets,
+    objectives,
     addObjective,
     deleteObjective,
+    updateNeedRequest,
     currentUser,
     getScope,
     showToast
@@ -131,7 +187,7 @@ export function NewTaskModal({
 
   const [activeTab, setActiveTab] = useState<TabId>('general');
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(initialTemplateId || '');
-  const [templateDrawerOpen, setTemplateDrawerOpen] = useState(false);
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [customBlocks, setCustomBlocks] = useState<WorkflowBlock[] | null>(null);
   const [blockPickerOpen, setBlockPickerOpen] = useState(false);
   const [newStepDraft, setNewStepDraft] = useState<Record<string, string>>({});
@@ -147,6 +203,7 @@ export function NewTaskModal({
   }, [currentUser, allowedSites]);
 
   const dates = getInitialDates();
+  const objectiveSchema = useMemo(() => buildObjectiveSchema(inputGovernance), [inputGovernance]);
 
   const methods = useForm<ObjectiveFormValues>({
     mode: 'onBlur',
@@ -159,14 +216,20 @@ export function NewTaskModal({
       department: currentUser?.department || globalRules.departments?.[0] || 'Achat',
       assigneeId: currentUser?.id || (users || [])[0]?.id || '',
       managerId: currentUser?.id || (users || [])[0]?.id || '',
+      delegateId: '',
+      observerIds: [],
       priority: 'Normale',
       startDate: dates.start,
       dueDate: defaultDueDate || dates.due,
+      supplierId: '',
       supplierName: '',
       quoteNumber: '',
+      initialEstimateAmount: '',
       quoteAmount: '',
       currency: globalRules.defaultCurrency || 'DZD',
       internalReference: '',
+      frameworkContractId: '',
+      budgetCategory: 'OPEX',
       initialComment: ''
     }
   });
@@ -182,6 +245,8 @@ export function NewTaskModal({
   const watchedType = useWatch({ control, name: 'objectiveType' });
   const watchedPriority = useWatch({ control, name: 'priority' });
   const watchedQuoteAmount = useWatch({ control, name: 'quoteAmount' });
+  const watchedCurrency = useWatch({ control, name: 'currency' });
+  const watchedDepartment = useWatch({ control, name: 'department' });
   const watchedStartDate = useWatch({ control, name: 'startDate' });
 
   const [tags, setTags] = useState<string[]>([]);
@@ -211,15 +276,33 @@ export function NewTaskModal({
         }
       }
     }
-  }, [isOpen, defaultSiteId, defaultDueDate, initialTemplateId, workflowTemplates, setValue]);
+    if (initialNeedRequest) {
+      setValue('title', initialNeedRequest.title);
+      setValue('description', initialNeedRequest.description || `Besoin terrain (${initialNeedRequest.quantity} ${initialNeedRequest.unit})`);
+      setValue('siteId', initialNeedRequest.siteId);
+      setValue('department', initialNeedRequest.department);
+      setValue('priority', initialNeedRequest.priority);
+      if (initialNeedRequest.estimatedAmountDZD) {
+        setValue('initialEstimateAmount', String(initialNeedRequest.estimatedAmountDZD));
+        setValue('quoteAmount', String(initialNeedRequest.estimatedAmountDZD));
+      }
+      if (initialNeedRequest.desiredDate) {
+        setValue('dueDate', initialNeedRequest.desiredDate);
+      }
+      setValue('internalReference', initialNeedRequest.reference);
+    }
+  }, [isOpen, defaultSiteId, defaultDueDate, initialTemplateId, initialNeedRequest, workflowTemplates, setValue]);
 
   // Escape dismissal & basic focus trap inside fullscreen studio modal
   useEffect(() => {
     if (!isOpen) return;
+    const layerId = Symbol('new-task-modal');
+    const releaseLayer = pushModalLayer(layerId);
     const prevActive = document.activeElement as HTMLElement | null;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!isTopModalLayer(layerId)) return;
       if (e.key === 'Escape') {
-        if (templateDrawerOpen) setTemplateDrawerOpen(false);
+        if (templateModalOpen) setTemplateModalOpen(false);
         else if (blockPickerOpen) setBlockPickerOpen(false);
         else {
           reset();
@@ -246,14 +329,15 @@ export function NewTaskModal({
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      releaseLayer();
       prevActive?.focus?.();
     };
-  }, [isOpen, blockPickerOpen, templateDrawerOpen, onClose, reset]);
+  }, [isOpen, blockPickerOpen, templateModalOpen, onClose, reset]);
 
-  // Auto-computed workflow blocks based on current form inputs, selected template & rules
+  // Auto-computed workflow blocks based on current form inputs, selected template, DoA & business-hours rules
   const autoBlocks = useMemo(() => {
     const parsedAmount = watchedQuoteAmount ? parseFloat(watchedQuoteAmount) : undefined;
-    return generateDefaultWorkflowBlocks(
+    const base = generateDefaultWorkflowBlocks(
       {
         type: watchedType || 'Achat Standard',
         priority: watchedPriority || 'Normale',
@@ -265,24 +349,39 @@ export function NewTaskModal({
       taskConfigurations,
       workflowTemplates
     );
+    const scopeForDoa: WorkflowScope =
+      selectedTemplate?.scope ||
+      ((watchedDepartment || '').toUpperCase().includes('COMEX') ? 'COMEX' : 'ACHATS LOCAUX');
+    const amountDZD = convertAmountToDZD(
+      Number.isFinite(parsedAmount) ? parsedAmount : 0,
+      watchedCurrency,
+      comexConfig
+    );
+    return injectDoaStepsIntoBlocks(base, amountDZD, scopeForDoa, businessRulesConfig);
   }, [
     watchedType,
     watchedPriority,
     watchedQuoteAmount,
+    watchedCurrency,
+    watchedDepartment,
     watchedStartDate,
     effectiveTemplateId,
+    selectedTemplate,
     globalRules,
     taskConfigurations,
-    workflowTemplates
+    workflowTemplates,
+    businessRulesConfig,
+    comexConfig
   ]);
 
   const activeBlocks = useMemo(() => {
     const base = customBlocks ?? autoBlocks;
     return computeSequentialStepSchedule(
       base,
-      watchedStartDate ? new Date(watchedStartDate).toISOString() : undefined
+      watchedStartDate ? new Date(watchedStartDate).toISOString() : undefined,
+      businessRulesConfig
     ).blocks;
-  }, [customBlocks, autoBlocks, watchedStartDate]);
+  }, [customBlocks, autoBlocks, watchedStartDate, businessRulesConfig]);
 
   const handleCloneTemplate = (tpl: WorkflowTemplate) => {
     setSelectedTemplateId(tpl.id);
@@ -372,7 +471,10 @@ export function NewTaskModal({
   };
 
   const handleAddStepToBlock = (blockId: string) => {
-    const title = (newStepDraft[blockId] || '').trim();
+    const title = normalizeShortText(newStepDraft[blockId] || '', inputGovernance, {
+      stripTrailingPeriod: true,
+      filterSpecialChars: false
+    }).value;
     if (!title) return;
     const next = ensureEditableBlocks().map((b) => {
       if (b.id !== blockId) return b;
@@ -420,25 +522,94 @@ export function NewTaskModal({
     setCustomBlocks(next);
   };
 
-  const onSubmit = (formData: ObjectiveFormValues) => {
+  const onSubmit = async (formData: ObjectiveFormValues) => {
+    const normalizedTitle = normalizeOperationTitle(formData.title, inputGovernance).value;
+    const normalizedDescription = normalizeDescription(formData.description, inputGovernance).value;
+    const normalizedSupplier = formData.supplierName
+      ? normalizeShortText(formData.supplierName, inputGovernance, { stripTrailingPeriod: false }).value || undefined
+      : undefined;
+    const normalizedInitialComment = formData.initialComment
+      ? normalizeDescription(formData.initialComment, inputGovernance).value || undefined
+      : undefined;
+    const normalizedTags = Array.from(
+      new Set(
+        tags
+          .map((t) => normalizeShortText(t, inputGovernance, { stripTrailingPeriod: true, filterSpecialChars: true }).value)
+          .filter(Boolean)
+      )
+    );
+
     const customFieldsRecord: Record<string, string> = {};
     customFields.forEach((f) => {
-      if (f.key.trim()) {
-        customFieldsRecord[f.key.trim()] = f.value.trim();
+      const cleanKey = normalizeShortText(f.key, inputGovernance, { stripTrailingPeriod: true }).value;
+      const cleanVal = normalizeShortText(f.value, inputGovernance, { stripTrailingPeriod: false }).value;
+      if (cleanKey) {
+        customFieldsRecord[cleanKey] = cleanVal;
       }
     });
+
+    // Configurable Governance Guards (Supplier KYC + Budget Envelope)
+    const parsedQuoteAmount = formData.quoteAmount ? parseFloat(formData.quoteAmount) : undefined;
+    const parsedEstimateAmount = formData.initialEstimateAmount ? parseFloat(formData.initialEstimateAmount) : undefined;
+    const selectedSup = formData.supplierId ? suppliers.find((s) => s.id === formData.supplierId) : undefined;
+
+    if (supplierGovernanceConfig.suppliersModuleEnabled && selectedSup) {
+      if (supplierGovernanceConfig.enforceApprovedSupplier && selectedSup.status !== 'Agréé') {
+        showToast({
+          message: `Blocage gouvernance : le fournisseur « ${selectedSup.name} » n’a pas le statut Agréé (${selectedSup.status}).`,
+          type: 'error'
+        });
+        return;
+      }
+      if (supplierGovernanceConfig.blockExpiredKyc) {
+        const metrics = computeSupplierMetrics(selectedSup, objectives, supplierGovernanceConfig, comexConfig);
+        if (metrics.expiredKycDocs.length > 0) {
+          showToast({
+            message: `Blocage KYC : pièces expirées pour « ${selectedSup.name} » (${metrics.expiredKycDocs.join(', ')}).`,
+            type: 'error'
+          });
+          return;
+        }
+      }
+    }
+
+    if (budgetMatchConfig.budgetControlEnabled && budgetMatchConfig.budgetBlockOnExceed && parsedQuoteAmount) {
+      const year = new Date().getFullYear();
+      const cat = formData.budgetCategory || (formData.objectiveType === 'Achat Projet' ? 'CAPEX' : 'OPEX');
+      const env = budgets.find(
+        (b) =>
+          b.siteId === formData.siteId &&
+          b.department.toLowerCase() === formData.department.toLowerCase() &&
+          b.fiscalYear === year &&
+          b.category === cat
+      );
+      if (env) {
+        const stats = computeBudgetConsumption(env, objectives, comexConfig);
+        const amtDZD = convertAmountToDZD(parsedQuoteAmount, formData.currency, comexConfig);
+        if (stats.availableDZD - amtDZD < 0) {
+          showToast({
+            message: `Blocage budgétaire : le montant dépasse l’enveloppe ${env.department} (${env.category}) disponible (${stats.availableDZD.toLocaleString('fr-FR')} DZD).`,
+            type: 'error'
+          });
+          return;
+        }
+      }
+    }
 
     const newId = generateId('obj');
 
     const newObjective: Objective = {
       id: newId,
-      title: formData.title,
-      description: formData.description,
+      title: normalizedTitle,
+      description: normalizedDescription,
       type: formData.objectiveType as ObjectiveType,
       siteId: formData.siteId,
       department: formData.department,
       assigneeId: formData.assigneeId,
       managerId: formData.managerId,
+      validatorId: formData.managerId,
+      delegateId: formData.delegateId || undefined,
+      observerIds: formData.observerIds && formData.observerIds.length > 0 ? formData.observerIds : undefined,
       priority: formData.priority as Priority,
       status: defaultStatus,
       healthStatus: 'Stable' as HealthStatus,
@@ -447,18 +618,23 @@ export function NewTaskModal({
       complexityScore: workflowMetrics.complexity,
       totalSlaHours: workflowMetrics.totalSla,
       workflowTemplateId: effectiveTemplateId || undefined,
+      templateCode: selectedTemplate?.code || undefined,
       startDate: new Date(formData.startDate).toISOString(),
       dueDate: new Date(formData.dueDate).toISOString(),
       createdAt: new Date().toISOString(),
       blocks: activeBlocks,
       workflow: activeBlocks.flatMap((b) => b.tasks),
-      supplierName: formData.supplierName || undefined,
-      quoteNumber: formData.quoteNumber || undefined,
-      quoteAmount: formData.quoteAmount ? parseFloat(formData.quoteAmount) : undefined,
-      currency: formData.quoteAmount ? formData.currency : undefined,
-      internalReference: formData.internalReference || undefined,
-      tags: tags.length > 0 ? tags : undefined,
-      initialComment: formData.initialComment || undefined,
+      supplierId: formData.supplierId || undefined,
+      supplierName: normalizedSupplier,
+      quoteNumber: formData.quoteNumber?.trim() || undefined,
+      initialEstimateAmount: Number.isFinite(parsedEstimateAmount) ? parsedEstimateAmount : undefined,
+      quoteAmount: Number.isFinite(parsedQuoteAmount) ? parsedQuoteAmount : undefined,
+      currency: Number.isFinite(parsedQuoteAmount) ? formData.currency : undefined,
+      internalReference: formData.internalReference?.trim() || undefined,
+      frameworkContractId: formData.frameworkContractId || undefined,
+      budgetCategory: formData.budgetCategory || (formData.objectiveType === 'Achat Projet' ? 'CAPEX' : 'OPEX'),
+      tags: normalizedTags.length > 0 ? normalizedTags : undefined,
+      initialComment: normalizedInitialComment,
       customFields: customFieldsRecord,
       comments: [],
       auditLog: [],
@@ -466,9 +642,16 @@ export function NewTaskModal({
       dependencies: []
     };
 
-    addObjective(newObjective);
+    const createdOk = await addObjective(newObjective);
+    if (!createdOk) return;
+    if (initialNeedRequest) {
+      await updateNeedRequest(initialNeedRequest.id, {
+        status: 'Convertie',
+        convertedObjectiveId: newId
+      });
+    }
     showToast({
-      message: `Opération « ${formData.title} » lancée (${workflowMetrics.stepCount} étapes · ${workflowMetrics.totalSla}h SLA)`,
+      message: `Opération « ${normalizedTitle} » lancée (${workflowMetrics.stepCount} étapes · ${workflowMetrics.totalSla}h SLA)`,
       type: 'success',
       undoLabel: 'Annuler',
       durationMs: (globalRules.undoDurationSec ?? 6.5) * 1000,
@@ -496,19 +679,25 @@ export function NewTaskModal({
     onClose();
   };
 
-  return (
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Nouvelle opération industrielle — Workflow Builder"
-      className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-900/35 p-2 backdrop-blur-md animate-in fade-in duration-200 sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !templateModalOpen) {
+          handleClose();
+        }
+      }}
+      className="liquid-scrim fixed inset-0 z-[70] flex items-center justify-center px-5 pb-4 pt-14 backdrop-blur-md animate-in fade-in duration-150"
     >
       <div
         ref={dialogRef}
-        className="liquid-glass-strong flex h-full w-full flex-col overflow-hidden rounded-2xl shadow-2xl animate-in zoom-in-98 duration-200"
+        onClick={(e) => e.stopPropagation()}
+        className="liquid-modal flex h-full max-h-[92vh] w-[95vw] max-w-7xl flex-col overflow-hidden rounded-2xl animate-in zoom-in-98 duration-150"
       >
-        {/* Top Studio Bar */}
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--surface-hairline)] bg-[var(--surface-glass)] px-5 py-3.5 pr-28 sm:pr-32">
+        {/* Sticky Top Studio Bar */}
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--surface-hairline)] bg-[var(--surface-glass-strong)] px-5 py-3">
           <div className="flex min-w-0 items-center gap-3.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/14 text-emerald-600">
               <Zap className="h-5 w-5" aria-hidden="true" />
@@ -553,16 +742,12 @@ export function NewTaskModal({
               </Badge>
             </div>
 
-            <Button type="submit" form="new-objective-form">
-              <Zap className="h-4 w-4" aria-hidden="true" />
-              Lancer l’opération
-            </Button>
             <button
               type="button"
               onClick={handleClose}
               aria-label="Fermer (Échap)"
               title="Fermer (Échap)"
-              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50"
+              className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50"
             >
               <X className="h-5 w-5" aria-hidden="true" />
             </button>
@@ -608,7 +793,7 @@ export function NewTaskModal({
                       exit={{ opacity: 0, x: -6 }}
                       transition={{ duration: 0.14 }}
                     >
-                      {activeTab === 'general' && <TaskGeneralInfo />}
+                      {activeTab === 'general' && <TaskGeneralInfo onNavigateToDuplicate={handleClose} />}
                       {activeTab === 'organization' && (
                         <TaskOrganization sites={allowedSites} users={users} workflowTemplates={workflowTemplates} />
                       )}
@@ -640,7 +825,7 @@ export function NewTaskModal({
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setTemplateDrawerOpen(true)}
+                  onClick={() => setTemplateModalOpen(true)}
                   className="h-9"
                 >
                   <BookCopy className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
@@ -697,7 +882,7 @@ export function NewTaskModal({
               </div>
             </div>
 
-            {/* Functional Blocks Picker Drawer/Shelf */}
+            {/* Functional Blocks Picker Panel */}
             {blockPickerOpen && (
               <div className="shrink-0 border-b border-[var(--surface-hairline)] bg-[var(--surface-glass-strong)] p-4 animate-in fade-in duration-150">
                 <div className="mb-2.5 flex items-center justify-between">
@@ -809,6 +994,15 @@ export function NewTaskModal({
                                     value={step.title}
                                     aria-label={`Titre de l'étape ${step.title}`}
                                     onChange={(e) => handleUpdateStep(block.id, step.id, { title: e.target.value })}
+                                    onBlur={(e) => {
+                                      const normalized = normalizeShortText(e.target.value, inputGovernance, {
+                                        stripTrailingPeriod: true,
+                                        filterSpecialChars: false
+                                      });
+                                      if (normalized.changed && normalized.value) {
+                                        handleUpdateStep(block.id, step.id, { title: normalized.value });
+                                      }
+                                    }}
                                     className="min-w-[160px] flex-1 bg-transparent text-xs font-medium text-slate-100 focus:outline-none"
                                   />
                                   <div className="flex items-center gap-2">
@@ -934,11 +1128,33 @@ export function NewTaskModal({
             </div>
           </section>
         </div>
+
+        {/* Sticky Footer */}
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[var(--surface-hairline)] bg-[var(--surface-glass-strong)] px-5 py-3">
+          <div className="flex items-center gap-3 text-xs text-slate-400 tabular-nums">
+            <span>
+              <strong className="font-semibold text-slate-100">{workflowMetrics.stepCount}</strong> étapes configurées
+            </span>
+            <span className="h-3.5 w-px bg-[var(--surface-hairline-strong)]" aria-hidden="true" />
+            <span>
+              SLA total : <strong className="font-semibold text-slate-100">{workflowMetrics.totalSla}h</strong>
+            </span>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <Button type="button" variant="outline" size="sm" onClick={handleClose}>
+              Fermer
+            </Button>
+            <Button type="submit" form="new-objective-form" size="sm">
+              <Zap className="h-4 w-4" aria-hidden="true" />
+              Lancer l’opération
+            </Button>
+          </div>
+        </footer>
       </div>
 
-      <TemplateLibraryDrawer
-        isOpen={templateDrawerOpen}
-        onClose={() => setTemplateDrawerOpen(false)}
+      <TemplateLibraryModal
+        isOpen={templateModalOpen}
+        onClose={() => setTemplateModalOpen(false)}
         templates={workflowTemplates}
         selectedTemplateId={effectiveTemplateId}
         startDateIso={watchedStartDate ? new Date(watchedStartDate).toISOString() : undefined}
@@ -946,4 +1162,6 @@ export function NewTaskModal({
       />
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

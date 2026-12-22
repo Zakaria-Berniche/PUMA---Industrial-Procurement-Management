@@ -405,8 +405,8 @@ export function PerformanceDashboard() {
                             </div>
                           </div>
 
-                          <div className="hidden h-8 w-16 opacity-75 transition-opacity group-hover:opacity-100 sm:block">
-                            <ResponsiveContainer width="100%" height="100%">
+                          <div className="h-8 w-16 opacity-75 transition-opacity group-hover:opacity-100">
+                            <ResponsiveContainer width="100%" height={32} minWidth={0}>
                               <LineChart data={member.trend}>
                                 <Line
                                   type="monotone"
@@ -463,7 +463,7 @@ export function PerformanceDashboard() {
             ) : (
               <>
                 <div className="h-[240px]">
-                  <ResponsiveContainer width="100%" height="100%">
+                  <ResponsiveContainer width="100%" height={240} minWidth={0}>
                     <BarChart data={sitePerformance}>
                       <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-hairline)" vertical={false} />
                       <XAxis dataKey="name" stroke="#94a3b8" fontSize={11} axisLine={false} tickLine={false} />

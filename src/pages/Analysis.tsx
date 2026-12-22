@@ -1,71 +1,105 @@
-import React, { useState, useMemo } from 'react';
-import { useStore } from '../store/useStore';
-import {
-  BarChart3,
-  Plus,
-  Search,
-  Calendar,
-  FileText,
-  ChevronRight,
-  Trash2,
-  Download,
-  TrendingUp,
-  TrendingDown,
-  Minus,
-  Table2,
-  Layers,
-  PauseCircle,
-  AlertTriangle
-} from 'lucide-react';
-import { ComparisonMatrixModule } from '../components/analysis/ComparisonMatrix';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
-import { Button } from '../components/ui/button';
-import { Badge } from '../components/ui/badge';
-import { ConfirmDialog } from '../components/ui/ConfirmDialog';
-import { InfoTooltip } from '../components/ui/InfoTooltip';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from 'recharts';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { format, subDays } from 'date-fns';
 import { fr } from 'date-fns/locale';
-import { useSearchParams } from 'react-router-dom';
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import { canViewObjective, getVisibleSites } from '../lib/scope';
 import {
-  evaluateStepSla,
-  formatDurationCompact,
-  resolveObjectiveScope
-} from '../lib/slaUtils';
-import { presentPdf } from '../lib/pdfUtils';
-import type { Objective, WorkflowScope } from '../types';
+  AlertCircle,
+  AlertTriangle,
+  ArrowUpRight,
+  BarChart3,
+  Calendar,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Layers,
+  Minus,
+  PauseCircle,
+  Plus,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Timer,
+  Trash2,
+  TrendingDown,
+  TrendingUp,
+  Wallet
+} from 'lucide-react';
+import { useStore } from '../store/useStore';
+import { ComparisonMatrixModule } from '../components/analysis/ComparisonMatrix';
+import { ProcurementComexAnalytics } from '../components/analysis/ProcurementComexAnalytics';
+import {
+  AnalysisDrilldownModal,
+  type AnalysisDrilldownContext
+} from '../components/analysis/AnalysisDrilldownModal';
+import { AnalysisSkeleton } from '../components/analysis/AnalysisSkeleton';
+import {
+  ANALYSIS_PERIOD_OPTIONS,
+  buildBlockingBreakdown,
+  buildFlowComparison,
+  buildSlaTimeSeries,
+  buildSlowestCriticalPoints,
+  computeAnalysisKpis,
+  exportAnalysisToExcel,
+  exportAnalysisToPdf,
+  exportSelectionToCsv,
+  extractAvailableDomains,
+  resolveAnalysisWindow,
+  splitObjectivesByWindow,
+  type AnalysisPeriod,
+  type KpiDelta,
+  type SlaBucketState,
+  type TimeSeriesBucket
+} from '../components/analysis/analysisHelpers';
+import { OperationDetailsModal } from '../components/operations/OperationDetailsModal';
+import {
+  matchesDossierFlowFilter,
+  type DossierFlowFilter
+} from '../components/dashboard/dashboardHelpers';
+import { OPERATION_TYPE_OPTIONS } from '../components/operations/operationsHelpers';
+import { Badge } from '../components/ui/badge';
+import { Button } from '../components/ui/button';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { InfoTooltip } from '../components/ui/InfoTooltip';
+import { canViewObjective } from '../lib/scope';
+import { formatDurationCompact } from '../lib/slaUtils';
 
-type CompareWindow = '7d' | '30d' | '90d';
-type SeriesKey = 'termines' | 'enCours' | 'validation' | 'bloques';
-
-const SERIES_META: Array<{ key: SeriesKey; label: string; color: string }> = [
-  { key: 'termines', label: 'Atteintes', color: '#10b981' },
-  { key: 'enCours', label: 'En cours', color: '#3b82f6' },
-  { key: 'validation', label: 'Validation', color: '#f59e0b' },
-  { key: 'bloques', label: 'Bloqué / Retard', color: '#ef4444' }
+const SLA_SERIES_META: Array<{
+  key: SlaBucketState;
+  label: string;
+  dotClass: string;
+  fillClass: string;
+}> = [
+  { key: 'on_time', label: 'Dans les temps', dotClass: 'bg-emerald-500', fillClass: 'fill-emerald-500' },
+  { key: 'at_risk', label: 'À risque', dotClass: 'bg-amber-500', fillClass: 'fill-amber-500' },
+  { key: 'overdue', label: 'En retard', dotClass: 'bg-red-500', fillClass: 'fill-red-500' }
 ];
 
-function sanitizeCsvCell(val: string | number): string {
-  const s = String(val);
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
+function renderDeltaBadge(delta: KpiDelta) {
+  const cls =
+    delta.direction === 'flat'
+      ? 'bg-[var(--surface-subtle)] text-slate-400'
+      : delta.isPositive
+        ? 'bg-emerald-500/12 text-emerald-700'
+        : 'bg-red-500/12 text-red-700';
 
-function summarizeObjectives(list: Objective[]) {
-  const total = list.length;
-  const termines = list.filter((o) => o.status === 'Terminé').length;
-  const enCours = list.filter((o) => o.status === 'En cours' || o.status === 'Nouveau').length;
-  const validation = list.filter((o) => o.status === 'En validation').length;
-  const bloques = list.filter((o) => o.status === 'Bloqué' || o.status === 'En retard').length;
-  const slaOk =
-    total > 0
-      ? Math.round((list.filter((o) => o.healthStatus === 'Stable').length / total) * 100)
-      : 100;
-  const completionRate = total > 0 ? Math.round((termines / total) * 100) : 0;
-  return { total, termines, enCours, validation, bloques, slaOk, completionRate };
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${cls}`}
+    >
+      {delta.direction === 'up' ? (
+        <TrendingUp className="h-2.5 w-2.5" aria-hidden="true" />
+      ) : delta.direction === 'down' ? (
+        <TrendingDown className="h-2.5 w-2.5" aria-hidden="true" />
+      ) : (
+        <Minus className="h-2.5 w-2.5" aria-hidden="true" />
+      )}
+      {delta.label}
+    </span>
+  );
 }
 
 export default function Analysis() {
@@ -74,6 +108,7 @@ export default function Analysis() {
     deleteComparisonMatrix,
     objectives,
     sites,
+    users,
     workflowTemplates,
     currentUser,
     getScope,
@@ -81,725 +116,1390 @@ export default function Analysis() {
     reportConfig,
     companyInfo,
     analysisSettings,
+    globalRules,
+    searchQuery: globalSearchQuery,
+    isInitialDataLoading,
     showToast
   } = useStore();
-  const [searchParams, setSearchParams] = useSearchParams();
 
+  const [searchParams, setSearchParams] = useSearchParams();
   const initialHasMatrixParam = Boolean(searchParams.get('id') || searchParams.get('new') === 'true');
-  const [activeTab, setActiveTab] = useState<'analytics' | 'matrices'>(initialHasMatrixParam ? 'matrices' : 'analytics');
-  const [searchQuery, setSearchQuery] = useState('');
+
+  const [activeTab, setActiveTab] = useState<'analytics' | 'procurement' | 'matrices'>(
+    initialHasMatrixParam ? 'matrices' : 'analytics'
+  );
+  const [matrixSearchQuery, setMatrixSearchQuery] = useState('');
   const [selectedMatrixId, setSelectedMatrixId] = useState<string | null>(searchParams.get('id'));
-  const [isCreating, setIsCreating] = useState(searchParams.get('new') === 'true');
+  const [isCreatingMatrix, setIsCreatingMatrix] = useState(searchParams.get('new') === 'true');
   const [matrixToDelete, setMatrixToDelete] = useState<string | null>(null);
 
-  // Persistent Analytical Filters
-  const [compareWindow, setCompareWindow] = useState<CompareWindow>(analysisSettings?.defaultCompareWindow || '30d');
-  const [siteFilter, setSiteFilter] = useState('all');
-  const [priorityFilter, setPriorityFilter] = useState('all');
-  const [scopeFilter, setScopeFilter] = useState<'all' | WorkflowScope>('all');
+  // Zone A — Single-line cockpit filters
+  const [period, setPeriod] = useState<AnalysisPeriod>(analysisSettings?.defaultCompareWindow || '30d');
   const [nowRefMs] = useState(() => Date.now());
-  const [visibleSeries, setVisibleSeries] = useState<Record<SeriesKey, boolean>>({
-    termines: true,
-    enCours: true,
-    validation: true,
-    bloques: true
+  const [customStart, setCustomStart] = useState(() => format(subDays(new Date(), 29), 'yyyy-MM-dd'));
+  const [customEnd, setCustomEnd] = useState(() => format(new Date(), 'yyyy-MM-dd'));
+  const [customPopoverOpen, setCustomPopoverOpen] = useState(false);
+
+  const [flowFilter, setFlowFilter] = useState<DossierFlowFilter>('all');
+  const [domainFilter, setDomainFilter] = useState<string>('all');
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+
+  // Interactive chart series highlight & hover tooltip state
+  const [visibleSlaSeries, setVisibleSlaSeries] = useState<Record<SlaBucketState, boolean>>({
+    on_time: true,
+    at_risk: true,
+    overdue: true
   });
+  const [hoveredBucket, setHoveredBucket] = useState<TimeSeriesBucket | null>(null);
 
-  const userScope = getScope(currentUser);
-  const visibleSites = useMemo(() => getVisibleSites(sites, currentUser, userScope), [sites, currentUser, userScope]);
-  const maskClass = privacyMode ? 'privacy-mask' : '';
+  // Zone D — XL Modals state (Zero side drawers)
+  const [drilldownContext, setDrilldownContext] = useState<AnalysisDrilldownContext | null>(null);
+  const [selectedOperationId, setSelectedOperationId] = useState<string | null>(null);
 
-  const daysSpan = compareWindow === '7d' ? 7 : compareWindow === '90d' ? 90 : 30;
+  // Smooth transition shimmer when switching period/filters
+  const [filterPulse, setFilterPulse] = useState(false);
+  const pulseTimerRef = useRef<number | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+  const customPopoverRef = useRef<HTMLDivElement>(null);
 
-  const scopedObjectives = useMemo(() => {
-    return (objectives || []).filter((o) => {
-      if (o.type === 'Consultation Fournisseur') return false;
-      if (!canViewObjective(o, currentUser, userScope)) return false;
-      if (siteFilter !== 'all' && o.siteId !== siteFilter) return false;
-      if (priorityFilter !== 'all' && o.priority !== priorityFilter) return false;
-      if (scopeFilter !== 'all' && resolveObjectiveScope(o, workflowTemplates) !== scopeFilter) return false;
-      return true;
-    });
-  }, [objectives, currentUser, userScope, siteFilter, priorityFilter, scopeFilter, workflowTemplates]);
-
-  // Period N vs Period N-1 split
-  const { periodN, periodPrev } = useMemo(() => {
-    const now = new Date(nowRefMs);
-    const startN = subDays(now, daysSpan);
-    const startPrev = subDays(startN, daysSpan);
-
-    const n = scopedObjectives.filter((o) => new Date(o.createdAt || o.startDate) >= startN);
-    const prev = scopedObjectives.filter((o) => {
-      const d = new Date(o.createdAt || o.startDate);
-      return d >= startPrev && d < startN;
-    });
-
-    // If database records are older than window, gracefully include all scoped in N so charts are immediately informative
-    return {
-      periodN: n.length > 0 ? n : scopedObjectives,
-      periodPrev: prev
-    };
-  }, [scopedObjectives, daysSpan, nowRefMs]);
-
-  // Bottlenecks by workflow unit category (Demande, Sourcing, Conformité, Douane/Logistique, Finance…)
-  const categoryBottlenecks = useMemo(() => {
-    const buckets = new Map<
-      string,
-      { category: string; retards: number; vigilance: number; attenteTiers: number; total: number }
-    >();
-    for (const op of periodN) {
-      const steps =
-        op.blocks && op.blocks.length > 0 ? op.blocks.flatMap((b) => b.tasks || []) : op.workflow || [];
-      for (const step of steps) {
-        const cat = step.category || step.type || 'Général';
-        const entry = buckets.get(cat) || { category: cat, retards: 0, vigilance: 0, attenteTiers: 0, total: 0 };
-        entry.total += 1;
-        const evalSla = evaluateStepSla(step, nowRefMs);
-        if (evalSla.level === 'red' || step.status === 'Bloqué') entry.retards += 1;
-        else if (evalSla.level === 'orange') entry.vigilance += 1;
-        else if (evalSla.level === 'paused') entry.attenteTiers += 1;
-        buckets.set(cat, entry);
-      }
-    }
-    return Array.from(buckets.values())
-      .sort(
-        (a, b) =>
-          b.retards + b.vigilance + b.attenteTiers - (a.retards + a.vigilance + a.attenteTiers) ||
-          b.total - a.total
-      )
-      .slice(0, 7);
-  }, [periodN, nowRefMs]);
-
-  // Frozen SLA time by external third party + Achats Locaux vs COMEX breakdown
-  const procurementAnalytics = useMemo(() => {
-    const thirdParty: Record<'Banque' | 'Douane' | 'Fournisseur', { pausedMs: number; stepCount: number }> = {
-      Banque: { pausedMs: 0, stepCount: 0 },
-      Douane: { pausedMs: 0, stepCount: 0 },
-      Fournisseur: { pausedMs: 0, stepCount: 0 }
-    };
-    const scopeCounts: Record<WorkflowScope, number> = {
-      'ACHATS LOCAUX': 0,
-      COMEX: 0,
-      TRANSVERSAL: 0
-    };
-
-    for (const op of periodN) {
-      const scope = resolveObjectiveScope(op, workflowTemplates);
-      scopeCounts[scope] = (scopeCounts[scope] || 0) + 1;
-      const steps =
-        op.blocks && op.blocks.length > 0 ? op.blocks.flatMap((b) => b.tasks || []) : op.workflow || [];
-      for (const step of steps) {
-        let pausedMs = step.slaPausedTotalMs || 0;
-        if (step.status === 'En attente tiers' && step.slaPausedAt) {
-          const started = new Date(step.slaPausedAt).getTime();
-          if (Number.isFinite(started)) pausedMs += Math.max(0, nowRefMs - started);
-        }
-        if (pausedMs > 0 || step.status === 'En attente tiers') {
-          const party = step.waitingThirdParty || 'Fournisseur';
-          thirdParty[party].pausedMs += pausedMs;
-          thirdParty[party].stepCount += 1;
-        }
-      }
-    }
-
-    const totalScope = Math.max(1, periodN.length);
-    const snap = (count: number) => Math.round((Math.min(100, Math.round((count / totalScope) * 100)) / 5)) * 5;
-
-    return {
-      thirdParty,
-      totalFrozenMs: thirdParty.Banque.pausedMs + thirdParty.Douane.pausedMs + thirdParty.Fournisseur.pausedMs,
-      scopes: [
-        { key: 'ACHATS LOCAUX' as const, label: 'Achats Locaux', count: scopeCounts['ACHATS LOCAUX'], pctStep: snap(scopeCounts['ACHATS LOCAUX']), color: 'bg-emerald-500' },
-        { key: 'COMEX' as const, label: 'COMEX (Import / Export)', count: scopeCounts.COMEX, pctStep: snap(scopeCounts.COMEX), color: 'bg-blue-500' },
-        { key: 'TRANSVERSAL' as const, label: 'Transversal (KYC / Litiges)', count: scopeCounts.TRANSVERSAL, pctStep: snap(scopeCounts.TRANSVERSAL), color: 'bg-amber-500' }
-      ]
-    };
-  }, [periodN, workflowTemplates, nowRefMs]);
-
-  const kpiN = useMemo(() => summarizeObjectives(periodN), [periodN]);
-  const kpiPrev = useMemo(() => summarizeObjectives(periodPrev), [periodPrev]);
-
-  const compareChartData = useMemo(
-    () => [
-      {
-        period: `Période N (${daysSpan}j)`,
-        termines: kpiN.termines,
-        enCours: kpiN.enCours,
-        validation: kpiN.validation,
-        bloques: kpiN.bloques
-      },
-      {
-        period: `Période N-1`,
-        termines: kpiPrev.termines,
-        enCours: kpiPrev.enCours,
-        validation: kpiPrev.validation,
-        bloques: kpiPrev.bloques
-      }
-    ],
-    [kpiN, kpiPrev, daysSpan]
-  );
-
-  // Per-site synthesis table & chart
-  const siteSynthesis = useMemo(() => {
-    return visibleSites
-      .filter((s) => siteFilter === 'all' || s.id === siteFilter)
-      .map((site) => {
-        const curr = summarizeObjectives(periodN.filter((o) => o.siteId === site.id));
-        const prev = summarizeObjectives(periodPrev.filter((o) => o.siteId === site.id));
-        const absDiff = curr.total - prev.total;
-        const relDiff = prev.total > 0 ? Math.round((absDiff / prev.total) * 100) : curr.total > 0 ? 100 : 0;
-        return {
-          id: site.id,
-          name: site.name,
-          shortName: site.name.length > 14 ? `${site.name.slice(0, 14)}…` : site.name,
-          ...curr,
-          prevTotal: prev.total,
-          absDiff,
-          relDiff
-        };
-      });
-  }, [visibleSites, siteFilter, periodN, periodPrev]);
-
-  const toggleSeries = (key: SeriesKey) => {
-    setVisibleSeries((prev) => ({ ...prev, [key]: !prev[key] }));
+  const triggerFilterShimmer = () => {
+    setFilterPulse(true);
+    if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+    pulseTimerRef.current = window.setTimeout(() => {
+      setFilterPulse(false);
+    }, 180);
   };
 
-  const handleExportCsv = () => {
-    const header = ['Site', 'Volume N', 'Volume N-1', 'Écart abs.', 'Écart %', 'Atteintes', 'Taux clôture %', 'Santé SLA %'];
-    const lines = [
-      header.map(sanitizeCsvCell).join(','),
-      ...siteSynthesis.map((r) =>
-        [r.name, r.total, r.prevTotal, r.absDiff, `${r.relDiff}%`, r.termines, `${r.completionRate}%`, `${r.slaOk}%`]
-          .map(sanitizeCsvCell)
-          .join(',')
+  useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+    };
+  }, []);
+
+  // Dismiss compact popovers cleanly on outside click or Escape
+  useEffect(() => {
+    if (!exportMenuOpen && !customPopoverOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (exportMenuOpen && exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+      if (customPopoverOpen && customPopoverRef.current && !customPopoverRef.current.contains(e.target as Node)) {
+        setCustomPopoverOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setExportMenuOpen(false);
+        setCustomPopoverOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [exportMenuOpen, customPopoverOpen]);
+
+  const userScope = getScope(currentUser);
+  const maskClass = privacyMode ? 'privacy-mask' : '';
+  const healthyThreshold = globalRules?.slaHealthyThresholdPct ?? 80;
+
+  const deferredGlobalSearch = useDeferredValue(globalSearchQuery || '');
+  const isSearchStale = (globalSearchQuery || '') !== deferredGlobalSearch;
+  const isUpdatingView = filterPulse || isSearchStale;
+
+  // 1. RBAC-visible base pool (for domain options)
+  const rbacObjectives = useMemo(() => {
+    return (objectives || []).filter(
+      (o) => o.type !== 'Consultation Fournisseur' && canViewObjective(o, currentUser, userScope)
+    );
+  }, [objectives, currentUser, userScope]);
+
+  const availableDomains = useMemo(() => extractAvailableDomains(rbacObjectives), [rbacObjectives]);
+
+  // 2. Filtered pool (Flow + Domain + Header Search)
+  const filteredPool = useMemo(() => {
+    const q = deferredGlobalSearch.trim().toLowerCase();
+    const siteMap = new Map((sites || []).map((s) => [s.id, s.name.toLowerCase()]));
+    const userMap = new Map((users || []).map((u) => [u.id, u.name.toLowerCase()]));
+
+    return rbacObjectives.filter((o) => {
+      if (!matchesDossierFlowFilter(o, flowFilter, workflowTemplates)) return false;
+      if (domainFilter !== 'all' && o.department !== domainFilter) return false;
+      if (q) {
+        const hay = [
+          o.title,
+          o.internalReference || o.id,
+          o.department,
+          o.type,
+          o.supplierName || '',
+          siteMap.get(o.siteId) || '',
+          userMap.get(o.assigneeId) || ''
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [rbacObjectives, flowFilter, domainFilter, workflowTemplates, deferredGlobalSearch, sites, users]);
+
+  // 3. Period window & N vs N-1 split
+  const dateWindow = useMemo(
+    () => resolveAnalysisWindow(period, customStart, customEnd, nowRefMs),
+    [period, customStart, customEnd, nowRefMs]
+  );
+
+  const { periodN, periodPrev } = useMemo(
+    () => splitObjectivesByWindow(filteredPool, dateWindow),
+    [filteredPool, dateWindow]
+  );
+
+  // 4. Zone B KPIs & Zone C 4 analytical panels
+  const kpis = useMemo(() => computeAnalysisKpis(periodN, periodPrev, nowRefMs), [periodN, periodPrev, nowRefMs]);
+  const timeSeries = useMemo(
+    () => buildSlaTimeSeries(periodN, period, dateWindow, nowRefMs),
+    [periodN, period, dateWindow, nowRefMs]
+  );
+  const flowRows = useMemo(
+    () => buildFlowComparison(periodN, workflowTemplates, nowRefMs),
+    [periodN, workflowTemplates, nowRefMs]
+  );
+  const blockingRows = useMemo(() => buildBlockingBreakdown(periodN, nowRefMs), [periodN, nowRefMs]);
+  const slowPoints = useMemo(() => buildSlowestCriticalPoints(periodN, nowRefMs), [periodN, nowRefMs]);
+
+  const maxBucketTotal = useMemo(() => {
+    const peak = Math.max(
+      1,
+      ...timeSeries.map(
+        (b) =>
+          (visibleSlaSeries.on_time ? b.onTime : 0) +
+          (visibleSlaSeries.at_risk ? b.atRisk : 0) +
+          (visibleSlaSeries.overdue ? b.overdue : 0)
       )
-    ];
-    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `puma-analyses-${compareWindow}-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    showToast({ message: 'Synthèse analytique exportée en CSV', type: 'success' });
+    );
+    return peak;
+  }, [timeSeries, visibleSlaSeries]);
+
+  const hasActiveFilters =
+    flowFilter !== 'all' || domainFilter !== 'all' || period === 'custom';
+
+  const handleSelectPeriod = (next: AnalysisPeriod) => {
+    if (next === 'custom') {
+      setPeriod('custom');
+      setCustomPopoverOpen(true);
+      triggerFilterShimmer();
+      return;
+    }
+    setCustomPopoverOpen(false);
+    setPeriod(next);
+    triggerFilterShimmer();
+  };
+
+  const handleSelectFlow = (next: DossierFlowFilter) => {
+    setFlowFilter(next);
+    triggerFilterShimmer();
+  };
+
+  const handleSelectDomain = (next: string) => {
+    setDomainFilter(next);
+    triggerFilterShimmer();
+  };
+
+  const handleResetFilters = () => {
+    setFlowFilter('all');
+    setDomainFilter('all');
+    setPeriod(analysisSettings?.defaultCompareWindow || '30d');
+    setCustomPopoverOpen(false);
+    triggerFilterShimmer();
+  };
+
+  const toggleSlaSeries = (key: SlaBucketState) => {
+    setVisibleSlaSeries((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      // Prevent turning off all 3 series simultaneously
+      if (!next.on_time && !next.at_risk && !next.overdue) return prev;
+      return next;
+    });
+  };
+
+  // Consolidated single Export actions (CSV / Excel / PDF)
+  const handleExportCsv = () => {
+    setExportMenuOpen(false);
+    exportSelectionToCsv(
+      `puma-analyses-${period}-${new Date().toISOString().slice(0, 10)}.csv`,
+      periodN,
+      sites || [],
+      users || [],
+      workflowTemplates || [],
+      nowRefMs
+    );
+    showToast({ message: 'Analyse exportée en CSV', type: 'success' });
+  };
+
+  const handleExportExcel = () => {
+    setExportMenuOpen(false);
+    exportAnalysisToExcel(
+      `puma-analyses-${period}-${new Date().toISOString().slice(0, 10)}.xls`,
+      dateWindow.label,
+      kpis,
+      flowRows,
+      periodN,
+      sites || [],
+      users || [],
+      workflowTemplates || [],
+      nowRefMs
+    );
+    showToast({ message: 'Classeur analytique exporté au format Excel (.xls)', type: 'success' });
   };
 
   const handleExportPdf = () => {
-    const doc = new jsPDF('p', 'mm', reportConfig?.pageSize || 'a4');
-    const pageWidth = doc.internal.pageSize.getWidth();
-    const pageHeight = doc.internal.pageSize.getHeight();
-    if (reportConfig?.showHeader !== false) {
-      doc.setFillColor(15, 23, 42);
-      doc.rect(0, 0, pageWidth, 38, 'F');
-      doc.setTextColor(255, 255, 255);
-      doc.setFontSize(18);
-      doc.text(`${companyInfo?.name || 'PUMA'} — Synthèse Analytique (N vs N-1)`, 16, 20);
-      doc.setFontSize(9);
-      doc.text(`Fenêtre : ${daysSpan} jours · Généré le ${format(new Date(), 'dd/MM/yyyy HH:mm')}`, 16, 30);
-    }
-
-    autoTable(doc, {
-      startY: reportConfig?.showHeader !== false ? 46 : 20,
-      head: [['Site', 'Volume N', 'Volume N-1', 'Écart', 'Clôture %', 'Santé SLA %']],
-      body: siteSynthesis.map((r) => [
-        r.name,
-        String(r.total),
-        String(r.prevTotal),
-        `${r.absDiff >= 0 ? '+' : ''}${r.absDiff} (${r.relDiff >= 0 ? '+' : ''}${r.relDiff}%)`,
-        `${r.completionRate}%`,
-        `${r.slaOk}%`
-      ]),
-      theme: 'grid',
-      headStyles: { fillColor: [5, 150, 105], textColor: [255, 255, 255], fontStyle: 'bold' },
-      styles: { fontSize: 9, cellPadding: 3.5 }
-    });
-
-    if (reportConfig?.showFooter !== false) {
-      doc.setFontSize(8);
-      doc.setTextColor(148, 163, 184);
-      doc.text(reportConfig?.footerText || `Document confidentiel — ${companyInfo?.name || 'PUMA'}`, 16, pageHeight - 10);
-    }
-
-    presentPdf(
-      doc,
-      `puma-analyses-${compareWindow}-${new Date().toISOString().slice(0, 10)}.pdf`,
-      reportConfig?.openMode ?? 'new_tab'
+    setExportMenuOpen(false);
+    exportAnalysisToPdf(
+      `puma-analyses-${period}-${new Date().toISOString().slice(0, 10)}.pdf`,
+      dateWindow.label,
+      kpis,
+      flowRows,
+      blockingRows,
+      slowPoints,
+      reportConfig,
+      companyInfo?.name || 'PUMA'
     );
     showToast({ message: 'Rapport analytique PDF ouvert dans un nouvel onglet', type: 'success' });
   };
 
+  // Matrices tab helpers (preserved business logic)
   const filteredMatrices = useMemo(() => {
+    const q = matrixSearchQuery.trim().toLowerCase();
+    if (!q) return comparisonMatrices;
     return comparisonMatrices.filter(
       (m) =>
-        m.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        m.taskId?.toLowerCase().includes(searchQuery.toLowerCase())
+        m.title.toLowerCase().includes(q) ||
+        (m.productName || '').toLowerCase().includes(q) ||
+        (m.taskId || '').toLowerCase().includes(q)
     );
-  }, [comparisonMatrices, searchQuery]);
+  }, [comparisonMatrices, matrixSearchQuery]);
 
-  const selectedMatrix = useMemo(() => {
-    return comparisonMatrices.find((m) => m.id === selectedMatrixId);
-  }, [comparisonMatrices, selectedMatrixId]);
+  const selectedMatrix = useMemo(
+    () => comparisonMatrices.find((m) => m.id === selectedMatrixId),
+    [comparisonMatrices, selectedMatrixId]
+  );
 
-  const handleCloseEditor = () => {
-    setIsCreating(false);
+  const handleCloseMatrixEditor = () => {
+    setIsCreatingMatrix(false);
     setSelectedMatrixId(null);
     setSearchParams({});
   };
 
-  const isMatrixDrawerOpen = isCreating || Boolean(selectedMatrixId);
+  const isMatrixModalOpen = isCreatingMatrix || Boolean(selectedMatrixId);
 
-  const renderDeltaPill = (curr: number, prev: number, invertGood = false) => {
-    const abs = curr - prev;
-    const rel = prev > 0 ? Math.round((abs / prev) * 100) : curr > 0 ? 100 : 0;
-    const good = abs === 0 ? null : invertGood ? abs < 0 : abs > 0;
-    const cls =
-      good === null
-        ? 'bg-[var(--surface-subtle)] text-slate-400'
-        : good
-          ? 'bg-emerald-500/12 text-emerald-700'
-          : 'bg-red-500/12 text-red-600';
-
-    return (
-      <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${cls}`}>
-        {abs > 0 ? (
-          <TrendingUp className="h-3 w-3" aria-hidden="true" />
-        ) : abs < 0 ? (
-          <TrendingDown className="h-3 w-3" aria-hidden="true" />
-        ) : (
-          <Minus className="h-3 w-3" aria-hidden="true" />
-        )}
-        {abs >= 0 ? `+${abs}` : abs} ({rel >= 0 ? `+${rel}%` : `${rel}%`})
-      </span>
-    );
-  };
+  if (isInitialDataLoading && (objectives || []).length === 0) {
+    return <AnalysisSkeleton />;
+  }
 
   return (
-    <div className="space-y-6 pb-8 animate-in fade-in duration-200">
-      {/* Header */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">Analyses & KPI</h1>
-            <InfoTooltip
-              title="Exploration analytique & Matrices"
-              definition="Comparez vos performances N vs N-1 avec légendes interactives et créez des matrices pondérées multicritères."
-              howTo="Cliquez sur les pastilles de légende pour masquer/afficher une série, ou exportez directement la vue filtrée en PDF ou CSV."
-              impact="Transforme vos opérations terrain en indicateurs de pilotage fiables."
-            />
-          </div>
-          <p className="mt-1 text-sm text-slate-400">
-            Comparaison N vs N-1, légendes interactives, synthèses tabulaires et matrices multicritères
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Mode Switcher */}
-          <div className="liquid-pill inline-flex rounded-xl p-1">
+    <div className="flex h-full min-h-0 w-full flex-col gap-2.5 animate-in fade-in duration-150 lg:overflow-hidden">
+      {/* =====================================================================
+          ZONE A — Single-Line Analytical Control & Filter Bar (~52px)
+          Zero duplicates: Period · Flow Pills · Domain · 1 Primary Export CTA
+         ===================================================================== */}
+      <section
+        aria-label="Barre de pilotage et filtres analytiques"
+        data-tour="analysis-toolbar"
+        className="liquid-glass relative z-[15] flex shrink-0 flex-wrap items-center justify-between gap-1.5 rounded-2xl px-2.5 py-2 lg:h-[52px] lg:flex-nowrap lg:py-0 2xl:gap-2 2xl:px-3.5"
+      >
+        {/* Left: Compact Mode Switcher + Compact Period Selector */}
+        <div className="flex min-w-0 shrink-0 items-center gap-1.5 2xl:gap-2">
+          <div className="liquid-pill inline-flex shrink-0 items-center rounded-xl p-0.5" role="tablist" aria-label="Vue du module Analyses">
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'analytics'}
               onClick={() => setActiveTab('analytics')}
-              className={`flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
+              className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors 2xl:px-2.5 2xl:text-xs ${
                 activeTab === 'analytics'
-                  ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs'
-                  : 'text-slate-400 hover:text-slate-100'
+                  ? 'bg-[var(--surface-glass-strong)] font-semibold text-emerald-700 shadow-xs'
+                  : 'text-slate-400 hover:text-[var(--foreground)]'
               }`}
             >
-              <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" /> Exploration KPI
+              <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Analyses</span>
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('matrices')}
-              className={`flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
-                activeTab === 'matrices'
-                  ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs'
-                  : 'text-slate-400 hover:text-slate-100'
+              role="tab"
+              aria-selected={activeTab === 'procurement'}
+              onClick={() => setActiveTab('procurement')}
+              className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors 2xl:px-2.5 2xl:text-xs ${
+                activeTab === 'procurement'
+                  ? 'bg-[var(--surface-glass-strong)] font-semibold text-emerald-700 shadow-xs'
+                  : 'text-slate-400 hover:text-[var(--foreground)]'
               }`}
             >
-              <Layers className="h-3.5 w-3.5" aria-hidden="true" /> Matrices ({comparisonMatrices.length})
+              <Wallet className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Achats & COMEX</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'matrices'}
+              onClick={() => setActiveTab('matrices')}
+              className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors 2xl:px-2.5 2xl:text-xs ${
+                activeTab === 'matrices'
+                  ? 'bg-[var(--surface-glass-strong)] font-semibold text-emerald-700 shadow-xs'
+                  : 'text-slate-400 hover:text-[var(--foreground)]'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Matrices</span>
+              <span className="rounded-full bg-[var(--surface-subtle)] px-1 text-[10px] tabular-nums">
+                {comparisonMatrices.length}
+              </span>
             </button>
           </div>
 
-          {activeTab === 'analytics' ? (
+          {(activeTab === 'analytics' || activeTab === 'procurement') && (
             <>
-              <Button variant="outline" size="sm" onClick={handleExportCsv}>
-                <Download className="h-4 w-4" aria-hidden="true" /> CSV
-              </Button>
-              <Button size="sm" onClick={handleExportPdf}>
-                <FileText className="h-4 w-4" aria-hidden="true" /> Export PDF
-              </Button>
-            </>
-          ) : (
-            <div data-tour="analysis-new">
-              <Button onClick={() => setIsCreating(true)}>
-                <Plus className="h-4 w-4" aria-hidden="true" /> Nouvelle matrice
-              </Button>
-            </div>
-          )}
-        </div>
-      </div>
+              <span className="hidden h-4 w-px shrink-0 bg-[var(--surface-hairline-strong)] sm:block" aria-hidden="true" />
 
-      {activeTab === 'analytics' && (
-        <div className="space-y-6">
-          {/* Persistent Analytical Filter Bar */}
-          <div className="liquid-glass flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="liquid-pill inline-flex rounded-xl p-1" role="group" aria-label="Comparaison N vs N-1">
-                {(
-                  [
-                    { id: '7d', label: '7 j vs N-1' },
-                    { id: '30d', label: '30 j vs N-1' },
-                    { id: '90d', label: '90 j vs N-1' }
-                  ] as const
-                ).map((w) => (
-                  <button
-                    key={w.id}
-                    type="button"
-                    onClick={() => setCompareWindow(w.id)}
-                    className={`min-h-[34px] cursor-pointer rounded-lg px-3 text-xs font-medium transition-colors ${
-                      compareWindow === w.id
-                        ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs'
-                        : 'text-slate-400 hover:text-slate-100'
-                    }`}
-                  >
-                    {w.label}
-                  </button>
-                ))}
-              </div>
-
-              <select
-                aria-label="Filtrer l'analyse par périmètre métier"
-                value={scopeFilter}
-                onChange={(e) => setScopeFilter(e.target.value as 'all' | WorkflowScope)}
-                className="liquid-input h-9 cursor-pointer rounded-xl px-3 text-xs font-medium"
-              >
-                <option value="all">Tous périmètres</option>
-                <option value="ACHATS LOCAUX">Achats Locaux</option>
-                <option value="COMEX">COMEX</option>
-                <option value="TRANSVERSAL">Transversal</option>
-              </select>
-
-              <select
-                aria-label="Filtrer l'analyse par site"
-                value={siteFilter}
-                onChange={(e) => setSiteFilter(e.target.value)}
-                className="liquid-input h-9 cursor-pointer rounded-xl px-3 text-xs font-medium"
-              >
-                <option value="all">Tous sites ({visibleSites.length})</option>
-                {visibleSites.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Filtrer l'analyse par priorité"
-                value={priorityFilter}
-                onChange={(e) => setPriorityFilter(e.target.value)}
-                className="liquid-input h-9 cursor-pointer rounded-xl px-3 text-xs font-medium"
-              >
-                <option value="all">Toutes priorités</option>
-                <option value="Urgent">Urgent</option>
-                <option value="Haute">Haute</option>
-                <option value="Normale">Normale</option>
-                <option value="Faible">Faible</option>
-              </select>
-            </div>
-
-            {/* Interactive Series Toggle Legend */}
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Séries affichées">
-              {SERIES_META.map((s) => {
-                const active = visibleSeries[s.key];
-                return (
-                  <button
-                    key={s.key}
-                    type="button"
-                    onClick={() => toggleSeries(s.key)}
-                    aria-pressed={active}
-                    className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium transition-all ${
-                      active
-                        ? 'border-[var(--surface-hairline-strong)] bg-[var(--surface-glass-strong)] text-slate-100'
-                        : 'border-transparent bg-[var(--surface-subtle)] text-slate-400 opacity-50 line-through'
-                    }`}
-                  >
-                    <span
-                      className={`h-2 w-2 rounded-full ${
-                        s.key === 'termines'
-                          ? 'bg-emerald-500'
-                          : s.key === 'enCours'
-                            ? 'bg-blue-500'
-                            : s.key === 'validation'
-                              ? 'bg-amber-500'
-                              : 'bg-red-500'
-                      }`}
-                      aria-hidden="true"
-                    />
-                    {s.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Comparative KPI Row (Absolute & Relative Variances) */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Card>
-              <CardContent className="p-5">
-                <p className="text-xs font-medium text-slate-400">Volume période N</p>
-                <div className={`mt-2 text-3xl font-semibold text-slate-50 tabular-nums ${maskClass}`}>{kpiN.total}</div>
-                <div className="mt-2">{renderDeltaPill(kpiN.total, kpiPrev.total)}</div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-5">
-                <p className="text-xs font-medium text-slate-400">Opérations atteintes</p>
-                <div className={`mt-2 text-3xl font-semibold text-emerald-600 tabular-nums ${maskClass}`}>
-                  {kpiN.termines}
-                </div>
-                <div className="mt-2">{renderDeltaPill(kpiN.termines, kpiPrev.termines)}</div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-5">
-                <p className="text-xs font-medium text-slate-400">Taux de santé SLA</p>
-                <div className={`mt-2 text-3xl font-semibold text-blue-600 tabular-nums ${maskClass}`}>
-                  {kpiN.slaOk}%
-                </div>
-                <div className="mt-2">{renderDeltaPill(kpiN.slaOk, kpiPrev.slaOk)}</div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-5">
-                <p className="text-xs font-medium text-slate-400">Bloquées / En retard</p>
-                <div className={`mt-2 text-3xl font-semibold text-red-500 tabular-nums ${maskClass}`}>{kpiN.bloques}</div>
-                <div className="mt-2">{renderDeltaPill(kpiN.bloques, kpiPrev.bloques, true)}</div>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Clean Charts Row (Consistent Semantic Palette, Zero Heavy Grids) */}
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <Card>
-              <CardHeader className="border-b border-[var(--surface-hairline)] pb-3.5">
-                <CardTitle className="text-sm">Comparaison N vs N-1 par statut</CardTitle>
-              </CardHeader>
-              <CardContent className="h-[270px] pt-5">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={compareChartData}>
-                    <XAxis dataKey="period" stroke="#94a3b8" fontSize={11} axisLine={false} tickLine={false} />
-                    <YAxis stroke="#94a3b8" fontSize={11} axisLine={false} tickLine={false} allowDecimals={false} />
-                    <Tooltip
-                      cursor={{ fill: 'var(--surface-subtle)' }}
-                      contentStyle={{
-                        backgroundColor: 'var(--popover)',
-                        border: '1px solid var(--surface-hairline-strong)',
-                        borderRadius: '12px',
-                        color: 'var(--popover-foreground)',
-                        fontSize: '12px'
-                      }}
-                    />
-                    {SERIES_META.filter((s) => visibleSeries[s.key]).map((s) => (
-                      <Bar key={s.key} dataKey={s.key} name={s.label} fill={s.color} radius={[6, 6, 0, 0]} maxBarSize={28} />
-                    ))}
-                  </BarChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="border-b border-[var(--surface-hairline)] pb-3.5">
-                <CardTitle className="text-sm">Répartition par site (Période N)</CardTitle>
-              </CardHeader>
-              <CardContent className="h-[270px] pt-5">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={siteSynthesis}>
-                    <XAxis dataKey="shortName" stroke="#94a3b8" fontSize={11} axisLine={false} tickLine={false} />
-                    <YAxis stroke="#94a3b8" fontSize={11} axisLine={false} tickLine={false} allowDecimals={false} />
-                    <Tooltip
-                      cursor={{ fill: 'var(--surface-subtle)' }}
-                      contentStyle={{
-                        backgroundColor: 'var(--popover)',
-                        border: '1px solid var(--surface-hairline-strong)',
-                        borderRadius: '12px',
-                        color: 'var(--popover-foreground)',
-                        fontSize: '12px'
-                      }}
-                    />
-                    {SERIES_META.filter((s) => visibleSeries[s.key]).map((s) => (
-                      <Bar key={s.key} dataKey={s.key} name={s.label} fill={s.color} radius={[6, 6, 0, 0]} maxBarSize={26} />
-                    ))}
-                  </BarChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Procurement & COMEX Deep-Dive Row: Bottlenecks by Category + Frozen SLA Time & Scope Mix */}
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <Card>
-              <CardHeader className="border-b border-[var(--surface-hairline)] pb-3.5">
-                <CardTitle className="flex items-center gap-2 text-sm">
-                  <AlertTriangle className="h-4 w-4 text-amber-500" aria-hidden="true" />
-                  Goulots d’étranglement par catégorie d’étape
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="h-[260px] pt-5">
-                {categoryBottlenecks.length === 0 ? (
-                  <div className="flex h-full items-center justify-center text-xs text-slate-400">
-                    Aucune unité opérationnelle sur la période sélectionnée.
-                  </div>
-                ) : (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={categoryBottlenecks}>
-                      <XAxis dataKey="category" stroke="#94a3b8" fontSize={11} axisLine={false} tickLine={false} />
-                      <YAxis stroke="#94a3b8" fontSize={11} axisLine={false} tickLine={false} allowDecimals={false} />
-                      <Tooltip
-                        cursor={{ fill: 'var(--surface-subtle)' }}
-                        contentStyle={{
-                          backgroundColor: 'var(--popover)',
-                          border: '1px solid var(--surface-hairline-strong)',
-                          borderRadius: '12px',
-                          color: 'var(--popover-foreground)',
-                          fontSize: '12px'
-                        }}
-                      />
-                      <Bar dataKey="retards" name="Retard / Bloqué" fill="#ef4444" radius={[6, 6, 0, 0]} maxBarSize={24} />
-                      <Bar dataKey="vigilance" name="Vigilance ≤ 25%" fill="#f59e0b" radius={[6, 6, 0, 0]} maxBarSize={24} />
-                      <Bar dataKey="attenteTiers" name="Attente tiers" fill="#38bdf8" radius={[6, 6, 0, 0]} maxBarSize={24} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                )}
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="border-b border-[var(--surface-hairline)] pb-3.5">
-                <CardTitle className="flex items-center justify-between text-sm">
-                  <span className="flex items-center gap-2">
-                    <PauseCircle className="h-4 w-4 text-blue-600" aria-hidden="true" />
-                    Temps gelé « En attente tiers » & Mix Périmètres
-                  </span>
-                  <Badge variant="outline" className="tabular-nums">
-                    {procurementAnalytics.totalFrozenMs > 0
-                      ? `${formatDurationCompact(procurementAnalytics.totalFrozenMs)} gelées`
-                      : '0h gelées'}
-                  </Badge>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-5 pt-5">
-                <div className="grid grid-cols-3 gap-3">
-                  {(['Banque', 'Douane', 'Fournisseur'] as const).map((party) => {
-                    const statsParty = procurementAnalytics.thirdParty[party];
+              {/* Period selector: 7j / 30j / Trim. / Année / Perso. */}
+              <div className="relative" ref={customPopoverRef}>
+                <div
+                  className="liquid-pill inline-flex shrink-0 items-center rounded-xl p-0.5"
+                  role="group"
+                  aria-label="Sélecteur de période"
+                >
+                  {ANALYSIS_PERIOD_OPTIONS.map((p) => {
+                    const active = period === p.id;
                     return (
-                      <div key={party} className="liquid-surface rounded-xl p-3 text-center">
-                        <p className="text-[11px] font-semibold text-slate-400">{party}</p>
-                        <p className={`mt-1 text-lg font-semibold text-blue-600 tabular-nums ${maskClass}`}>
-                          {statsParty.pausedMs > 0 ? formatDurationCompact(statsParty.pausedMs) : '0h'}
-                        </p>
-                        <p className="mt-0.5 text-[10px] text-slate-400 tabular-nums">
-                          {statsParty.stepCount} étape{statsParty.stepCount > 1 ? 's' : ''}
-                        </p>
-                      </div>
+                      <button
+                        key={p.id}
+                        type="button"
+                        aria-pressed={active}
+                        title={p.fullLabel}
+                        onClick={() => handleSelectPeriod(p.id)}
+                        className={`h-7 cursor-pointer whitespace-nowrap rounded-lg px-1.5 text-[11px] font-medium transition-colors 2xl:px-2.5 2xl:text-xs ${
+                          active
+                            ? 'bg-[var(--surface-glass-strong)] font-semibold text-emerald-700 shadow-xs'
+                            : 'text-slate-400 hover:text-[var(--foreground)]'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
                     );
                   })}
                 </div>
 
-                <div className="space-y-2.5 border-t border-[var(--surface-hairline)] pt-4">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Répartition Achats Locaux vs COMEX (Période N)
-                  </p>
-                  {procurementAnalytics.scopes.map((row) => (
-                    <div key={row.key} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-slate-200">{row.label}</span>
-                        <span className={`font-semibold text-slate-50 tabular-nums ${maskClass}`}>
-                          {row.count} dossier{row.count > 1 ? 's' : ''}
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
-                        <div className={`h-full rounded-full ${row.color} w-p-${row.pctStep}`} />
-                      </div>
+                {/* Custom Date Range Compact Popover (never expands Zone A height) */}
+                {customPopoverOpen && (
+                  <div
+                    role="dialog"
+                    aria-label="Période personnalisée"
+                    className="liquid-glass-strong absolute left-0 top-full z-30 mt-2 w-72 rounded-2xl p-3.5 shadow-xl animate-in fade-in slide-in-from-top-1 duration-150"
+                  >
+                    <p className="mb-2.5 text-xs font-semibold text-[var(--foreground)]">Plage de dates personnalisée</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1 text-[11px] text-slate-400">
+                        <span>Du</span>
+                        <input
+                          type="date"
+                          value={customStart}
+                          onChange={(e) => {
+                            setCustomStart(e.target.value);
+                            setPeriod('custom');
+                            triggerFilterShimmer();
+                          }}
+                          className="liquid-input h-8 w-full rounded-lg px-2 text-xs tabular-nums"
+                        />
+                      </label>
+                      <label className="space-y-1 text-[11px] text-slate-400">
+                        <span>Au</span>
+                        <input
+                          type="date"
+                          value={customEnd}
+                          onChange={(e) => {
+                            setCustomEnd(e.target.value);
+                            setPeriod('custom');
+                            triggerFilterShimmer();
+                          }}
+                          className="liquid-input h-8 w-full rounded-lg px-2 text-xs tabular-nums"
+                        />
+                      </label>
                     </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          </div>
+                    <div className="mt-3 flex items-center justify-end gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-7 min-h-[28px] px-3 text-xs"
+                        onClick={() => setCustomPopoverOpen(false)}
+                      >
+                        Appliquer
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
 
-          {/* Detailed Synthesis Table */}
-          <Card className="overflow-hidden">
-            <CardHeader className="border-b border-[var(--surface-hairline)] pb-3.5">
-              <CardTitle className="flex items-center gap-2 text-sm">
-                <Table2 className="h-4 w-4 text-emerald-500" aria-hidden="true" /> Synthèse détaillée par site
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)] uppercase text-slate-400">
-                    <tr>
-                      <th className="px-5 py-3 font-semibold">Site</th>
-                      <th className="px-5 py-3 text-right font-semibold">Volume N</th>
-                      <th className="px-5 py-3 text-right font-semibold">Volume N-1</th>
-                      <th className="px-5 py-3 text-right font-semibold">Écart</th>
-                      <th className="px-5 py-3 text-right font-semibold">Clôture</th>
-                      <th className="px-5 py-3 text-right font-semibold">Santé SLA</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--surface-hairline)]">
-                    {siteSynthesis.length === 0 ? (
+        {/* Center/Right: Inline Flow Pills + Domain + Single Primary CTA */}
+        {activeTab === 'analytics' ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 lg:flex-nowrap">
+            {/* Inline Flow Pills */}
+            <div
+              role="group"
+              aria-label="Filtrer par type de flux"
+              className="liquid-pill inline-flex min-w-0 items-center overflow-x-auto rounded-xl p-0.5 no-scrollbar"
+            >
+              {OPERATION_TYPE_OPTIONS.map((opt) => {
+                const active = flowFilter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleSelectFlow(opt.id)}
+                    className={`h-7 cursor-pointer whitespace-nowrap rounded-lg px-1.5 text-[11px] font-medium transition-colors 2xl:px-2.5 2xl:text-xs ${
+                      active
+                        ? 'bg-[var(--surface-glass-strong)] font-semibold text-emerald-700 shadow-xs'
+                        : 'text-slate-400 hover:text-[var(--foreground)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Category / Domain Compact Select */}
+            <select
+              aria-label="Filtrer par catégorie ou domaine"
+              value={domainFilter}
+              onChange={(e) => handleSelectDomain(e.target.value)}
+              className="liquid-input h-8 max-w-[122px] shrink-0 cursor-pointer truncate rounded-xl px-2 text-[11px] font-medium 2xl:max-w-[165px] 2xl:px-2.5 2xl:text-xs"
+            >
+              <option value="all">Tous domaines</option>
+              {availableDomains.map((dom) => (
+                <option key={dom} value={dom}>
+                  {dom}
+                </option>
+              ))}
+            </select>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                aria-label="Réinitialiser les filtres analytiques"
+                title="Réinitialiser les filtres"
+                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] text-slate-300 transition-colors hover:bg-[var(--surface-subtle-hover)] hover:text-[var(--foreground)]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+
+            {/* Single Primary Export CTA with compact dropdown (CSV / Excel / PDF) */}
+            <div className="relative shrink-0" ref={exportMenuRef}>
+              <Button
+                type="button"
+                size="sm"
+                aria-expanded={exportMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setExportMenuOpen((prev) => !prev)}
+                className="h-8 min-h-[32px] gap-1 px-2.5 text-[11px] font-semibold 2xl:gap-1.5 2xl:px-3 2xl:text-xs"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Exporter</span>
+                <ChevronDown className="h-3 w-3 opacity-80" aria-hidden="true" />
+              </Button>
+
+              {exportMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Options d'export analytique"
+                  className="liquid-glass-strong absolute right-0 top-full z-30 mt-1.5 w-52 overflow-hidden rounded-2xl p-1.5 shadow-xl animate-in fade-in slide-in-from-top-1 duration-150"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleExportCsv}
+                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-subtle)]"
+                  >
+                    <Download className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                    <span>Exporter en CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleExportExcel}
+                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-subtle)]"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+                    <span>Exporter en Excel (.xls)</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleExportPdf}
+                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-subtle)]"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-violet-600" aria-hidden="true" />
+                    <span>Rapport direction PDF</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-1 items-center justify-end gap-2">
+            <div className="relative w-full max-w-xs">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                placeholder="Rechercher une matrice…"
+                value={matrixSearchQuery}
+                onChange={(e) => setMatrixSearchQuery(e.target.value)}
+                aria-label="Rechercher une matrice de comparaison"
+                className="liquid-input h-8 w-full rounded-xl pl-8.5 pr-3 text-xs placeholder:text-slate-400"
+              />
+            </div>
+            <div data-tour="analysis-new">
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 min-h-[32px] px-3 text-xs font-semibold"
+                onClick={() => setIsCreatingMatrix(true)}
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Nouvelle matrice
+              </Button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* =====================================================================
+          ANALYTICS COCKPIT VIEW (Zone B + Zone C — Zero Global Vertical Scroll)
+         ===================================================================== */}
+      {activeTab === 'analytics' && (
+        <div
+          className={`relative flex min-h-0 flex-1 flex-col gap-2.5 transition-opacity duration-150 ${
+            isUpdatingView ? 'opacity-75' : 'opacity-100'
+          }`}
+        >
+          {/* Smooth non-blocking shimmer indicator during filter/period updates */}
+          {isUpdatingView && (
+            <div
+              aria-hidden="true"
+              className="liquid-shimmer pointer-events-none absolute inset-x-2 top-0 z-10 h-0.5 rounded-full"
+            />
+          )}
+
+          {/* =================================================================
+              ZONE B — Compact Executive KPI Strip (5 cards on 1 line)
+             ================================================================= */}
+          <section
+            aria-label="Indicateurs clés de performance SLA"
+            data-tour="analysis-kpis"
+            className="grid shrink-0 grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5"
+          >
+            {/* KPI 1: Dossiers traités / clôturés */}
+            <button
+              type="button"
+              onClick={() =>
+                setDrilldownContext({
+                  title: 'Dossiers traités sur la période',
+                  subtitle: `${kpis.closedCount} clôturés · ${kpis.activeCount} actifs`,
+                  tone: 'blue',
+                  objectiveIds: kpis.allObjectiveIds
+                })
+              }
+              className="liquid-glass liquid-card-interactive group flex cursor-pointer flex-col justify-between rounded-2xl px-3.5 py-2 text-left"
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="truncate text-[11px] font-medium text-slate-400">Dossiers traités / clôturés</span>
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-blue-500/12 text-blue-600">
+                  <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-1.5">
+                <span className={`text-xl font-semibold leading-none tracking-tight text-[var(--foreground)] tabular-nums xl:text-2xl ${maskClass}`}>
+                  {kpis.totalCount}
+                </span>
+                {renderDeltaBadge(kpis.volumeDelta)}
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-1 text-[11px] text-slate-400 tabular-nums">
+                <span className="truncate">
+                  <strong className="font-semibold text-emerald-700">{kpis.closedCount}</strong> clôturés ·{' '}
+                  {kpis.activeCount} actifs
+                </span>
+                <ArrowUpRight className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
+              </div>
+            </button>
+
+            {/* KPI 2: Respect du SLA (%) */}
+            <button
+              type="button"
+              onClick={() =>
+                setDrilldownContext({
+                  title: 'Dossiers conformes au SLA',
+                  subtitle:
+                    kpis.slaCompliancePct !== null
+                      ? `${kpis.slaCompliancePct}% dans les temps`
+                      : 'Aucun dossier évalué',
+                  tone: 'emerald',
+                  objectiveIds: kpis.compliantObjectiveIds,
+                  defaultSlaFilter: 'on_time'
+                })
+              }
+              className="liquid-glass liquid-card-interactive group flex cursor-pointer flex-col justify-between rounded-2xl px-3.5 py-2 text-left"
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="truncate text-[11px] font-medium text-slate-400">Respect du SLA</span>
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-600">
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-1.5">
+                <span
+                  className={`text-xl font-semibold leading-none tracking-tight tabular-nums xl:text-2xl ${
+                    kpis.slaCompliancePct === null
+                      ? 'text-slate-400'
+                      : kpis.slaCompliancePct >= healthyThreshold
+                        ? 'text-emerald-600'
+                        : 'text-amber-600'
+                  } ${maskClass}`}
+                >
+                  {kpis.slaCompliancePct !== null ? `${kpis.slaCompliancePct}%` : '—'}
+                </span>
+                {renderDeltaBadge(kpis.slaDelta)}
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-1 text-[11px] text-slate-400 tabular-nums">
+                <span className="truncate">
+                  {kpis.slaCompliantCount}/{kpis.totalCount} dans les temps
+                </span>
+                <ArrowUpRight className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
+              </div>
+            </button>
+
+            {/* KPI 3: Temps moyen de cycle vs cible SLA */}
+            <button
+              type="button"
+              onClick={() =>
+                setDrilldownContext({
+                  title: 'Analyse des temps de cycle',
+                  subtitle: `Moyenne ${kpis.avgCycleLabel} vs cible ${kpis.targetSlaLabel}`,
+                  tone: 'violet',
+                  objectiveIds: kpis.allObjectiveIds,
+                  sortBy: 'cycle_desc'
+                })
+              }
+              className="liquid-glass liquid-card-interactive group flex cursor-pointer flex-col justify-between rounded-2xl px-3.5 py-2 text-left"
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="truncate text-[11px] font-medium text-slate-400">Temps moyen de cycle</span>
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-violet-500/12 text-violet-600">
+                  <Timer className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-1.5">
+                <span className={`text-xl font-semibold leading-none tracking-tight text-[var(--foreground)] tabular-nums xl:text-2xl ${maskClass}`}>
+                  {kpis.avgCycleLabel}
+                </span>
+                {renderDeltaBadge(kpis.cycleDelta)}
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-1 text-[11px] text-slate-400 tabular-nums">
+                <span className="truncate">
+                  Cible{' '}
+                  <strong className={kpis.isWithinCycleTarget ? 'font-semibold text-emerald-700' : 'font-semibold text-amber-700'}>
+                    {kpis.targetSlaLabel}
+                  </strong>{' '}
+                  · {kpis.cycleBasisLabel}
+                </span>
+                <ArrowUpRight className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
+              </div>
+            </button>
+
+            {/* KPI 4: Temps cumulé d'attente tiers */}
+            <button
+              type="button"
+              onClick={() =>
+                setDrilldownContext({
+                  title: 'Dossiers impactés par une attente tiers',
+                  subtitle: `${kpis.thirdPartyWaitLabel} gelées · ${kpis.thirdPartyStepsCount} étape(s)`,
+                  tone: 'blue',
+                  objectiveIds: kpis.thirdPartyObjectiveIds,
+                  defaultSlaFilter: 'paused',
+                  sortBy: 'pause_desc'
+                })
+              }
+              className="liquid-glass liquid-card-interactive group flex cursor-pointer flex-col justify-between rounded-2xl px-3.5 py-2 text-left"
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="truncate text-[11px] font-medium text-slate-400">Attente tiers cumulée</span>
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-sky-500/12 text-blue-600">
+                  <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-1.5">
+                <span className={`text-xl font-semibold leading-none tracking-tight text-blue-600 tabular-nums xl:text-2xl ${maskClass}`}>
+                  {kpis.thirdPartyWaitLabel}
+                </span>
+                {renderDeltaBadge(kpis.thirdPartyDelta)}
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-1 text-[11px] text-slate-400 tabular-nums">
+                <span className="truncate">
+                  {kpis.thirdPartyObjectiveIds.length} dossier{kpis.thirdPartyObjectiveIds.length > 1 ? 's' : ''} ·{' '}
+                  {kpis.thirdPartyStepsCount} pause{kpis.thirdPartyStepsCount > 1 ? 's' : ''}
+                </span>
+                <ArrowUpRight className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
+              </div>
+            </button>
+
+            {/* KPI 5: Taux de retard / goulots */}
+            <button
+              type="button"
+              onClick={() =>
+                setDrilldownContext({
+                  title: 'Dossiers hors SLA & goulots actifs',
+                  subtitle: `${kpis.delayedCount} dossier(s) · ${kpis.delayedPct}% du volume`,
+                  tone: 'red',
+                  objectiveIds: kpis.delayedObjectiveIds,
+                  defaultSlaFilter: 'overdue'
+                })
+              }
+              className={`liquid-glass liquid-card-interactive group col-span-2 flex cursor-pointer flex-col justify-between rounded-2xl px-3.5 py-2 text-left sm:col-span-1 ${
+                kpis.delayedCount > 0 ? 'border-red-500/25' : ''
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="truncate text-[11px] font-medium text-slate-400">Taux de retard / goulots</span>
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
+                    kpis.delayedCount > 0 ? 'bg-red-500/12 text-red-600' : 'bg-emerald-500/12 text-emerald-600'
+                  }`}
+                >
+                  {kpis.delayedCount > 0 ? (
+                    <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-1.5">
+                <span
+                  className={`text-xl font-semibold leading-none tracking-tight tabular-nums xl:text-2xl ${
+                    kpis.delayedCount > 0 ? 'text-red-600' : 'text-emerald-600'
+                  } ${maskClass}`}
+                >
+                  {kpis.delayedPct}%
+                </span>
+                {renderDeltaBadge(kpis.delayedDelta)}
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-1 text-[11px] text-slate-400 tabular-nums">
+                <span className="truncate">
+                  {kpis.delayedCount} dossier{kpis.delayedCount > 1 ? 's' : ''} hors SLA
+                </span>
+                <ArrowUpRight className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
+              </div>
+            </button>
+          </section>
+
+          {/* =================================================================
+              ZONE C — 2x2 Analytical Multi-Panel Grid (flex-1 min-h-0)
+              Zero global vertical scroll; internal scroll only inside dense lists
+             ================================================================= */}
+          <div
+            data-tour="analysis-grid-panels"
+            className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-2 lg:grid-rows-2"
+          >
+            {/* ---------------------------------------------------------------
+                PANEL 1 — Respect SLA & Volume dans le temps (Strict-CSP SVG)
+               --------------------------------------------------------------- */}
+            <section
+              aria-label="Respect SLA et volume dans le temps"
+              className="liquid-glass relative flex min-h-[220px] min-w-0 flex-col rounded-2xl lg:min-h-0"
+            >
+              <header className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--surface-hairline)] px-3.5 py-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <h2 className="truncate text-xs font-semibold tracking-tight text-[var(--foreground)] xl:text-sm">
+                    Respect SLA & Volume dans le temps
+                  </h2>
+                  <InfoTooltip
+                    title="Respect SLA & Volume"
+                    definition="Répartition temporelle des dossiers Dans les temps, À risque et En retard sur la période active."
+                    howTo="Cliquez sur une barre pour explorer en XL Modal les dossiers exacts de cette tranche, ou sur une pastille pour filtrer la série."
+                    impact="Révèle immédiatement les pics de charge et les dérives SLA dans le temps."
+                  />
+                </div>
+
+                {/* Compact integrated interactive legend */}
+                <div className="flex shrink-0 items-center gap-1" role="group" aria-label="Séries SLA affichées">
+                  {SLA_SERIES_META.map((s) => {
+                    const active = visibleSlaSeries[s.key];
+                    return (
+                      <button
+                        key={s.key}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleSlaSeries(s.key)}
+                        className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium transition-opacity ${
+                          active
+                            ? 'bg-[var(--surface-subtle)] text-[var(--foreground)]'
+                            : 'bg-transparent text-slate-400 opacity-45 line-through'
+                        }`}
+                      >
+                        <span className={`h-1.5 w-1.5 rounded-full ${s.dotClass}`} aria-hidden="true" />
+                        <span className="hidden sm:inline">{s.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </header>
+
+              <div
+                className="relative flex min-h-0 flex-1 flex-col justify-end overflow-hidden rounded-b-2xl px-3.5 pb-2.5 pt-3"
+                onMouseLeave={() => setHoveredBucket(null)}
+              >
+                {kpis.totalCount === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center text-center">
+                    <BarChart3 className="mb-1.5 h-6 w-6 text-slate-400/50" aria-hidden="true" />
+                    <p className="text-xs font-medium text-[var(--foreground)]">Aucune donnée sur cette période</p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      Élargissez la fenêtre temporelle ou réinitialisez vos filtres.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    {/* Crisp floating hover tooltip anchored inside chart canvas (never masks header) */}
+                    {hoveredBucket && (
+                      <div
+                        role="status"
+                        className="liquid-glass-strong pointer-events-none absolute right-3.5 top-2 z-20 rounded-xl px-2.5 py-1.5 text-[11px] shadow-md"
+                      >
+                        <p className="font-semibold text-[var(--foreground)]">{hoveredBucket.rangeLabel}</p>
+                        <div className="mt-0.5 flex items-center gap-2.5 text-[10px] tabular-nums">
+                          <span className="text-emerald-700">OK : {hoveredBucket.onTime}</span>
+                          <span className="text-amber-700">Risque : {hoveredBucket.atRisk}</span>
+                          <span className="text-red-600">Retard : {hoveredBucket.overdue}</span>
+                          <span className="font-semibold text-[var(--foreground)]">
+                            SLA {hoveredBucket.slaRate}%
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 100% strict-CSP SVG Stacked Bar Chart + SLA compliance trend line */}
+                    <svg
+                      viewBox="0 0 480 164"
+                      role="img"
+                      aria-label={`Graphique Respect SLA et Volume (${dateWindow.label})`}
+                      className="h-full max-h-[240px] w-full overflow-visible"
+                    >
+                      {/* Subtle horizontal guidelines */}
+                      {[0, 0.5, 1].map((ratio) => {
+                        const y = 132 - ratio * 108;
+                        const val = Math.round(maxBucketTotal * ratio);
+                        return (
+                          <g key={ratio}>
+                            <line
+                              x1="28"
+                              y1={y}
+                              x2="468"
+                              y2={y}
+                              stroke="var(--surface-hairline)"
+                              strokeDasharray={ratio === 0 ? undefined : '3 3'}
+                            />
+                            <text
+                              x="22"
+                              y={y + 3}
+                              textAnchor="end"
+                              className="fill-slate-400 text-[9px] tabular-nums"
+                            >
+                              {val}
+                            </text>
+                          </g>
+                        );
+                      })}
+
+                      {/* Interactive stacked columns */}
+                      {timeSeries.map((bucket, idx) => {
+                        const chartWidth = 432;
+                        const slotW = chartWidth / timeSeries.length;
+                        const barW = Math.min(34, Math.max(14, slotW * 0.52));
+                        const x = 32 + idx * slotW + (slotW - barW) / 2;
+                        const chartBottom = 132;
+                        const maxBarH = 108;
+
+                        const onTimeVal = visibleSlaSeries.on_time ? bucket.onTime : 0;
+                        const atRiskVal = visibleSlaSeries.at_risk ? bucket.atRisk : 0;
+                        const overdueVal = visibleSlaSeries.overdue ? bucket.overdue : 0;
+
+                        const hOnTime = (onTimeVal / maxBucketTotal) * maxBarH;
+                        const hAtRisk = (atRiskVal / maxBucketTotal) * maxBarH;
+                        const hOverdue = (overdueVal / maxBucketTotal) * maxBarH;
+
+                        const yOnTime = chartBottom - hOnTime;
+                        const yAtRisk = yOnTime - hAtRisk;
+                        const yOverdue = yAtRisk - hOverdue;
+                        const isHovered = hoveredBucket?.key === bucket.key;
+
+                        return (
+                          <g
+                            key={bucket.key}
+                            tabIndex={bucket.total > 0 ? 0 : -1}
+                            role={bucket.total > 0 ? 'button' : undefined}
+                            aria-label={`${bucket.rangeLabel} : ${bucket.total} dossiers (${bucket.overdue} en retard)`}
+                            className={bucket.total > 0 ? 'cursor-pointer outline-none' : 'opacity-65'}
+                            onMouseEnter={() => setHoveredBucket(bucket)}
+                            onFocus={() => setHoveredBucket(bucket)}
+                            onClick={() => {
+                              if (bucket.total === 0) return;
+                              setDrilldownContext({
+                                title: `Volume & SLA — ${bucket.rangeLabel}`,
+                                subtitle: `${bucket.onTime} dans les temps · ${bucket.atRisk} à risque · ${bucket.overdue} en retard`,
+                                tone: bucket.overdue > 0 ? 'red' : 'emerald',
+                                objectiveIds: bucket.objectiveIds
+                              });
+                            }}
+                            onKeyDown={(e) => {
+                              if ((e.key === 'Enter' || e.key === ' ') && bucket.total > 0) {
+                                e.preventDefault();
+                                setDrilldownContext({
+                                  title: `Volume & SLA — ${bucket.rangeLabel}`,
+                                  subtitle: `${bucket.onTime} dans les temps · ${bucket.atRisk} à risque · ${bucket.overdue} en retard`,
+                                  tone: bucket.overdue > 0 ? 'red' : 'emerald',
+                                  objectiveIds: bucket.objectiveIds
+                                });
+                              }
+                            }}
+                          >
+                            {/* Hover column backdrop */}
+                            <rect
+                              x={32 + idx * slotW + 2}
+                              y={18}
+                              width={Math.max(4, slotW - 4)}
+                              height={114}
+                              rx="6"
+                              className={isHovered ? 'fill-slate-800/70 transition-colors' : 'fill-transparent'}
+                            />
+
+                            {/* Empty baseline tick */}
+                            {bucket.total === 0 && (
+                              <rect x={x} y={chartBottom - 3} width={barW} height={3} rx="1.5" className="fill-slate-700" />
+                            )}
+
+                            {hOnTime > 0 && (
+                              <rect
+                                x={x}
+                                y={yOnTime}
+                                width={barW}
+                                height={hOnTime}
+                                rx={hAtRisk === 0 && hOverdue === 0 ? 4 : 1}
+                                className="fill-emerald-500 transition-opacity"
+                              />
+                            )}
+                            {hAtRisk > 0 && (
+                              <rect
+                                x={x}
+                                y={yAtRisk}
+                                width={barW}
+                                height={hAtRisk}
+                                rx={hOverdue === 0 ? 4 : 1}
+                                className="fill-amber-500 transition-opacity"
+                              />
+                            )}
+                            {hOverdue > 0 && (
+                              <rect
+                                x={x}
+                                y={yOverdue}
+                                width={barW}
+                                height={hOverdue}
+                                rx="4"
+                                className="fill-red-500 transition-opacity"
+                              />
+                            )}
+
+                            {/* Value label on top of non-empty bar */}
+                            {bucket.total > 0 && (
+                              <text
+                                x={x + barW / 2}
+                                y={Math.max(14, yOverdue - 4)}
+                                textAnchor="middle"
+                                className="fill-slate-300 text-[9px] font-semibold tabular-nums"
+                              >
+                                {onTimeVal + atRiskVal + overdueVal}
+                              </text>
+                            )}
+
+                            {/* X-axis bucket label */}
+                            <text
+                              x={x + barW / 2}
+                              y={150}
+                              textAnchor="middle"
+                              className="fill-slate-400 text-[9.5px] font-medium capitalize"
+                            >
+                              {bucket.label}
+                            </text>
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  </>
+                )}
+              </div>
+            </section>
+
+            {/* ---------------------------------------------------------------
+                PANEL 2 — Répartition par type de flux & délai moyen
+               --------------------------------------------------------------- */}
+            <section
+              aria-label="Répartition par type de flux et délai moyen"
+              className="liquid-glass flex min-h-[220px] min-w-0 flex-col rounded-2xl lg:min-h-0"
+            >
+              <header className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--surface-hairline)] px-3.5 py-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <h2 className="truncate text-xs font-semibold tracking-tight text-[var(--foreground)] xl:text-sm">
+                    Répartition par type de flux & délai moyen
+                  </h2>
+                  <InfoTooltip
+                    title="Comparatif des flux métier"
+                    definition="Compare le volume, le délai moyen réel et la cible SLA entre Local Biens, Local Services, COMEX Import et Fast-Track."
+                    howTo="Cliquez sur n'importe quel flux pour inspecter ses dossiers en XL Modal."
+                    impact="Met en évidence les filières qui dépassent leur SLA moyen."
+                  />
+                </div>
+                <span className="shrink-0 text-[11px] text-slate-400 tabular-nums">
+                  Cible moy. {kpis.targetSlaLabel}
+                </span>
+              </header>
+
+              <div className="flex min-h-0 flex-1 flex-col justify-between gap-2 overflow-y-auto rounded-b-2xl px-3.5 py-2.5 custom-scrollbar">
+                {kpis.totalCount === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center text-center">
+                    <Layers className="mb-1.5 h-6 w-6 text-slate-400/50" aria-hidden="true" />
+                    <p className="text-xs font-medium text-[var(--foreground)]">Aucun flux actif sur cette période</p>
+                  </div>
+                ) : (
+                  flowRows.map((row) => (
+                    <button
+                      key={row.category}
+                      type="button"
+                      disabled={row.count === 0}
+                      onClick={() =>
+                        setDrilldownContext({
+                          title: `Flux ${row.label}`,
+                          subtitle: `${row.count} dossier(s) · délai moy. ${row.avgCycleLabel} (cible ${row.targetSlaLabel})`,
+                          tone: row.overdueCount > 0 ? 'amber' : 'emerald',
+                          objectiveIds: row.objectiveIds
+                        })
+                      }
+                      className={`group flex w-full flex-col gap-1.5 rounded-xl border border-transparent px-2.5 py-1.5 text-left transition-all ${
+                        row.count > 0
+                          ? 'cursor-pointer hover:border-[var(--surface-hairline-strong)] hover:bg-[var(--surface-subtle)]'
+                          : 'cursor-default opacity-55'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className={`h-2 w-2 shrink-0 rounded-full ${row.dotClass}`} aria-hidden="true" />
+                          <span className="truncate font-semibold text-[var(--foreground)] group-hover:text-emerald-700">
+                            {row.label}
+                          </span>
+                          <span className={`shrink-0 text-[11px] text-slate-400 tabular-nums ${maskClass}`}>
+                            {row.count} <span className="opacity-75">({row.sharePct}%)</span>
+                          </span>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2 tabular-nums">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              row.count === 0
+                                ? 'bg-[var(--surface-subtle)] text-slate-400'
+                                : row.isWithinTarget
+                                  ? 'bg-emerald-500/12 text-emerald-700'
+                                  : 'bg-amber-500/14 text-amber-800'
+                            }`}
+                          >
+                            {row.avgCycleLabel} / {row.targetSlaLabel}
+                          </span>
+                          {row.overdueCount > 0 && (
+                            <span className="rounded-full bg-red-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-red-700">
+                              {row.overdueCount} ret.
+                            </span>
+                          )}
+                          <ChevronRight
+                            className="h-3.5 w-3.5 text-slate-400 opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100"
+                            aria-hidden="true"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Strict-CSP horizontal proportion bar */}
+                      <svg
+                        viewBox="0 0 100 6"
+                        preserveAspectRatio="none"
+                        aria-hidden="true"
+                        className="h-1.5 w-full overflow-hidden rounded-full"
+                      >
+                        <rect x="0" y="0" width="100" height="6" rx="3" className="fill-slate-800" />
+                        <rect
+                          x="0"
+                          y="0"
+                          width={row.count > 0 ? Math.max(4, row.sharePct) : 0}
+                          height="6"
+                          rx="3"
+                          className={row.barClass}
+                        />
+                      </svg>
+                    </button>
+                  ))
+                )}
+              </div>
+            </section>
+
+            {/* ---------------------------------------------------------------
+                PANEL 3 — Analyse des blocages & attentes tiers
+               --------------------------------------------------------------- */}
+            <section
+              aria-label="Analyse des blocages et attentes tiers"
+              className="liquid-glass flex min-h-[220px] min-w-0 flex-col rounded-2xl lg:min-h-0"
+            >
+              <header className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--surface-hairline)] px-3.5 py-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <h2 className="truncate text-xs font-semibold tracking-tight text-[var(--foreground)] xl:text-sm">
+                    Blocages & attentes tiers
+                  </h2>
+                  <InfoTooltip
+                    title="Causes de pause SLA & blocages"
+                    definition="Classe les principales causes de suspension ou de ralentissement SLA : Fournisseur, Banque, Douane et Validation interne."
+                    howTo="Cliquez sur une cause pour explorer les dossiers impactés dans la XL Modal."
+                    impact="Distingue le temps imputable aux tiers externes des goulots internes."
+                  />
+                </div>
+                <Badge variant={kpis.totalThirdPartyWaitMs > 0 ? 'default' : 'secondary'} className="px-2 py-0.5 text-[10px] tabular-nums">
+                  {kpis.totalThirdPartyWaitMs > 0
+                    ? `${formatDurationCompact(kpis.totalThirdPartyWaitMs)} gelées`
+                    : '0h gelées'}
+                </Badge>
+              </header>
+
+              <div className="flex min-h-0 flex-1 flex-col justify-between gap-2 overflow-y-auto rounded-b-2xl px-3.5 py-2.5 custom-scrollbar">
+                {kpis.totalCount === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center text-center">
+                    <PauseCircle className="mb-1.5 h-6 w-6 text-slate-400/50" aria-hidden="true" />
+                    <p className="text-xs font-medium text-[var(--foreground)]">Aucune pause tiers sur cette période</p>
+                  </div>
+                ) : (
+                  blockingRows.map((cause) => {
+                    const hasImpact = cause.objectiveCount > 0 || cause.pausedMs > 0;
+                    return (
+                      <button
+                        key={cause.key}
+                        type="button"
+                        disabled={!hasImpact}
+                        onClick={() =>
+                          setDrilldownContext({
+                            title: `Cause de blocage / attente : ${cause.label}`,
+                            subtitle: `${cause.objectiveCount} dossier(s) · ${cause.stepCount} étape(s) · ${cause.durationLabel}`,
+                            tone: cause.key === 'validation' ? 'amber' : cause.key === 'technique' ? 'red' : 'blue',
+                            objectiveIds: cause.objectiveIds,
+                            sortBy: 'pause_desc'
+                          })
+                        }
+                        className={`group flex w-full flex-col gap-1.5 rounded-xl border border-transparent px-2.5 py-1.5 text-left transition-all ${
+                          hasImpact
+                            ? 'cursor-pointer hover:border-[var(--surface-hairline-strong)] hover:bg-[var(--surface-subtle)]'
+                            : 'cursor-default opacity-55'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className={`h-2 w-2 shrink-0 rounded-full ${cause.dotClass}`} aria-hidden="true" />
+                            <span className="truncate font-semibold text-[var(--foreground)] group-hover:text-emerald-700">
+                              {cause.label}
+                            </span>
+                            <span className="hidden truncate text-[10px] text-slate-400 xl:inline">
+                              · {cause.subtitle}
+                            </span>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-2 text-[11px] tabular-nums">
+                            <span className={`font-semibold text-[var(--foreground)] ${maskClass}`}>
+                              {cause.durationLabel}
+                            </span>
+                            <span className="text-slate-400">
+                              {cause.objectiveCount} doss. ({cause.sharePct}%)
+                            </span>
+                            <ChevronRight
+                              className="h-3.5 w-3.5 text-slate-400 opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100"
+                              aria-hidden="true"
+                            />
+                          </div>
+                        </div>
+
+                        <svg
+                          viewBox="0 0 100 5"
+                          preserveAspectRatio="none"
+                          aria-hidden="true"
+                          className="h-1.5 w-full overflow-hidden rounded-full"
+                        >
+                          <rect x="0" y="0" width="100" height="5" rx="2.5" className="fill-slate-800" />
+                          <rect
+                            x="0"
+                            y="0"
+                            width={hasImpact ? Math.max(4, cause.sharePct) : 0}
+                            height="5"
+                            rx="2.5"
+                            className={cause.barClass}
+                          />
+                        </svg>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+
+            {/* ---------------------------------------------------------------
+                PANEL 4 — Points critiques & micro-étapes les plus lentes
+                Dedicated internal vertical scroll (overflow-y-auto)
+               --------------------------------------------------------------- */}
+            <section
+              aria-label="Points critiques et micro-étapes les plus lentes"
+              className="liquid-glass flex min-h-[220px] min-w-0 flex-col overflow-hidden rounded-2xl lg:min-h-0"
+            >
+              <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--surface-hairline)] px-3.5 py-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+                  <h2 className="truncate text-xs font-semibold tracking-tight text-[var(--foreground)] xl:text-sm">
+                    Points critiques & micro-étapes les plus lentes
+                  </h2>
+                </div>
+                <Badge variant="secondary" className="shrink-0 px-2 py-0.5 text-[10px] tabular-nums">
+                  {slowPoints.length} étape{slowPoints.length > 1 ? 's' : ''}
+                </Badge>
+              </header>
+
+              <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar">
+                {slowPoints.length === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center px-4 text-center">
+                    <Clock className="mb-1.5 h-6 w-6 text-slate-400/50" aria-hidden="true" />
+                    <p className="text-xs font-medium text-[var(--foreground)]">
+                      Aucun point critique détecté sur la période
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      Les étapes et micro-étapes lentes apparaîtront automatiquement ici.
+                    </p>
+                  </div>
+                ) : (
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead className="sticky top-0 z-10 border-b border-[var(--surface-hairline)] bg-[var(--card)]/95 text-[10px] uppercase tracking-wider text-slate-400 backdrop-blur-md">
                       <tr>
-                        <td colSpan={6} className="px-5 py-8 text-center text-slate-400">
-                          Aucune donnée sur les critères sélectionnés.
-                        </td>
+                        <th className="px-3.5 py-2 font-semibold">Étape / Micro-étape</th>
+                        <th className="px-2 py-2 text-right font-semibold">Doss.</th>
+                        <th className="px-2 py-2 text-right font-semibold">Moy. / SLA</th>
+                        <th className="px-3.5 py-2 text-right font-semibold">Statut</th>
                       </tr>
-                    ) : (
-                      siteSynthesis.map((row) => (
-                        <tr key={row.id} className="transition-colors hover:bg-[var(--surface-subtle)]">
-                          <td className="px-5 py-3.5 font-semibold text-slate-100">{row.name}</td>
-                          <td className={`px-5 py-3.5 text-right font-semibold text-slate-50 tabular-nums ${maskClass}`}>
-                            {row.total}
+                    </thead>
+                    <tbody className="divide-y divide-[var(--surface-hairline)]">
+                      {slowPoints.map((pt) => (
+                        <tr
+                          key={pt.key}
+                          tabIndex={0}
+                          role="button"
+                          onClick={() =>
+                            setDrilldownContext({
+                              title: `Point critique : ${pt.title}`,
+                              subtitle: `${pt.category} · ${pt.objectiveIds.length} dossier(s) · Moy. ${pt.avgDurationLabel} vs SLA ${pt.avgSlaLabel}`,
+                              tone:
+                                pt.severity === 'critical'
+                                  ? 'red'
+                                  : pt.severity === 'paused'
+                                    ? 'blue'
+                                    : pt.severity === 'warning'
+                                      ? 'amber'
+                                      : 'emerald',
+                              objectiveIds: pt.objectiveIds,
+                              highlightStepTitle: pt.title
+                            })
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setDrilldownContext({
+                                title: `Point critique : ${pt.title}`,
+                                subtitle: `${pt.category} · ${pt.objectiveIds.length} dossier(s)`,
+                                tone: pt.severity === 'critical' ? 'red' : 'amber',
+                                objectiveIds: pt.objectiveIds,
+                                highlightStepTitle: pt.title
+                              });
+                            }
+                          }}
+                          className="group cursor-pointer transition-colors hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)]"
+                        >
+                          <td className="max-w-[230px] px-3.5 py-2 align-middle">
+                            <p className="truncate font-semibold text-[var(--foreground)] group-hover:text-emerald-700">
+                              {pt.title}
+                            </p>
+                            <p className="truncate text-[10px] text-slate-400">
+                              {pt.category}
+                              {pt.sampleMicroStep ? ` · ${pt.sampleMicroStep}` : ''}
+                            </p>
                           </td>
-                          <td className={`px-5 py-3.5 text-right text-slate-400 tabular-nums ${maskClass}`}>
-                            {row.prevTotal}
+                          <td className="whitespace-nowrap px-2 py-2 text-right font-semibold text-slate-300 tabular-nums">
+                            {pt.objectiveIds.length}
                           </td>
-                          <td className="px-5 py-3.5 text-right">{renderDeltaPill(row.total, row.prevTotal)}</td>
-                          <td className={`px-5 py-3.5 text-right font-semibold text-emerald-600 tabular-nums ${maskClass}`}>
-                            {row.completionRate}%
+                          <td className={`whitespace-nowrap px-2 py-2 text-right text-[11px] text-slate-300 tabular-nums ${maskClass}`}>
+                            <span className="font-semibold text-[var(--foreground)]">{pt.avgDurationLabel}</span>
+                            <span className="text-slate-400"> / {pt.avgSlaLabel}</span>
                           </td>
-                          <td className={`px-5 py-3.5 text-right font-semibold text-blue-600 tabular-nums ${maskClass}`}>
-                            {row.slaOk}%
+                          <td className="whitespace-nowrap px-3.5 py-2 text-right">
+                            <span
+                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
+                                pt.severity === 'critical'
+                                  ? 'border-red-500/25 bg-red-500/12 text-red-700'
+                                  : pt.severity === 'paused'
+                                    ? 'border-blue-500/25 bg-blue-500/12 text-blue-700'
+                                    : pt.severity === 'warning'
+                                      ? 'border-amber-500/25 bg-amber-500/12 text-amber-800'
+                                      : 'border-emerald-500/20 bg-emerald-500/10 text-emerald-700'
+                              }`}
+                            >
+                              {pt.statusLabel}
+                            </span>
                           </td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </div>
-            </CardContent>
-          </Card>
+            </section>
+          </div>
         </div>
       )}
 
-      {activeTab === 'matrices' && (
-        <div className="space-y-5">
-          <div className="relative max-w-lg">
-            <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              placeholder="Rechercher une matrice ou une opération liée…"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="liquid-input h-11 w-full rounded-xl pl-10 pr-4 text-sm placeholder:text-slate-400"
-            />
-          </div>
+      {activeTab === 'procurement' && (
+        <div className="min-h-0 flex-1 overflow-y-auto rounded-2xl pr-0.5 custom-scrollbar">
+          <ProcurementComexAnalytics objectives={periodN} privacyMaskClass={maskClass} />
+        </div>
+      )}
 
-          <div data-tour="analysis-grid" className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+      {/* =====================================================================
+          MATRICES DE COMPARAISON TAB (Full-height internal scroll, zero page scroll)
+         ===================================================================== */}
+      {activeTab === 'matrices' && (
+        <div
+          data-tour="analysis-grid"
+          className="min-h-0 flex-1 overflow-y-auto rounded-2xl pr-0.5 custom-scrollbar"
+        >
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
             {filteredMatrices.map((matrix) => {
               const linkedTask = objectives.find((o) => o.id === matrix.taskId);
               const winner = [...matrix.options].sort((a, b) => b.score - a.score)[0];
@@ -815,11 +1515,11 @@ export default function Analysis() {
                       setSelectedMatrixId(matrix.id);
                     }
                   }}
-                  className="liquid-glass group cursor-pointer rounded-2xl p-5 transition-all hover:border-emerald-500/35"
+                  className="liquid-glass liquid-card-interactive group cursor-pointer rounded-2xl p-4 transition-all hover:border-emerald-500/35"
                 >
-                  <div className="mb-3 flex items-start justify-between gap-2">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600">
-                      <BarChart3 className="h-5 w-5" aria-hidden="true" />
+                  <div className="mb-2.5 flex items-start justify-between gap-2">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-500/12 text-blue-600">
+                      <BarChart3 className="h-4.5 w-4.5" aria-hidden="true" />
                     </div>
                     <button
                       type="button"
@@ -834,10 +1534,12 @@ export default function Analysis() {
                     </button>
                   </div>
 
-                  <h3 className="truncate text-base font-semibold text-slate-50">{matrix.title}</h3>
-                  {matrix.productName && <p className="mt-0.5 truncate text-xs text-slate-400">{matrix.productName}</p>}
+                  <h3 className="truncate text-sm font-semibold text-[var(--foreground)]">{matrix.title}</h3>
+                  {matrix.productName && (
+                    <p className="mt-0.5 truncate text-xs text-slate-400">{matrix.productName}</p>
+                  )}
 
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                     {linkedTask && <Badge variant="secondary">Lié : {linkedTask.title}</Badge>}
                     {winner && (
                       <Badge variant="success" className="tabular-nums">
@@ -846,12 +1548,15 @@ export default function Analysis() {
                     )}
                   </div>
 
-                  <div className="mt-4 flex items-center justify-between border-t border-[var(--surface-hairline)] pt-3 text-xs text-slate-400">
+                  <div className="mt-3 flex items-center justify-between border-t border-[var(--surface-hairline)] pt-2.5 text-xs text-slate-400">
                     <span className="flex items-center gap-1.5 tabular-nums">
                       <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
                       {format(new Date(matrix.updatedAt), 'dd MMM yyyy', { locale: fr })}
                     </span>
-                    <ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                    <ChevronRight
+                      className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5"
+                      aria-hidden="true"
+                    />
                   </div>
                 </div>
               );
@@ -860,7 +1565,7 @@ export default function Analysis() {
             {filteredMatrices.length === 0 && (
               <div className="liquid-glass col-span-full flex flex-col items-center justify-center rounded-2xl py-16 text-center">
                 <BarChart3 className="mb-3 h-10 w-10 text-slate-400/50" aria-hidden="true" />
-                <h3 className="text-base font-semibold text-slate-100">Aucune matrice trouvée</h3>
+                <h3 className="text-base font-semibold text-[var(--foreground)]">Aucune matrice trouvée</h3>
                 <p className="mt-1 text-sm text-slate-400">
                   Utilisez « Nouvelle matrice » en haut à droite pour comparer plusieurs offres.
                 </p>
@@ -870,13 +1575,31 @@ export default function Analysis() {
         </div>
       )}
 
-      {isMatrixDrawerOpen && (
+      {/* =====================================================================
+          ZONE D — XL Modals / Full-Screen Modals (Zero Drawers)
+         ===================================================================== */}
+      <AnalysisDrilldownModal
+        context={drilldownContext}
+        isOpen={Boolean(drilldownContext)}
+        onClose={() => setDrilldownContext(null)}
+        periodLabel={dateWindow.label}
+        nowMs={nowRefMs}
+        onOpenFullOperation={(taskId) => setSelectedOperationId(taskId)}
+      />
+
+      <OperationDetailsModal
+        taskId={selectedOperationId}
+        isOpen={Boolean(selectedOperationId)}
+        onClose={() => setSelectedOperationId(null)}
+      />
+
+      {isMatrixModalOpen && (
         <ComparisonMatrixModule
           key={selectedMatrixId || 'new-matrix'}
-          isOpen={isMatrixDrawerOpen}
+          isOpen={isMatrixModalOpen}
           taskId={searchParams.get('taskId') || undefined}
           initialMatrix={selectedMatrix}
-          onClose={handleCloseEditor}
+          onClose={handleCloseMatrixEditor}
         />
       )}
 

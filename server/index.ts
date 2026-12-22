@@ -6,6 +6,7 @@ import { createApp, validateJwtSecret } from './app.js';
 import { getLdapConfig, syncLdapUsers } from './ldapService.js';
 import { processEmailQueue } from './smtpService.js';
 import { createScheduledBackup, gracefulCloseDatabase, runDatabaseMaintenance } from './maintenance.js';
+import { runBusinessAutomationSweep } from './slaScheduler.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -88,6 +89,16 @@ const maintenanceTimer = setInterval(() => {
 }, 24 * 60 * 60 * 1000);
 maintenanceTimer.unref();
 
+// Background scheduler: SLA business-hours escalation, third-party zombie alerts, KYC/COMEX/Budget alerts & SMTP digest (every 15 min)
+const businessAutomationTimer = setInterval(() => {
+  try {
+    runBusinessAutomationSweep(db, appInstance.sse);
+  } catch (err) {
+    console.error('[SMART-WATCHER] Erreur cycle automatisation métier :', err instanceof Error ? err.message : err);
+  }
+}, 15 * 60 * 1000);
+businessAutomationTimer.unref();
+
 const httpServer = appInstance.app.listen(PORT, () => {
   console.log(`Puma Server listening on port ${PORT}`);
 });
@@ -102,6 +113,7 @@ const shutdown = (signal: string) => {
   clearInterval(emailTimer);
   clearInterval(ldapSyncTimer);
   clearInterval(maintenanceTimer);
+  clearInterval(businessAutomationTimer);
   appInstance.sse.closeAll();
 
   const forceExitTimer = setTimeout(() => {

@@ -22,6 +22,16 @@ import {
   isObjectiveLockedTerminal
 } from '../../lib/workflowStateMachine';
 import { computeSequentialStepSchedule } from '../../lib/slaUtils';
+import {
+  buildFieldDiffAuditEntries,
+  hydrateAndPropagateObjective,
+  resolveStepCategory
+} from '../../lib/operationalUnitEngine';
+import {
+  normalizeDescription,
+  normalizeOperationTitle,
+  normalizeShortText
+} from '../../lib/textNormalization';
 import { NotificationSlice } from './createNotificationSlice';
 import { AuthSlice } from './createAuthSlice';
 import { DataSlice } from './createDataSlice';
@@ -29,7 +39,7 @@ import { UISlice } from './createUISlice';
 
 export interface ObjectiveSlice {
   objectives: Objective[];
-  addObjective: (objective: Objective) => Promise<void>;
+  addObjective: (objective: Objective) => Promise<boolean>;
   updateObjectiveStatus: (objectiveId: string, status: ObjectiveStatus) => Promise<boolean>;
   updateObjective: (objective: Objective) => Promise<boolean>;
   addAttachment: (objectiveId: string, attachment: Omit<ObjectiveAttachment, 'id'>) => Promise<void>;
@@ -159,6 +169,7 @@ export function generateDefaultWorkflowBlocks(
           const prev = grouped[grouped.length - 1];
           const mappedTask: WorkflowStep = {
             id: `task_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+            templateCode: tpl.code,
             title: step.title,
             description: step.description,
             category: step.category,
@@ -202,29 +213,31 @@ export function generateDefaultWorkflowBlocks(
   const isUrgent = params.priority === 'Urgent' || params.type.includes('Urgence') || params.type === 'Achat Urgent';
   const blocks: WorkflowBlock[] = [];
   const getTasksByCategory = (category: string) =>
-    taskConfigurations.filter((tc) => tc.category === category).map((tc) => tc.title);
+    taskConfigurations
+      .filter((tc) => !tc.isArchived && tc.category === category)
+      .map((tc) => tc.title);
 
   if (isUrgent) {
     blocks.push(
-      createBlockFromRules('ANALYSE ÉCLAIR', 'Analyse', ['Vérifier demande critique', 'Confirmer disponibilité stock immédiat'], rules, taskConfigurations)
+      createBlockFromRules('Demande', 'Analyse', ['Vérifier demande critique', 'Confirmer disponibilité stock immédiat'], rules, taskConfigurations)
     );
     blocks.push(
-      createBlockFromRules('CONSULTATION DIRECTE', 'Consultation', ['Contacter fournisseur historique', 'Valider prix flash'], rules, taskConfigurations)
+      createBlockFromRules('Sourcing', 'Consultation', ['Contacter fournisseur historique', 'Valider prix flash'], rules, taskConfigurations)
     );
     blocks.push(
-      createBlockFromRules('VALIDATION ACCÉLÉRÉE', 'Validation', ['Validation Manager (Priorité Haute)'], rules, taskConfigurations)
+      createBlockFromRules('Approbation', 'Validation', ['Validation Manager (Priorité Haute)'], rules, taskConfigurations)
     );
     blocks.push(
-      createBlockFromRules('EXÉCUTION IMMÉDIATE', 'Administratif', ['Émettre BC Urgent', 'Confirmer ramassage/livraison express'], rules, taskConfigurations)
+      createBlockFromRules('Contractualisation', 'Administratif', ['Émettre BC Urgent', 'Confirmer ramassage/livraison express'], rules, taskConfigurations)
     );
-    blocks.push(createBlockFromRules('CLÔTURE', 'Administratif', ['Archiver documents'], rules, taskConfigurations));
+    blocks.push(createBlockFromRules('Clôture', 'Administratif', ['Archiver documents'], rules, taskConfigurations));
   } else {
     blocks.push(
       createBlockFromRules(
-        'ANALYSE BESOIN',
+        'Demande',
         'Analyse',
-        getTasksByCategory('ANALYSE BESOIN').length > 0
-          ? getTasksByCategory('ANALYSE BESOIN')
+        getTasksByCategory('Demande').length > 0
+          ? getTasksByCategory('Demande').slice(0, 2)
           : ['Qualifier le besoin opérationnel', 'Vérifier budget et stock'],
         rules,
         taskConfigurations
@@ -234,10 +247,10 @@ export function generateDefaultWorkflowBlocks(
     if (params.type === 'Consultation Fournisseur' || params.type.includes('Achat')) {
       blocks.push(
         createBlockFromRules(
-          'CONSULTATION FOURNISSEURS',
+          'Sourcing',
           'Consultation',
-          getTasksByCategory('CONSULTATION FOURNISSEURS').length > 0
-            ? getTasksByCategory('CONSULTATION FOURNISSEURS')
+          getTasksByCategory('Sourcing').length > 0
+            ? getTasksByCategory('Sourcing').slice(0, 2)
             : ['Solliciter devis fournisseurs', 'Collecter offres techniques'],
           rules,
           taskConfigurations
@@ -245,10 +258,10 @@ export function generateDefaultWorkflowBlocks(
       );
       blocks.push(
         createBlockFromRules(
-          'ANALYSE OFFRES',
-          'Analyse',
-          getTasksByCategory('ANALYSE & COMPARAISON').length > 0
-            ? getTasksByCategory('ANALYSE & COMPARAISON')
+          'Décision',
+          'Négociation',
+          getTasksByCategory('Décision').length > 0
+            ? getTasksByCategory('Décision').slice(0, 1)
             : ['Comparer les offres (matrice)'],
           rules,
           taskConfigurations
@@ -256,58 +269,44 @@ export function generateDefaultWorkflowBlocks(
       );
     }
 
-    if (params.type === 'Achat Stratégique' || params.type === 'Achat Projet') {
-      blocks.push(
-        createBlockFromRules(
-          'NÉGOCIATION',
-          'Négociation',
-          getTasksByCategory('NÉGOCIATION').length > 0
-            ? getTasksByCategory('NÉGOCIATION')
-            : ['Négocier tarifs et délais'],
-          rules,
-          taskConfigurations
-        )
-      );
-    }
-
-    const validationTasks = ['Préparer dossier achat', 'Envoyer validation manager', 'Attendre approbation'];
+    const validationTasks = ['Validation Hiérarchique & Budgétaire'];
     if (params.quoteAmount && params.quoteAmount > rules.validationThresholdDZD) {
-      validationTasks.push(`Envoyer validation direction (> ${Math.round(rules.validationThresholdDZD / 1000)}k)`);
+      validationTasks.push(`Validation Direction (> ${Math.round(rules.validationThresholdDZD / 1000)}k)`);
     }
-    blocks.push(createBlockFromRules('VALIDATION', 'Validation', validationTasks, rules, taskConfigurations));
+    blocks.push(createBlockFromRules('Approbation', 'Validation', validationTasks, rules, taskConfigurations));
 
     blocks.push(
       createBlockFromRules(
-        'COMMANDE',
+        'Contractualisation',
         'Administratif',
-        getTasksByCategory('COMMANDE').length > 0 ? getTasksByCategory('COMMANDE') : ['Émettre bon de commande'],
+        ['Émettre bon de commande'],
         rules,
         taskConfigurations
       )
     );
     blocks.push(
       createBlockFromRules(
-        'LIVRAISON',
         'Logistique',
-        getTasksByCategory('SUIVI LIVRAISON').length > 0 ? getTasksByCategory('SUIVI LIVRAISON') : ['Suivre acheminement'],
+        'Logistique',
+        ['Réception & Contrôle Qualité / Quantité'],
         rules,
         taskConfigurations
       )
     );
     blocks.push(
       createBlockFromRules(
-        'RÉCEPTION',
-        'Contrôle',
-        getTasksByCategory('RÉCEPTION').length > 0 ? getTasksByCategory('RÉCEPTION') : ['Contrôle quantitatif & qualitatif'],
+        'Finance',
+        'Finance',
+        ['Contrôle Facture (3-Way Match) & Paiement'],
         rules,
         taskConfigurations
       )
     );
     blocks.push(
       createBlockFromRules(
-        'CLÔTURE',
+        'Clôture',
         'Administratif',
-        getTasksByCategory('CLÔTURE').length > 0 ? getTasksByCategory('CLÔTURE') : ['Archiver dossier'],
+        ['Archiver dossier'],
         rules,
         taskConfigurations
       )
@@ -354,14 +353,35 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
     const finalizedBlocks = scheduled.blocks;
     const totalSlaHours = scheduled.totalSlaHours;
 
-    const enrichedObjective = {
+    const govCfg = state.inputGovernance;
+    const normalizedTitle = normalizeOperationTitle(objective.title, govCfg).value;
+    const normalizedDescription = normalizeDescription(objective.description || '', govCfg).value;
+    const normalizedSupplier = objective.supplierName
+      ? normalizeShortText(objective.supplierName, govCfg, { stripTrailingPeriod: false }).value || undefined
+      : undefined;
+    const normalizedInitialComment = objective.initialComment
+      ? normalizeDescription(objective.initialComment, govCfg).value || undefined
+      : undefined;
+
+    const matchedTpl = objective.workflowTemplateId
+      ? state.workflowTemplates.find((t) => t.id === objective.workflowTemplateId)
+      : undefined;
+
+    const baseEnriched: Objective = {
       ...objective,
+      templateCode: objective.templateCode || matchedTpl?.code,
+      title: normalizedTitle,
+      description: normalizedDescription,
+      supplierName: normalizedSupplier,
+      initialComment: normalizedInitialComment,
       blocks: finalizedBlocks,
       workflow: flattenWorkflow(finalizedBlocks),
       totalSlaHours
     };
 
-    const risk = calculateObjectiveRisk(enrichedObjective as Objective);
+    const enrichedObjective = hydrateAndPropagateObjective(baseEnriched, state.workflowTemplates);
+
+    const risk = calculateObjectiveRisk(enrichedObjective);
 
     const newObjective = {
       ...enrichedObjective,
@@ -385,7 +405,26 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
     set((state) => ({
       objectives: [...state.objectives, newObjective as Objective]
     }));
-    await api.post('/tasks', newObjective).catch(console.error);
+    try {
+      const created = await api.post<Objective>('/tasks', newObjective);
+      if (created && typeof created === 'object' && 'id' in created && created.id) {
+        set((s) => ({
+          objectives: s.objectives.map((o) => (o.id === newObjective.id ? created : o))
+        }));
+      }
+      return true;
+    } catch (err) {
+      console.error('Rollback addObjective:', err);
+      set((s) => ({
+        objectives: s.objectives.filter((o) => o.id !== newObjective.id)
+      }));
+      get().showToast({
+        message: err instanceof Error ? err.message : 'Création refusée par le serveur.',
+        type: 'error',
+        durationMs: 6500
+      });
+      return false;
+    }
   },
 
   updateObjectiveStatus: async (objectiveId, status) => {
@@ -403,9 +442,10 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
       return false;
     }
 
+    const nowIso = new Date().toISOString();
     const auditEntry: AuditLogEntry = {
       id: `log_${Date.now()}`,
-      timestamp: new Date().toISOString(),
+      timestamp: nowIso,
       userId: state.currentUser?.id || 'system',
       userName: state.currentUser?.name || 'Système',
       action: 'CHANGEMENT_STATUT',
@@ -414,11 +454,29 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
       newValue: status
     };
 
-    // Optimistic update
+    // Optimistic update (stamp completedAt & Clôture.finalClosedAt when reaching Terminé)
     set((state) => ({
       objectives: state.objectives.map((o) => {
         if (o.id === objectiveId) {
-          const updated = { ...o, status, auditLog: [...o.auditLog, auditEntry] };
+          const nextBlocks =
+            status === 'Terminé'
+              ? (o.blocks || []).map((b) => ({
+                  ...b,
+                  tasks: (b.tasks || []).map((t) =>
+                    resolveStepCategory(t) === 'Clôture'
+                      ? { ...t, stepData: { ...(t.stepData || {}), finalClosedAt: t.stepData?.finalClosedAt || nowIso } }
+                      : t
+                  )
+                }))
+              : o.blocks;
+          const updated: Objective = {
+            ...o,
+            status,
+            ...(status === 'Terminé' ? { completedAt: o.completedAt || nowIso } : {}),
+            blocks: nextBlocks,
+            workflow: flattenWorkflow(nextBlocks),
+            auditLog: [...o.auditLog, auditEntry]
+          };
           const risk = calculateObjectiveRisk(updated);
           return { ...updated, riskScore: risk.score, riskLevel: risk.level };
         }
@@ -482,20 +540,62 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
       }
     }
 
-    const auditEntry: AuditLogEntry = {
-      id: `log_${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      userId: state.currentUser?.id || 'system',
-      userName: state.currentUser?.name || 'Système',
-      action: 'MISE_À_JOUR',
-      details: "Informations de l'opération modifiées"
+    const dueDateChanged = oldObjective.dueDate !== updatedObjective.dueDate;
+    const callerProvidedRescheduleAudit =
+      dueDateChanged &&
+      Array.isArray(updatedObjective.auditLog) &&
+      updatedObjective.auditLog.length > (oldObjective.auditLog || []).length &&
+      updatedObjective.auditLog[updatedObjective.auditLog.length - 1]?.action === 'REPLANIFICATION';
+
+    const formatAuditDay = (iso?: string) => {
+      if (!iso) return '—';
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime())
+        ? iso
+        : d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
     };
+
+    const actor = {
+      id: state.currentUser?.id || 'system',
+      name: state.currentUser?.name || 'Système'
+    };
+
+    const fieldDiffEntries = buildFieldDiffAuditEntries(oldObjective, updatedObjective, actor);
+
+    const extraAuditEntries: AuditLogEntry[] = callerProvidedRescheduleAudit
+      ? fieldDiffEntries
+      : dueDateChanged
+        ? [
+            {
+              id: `log_replan_${Date.now()}`,
+              timestamp: new Date().toISOString(),
+              userId: actor.id,
+              userName: actor.name,
+              action: 'REPLANIFICATION',
+              details: `Échéance replanifiée du ${formatAuditDay(oldObjective.dueDate)} au ${formatAuditDay(updatedObjective.dueDate)}`,
+              oldValue: oldObjective.dueDate,
+              newValue: updatedObjective.dueDate
+            },
+            ...fieldDiffEntries
+          ]
+        : fieldDiffEntries.length > 0
+          ? fieldDiffEntries
+          : [
+              {
+                id: `log_${Date.now()}`,
+                timestamp: new Date().toISOString(),
+                userId: actor.id,
+                userName: actor.name,
+                action: 'MISE_À_JOUR',
+                details: "Informations de l'opération modifiées"
+              }
+            ];
 
     // Recalculate workflow from blocks if blocks changed
     const finalObjective = {
       ...updatedObjective,
       workflow: flattenWorkflow(updatedObjective.blocks),
-      auditLog: [...(updatedObjective.auditLog || []), auditEntry]
+      auditLog: [...(updatedObjective.auditLog || []), ...extraAuditEntries]
     };
 
     const risk = calculateObjectiveRisk(finalObjective as Objective);
@@ -579,15 +679,34 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
       return false;
     }
 
+    const nowIso = new Date().toISOString();
+    const actorName = state.currentUser?.name || 'Opérateur';
+    let toggledTitle = '';
+    let nextChecked = false;
+
     const updatedBlocks = objective.blocks.map(block => ({
       ...block,
       tasks: block.tasks.map(task => {
         if (task.id === stepId) {
+          const nextMicros = task.microSteps.map((ms) => {
+            if (ms.id !== microStepId) return ms;
+            toggledTitle = ms.title;
+            nextChecked = !ms.isCompleted;
+            return {
+              ...ms,
+              isCompleted: nextChecked,
+              completedAt: nextChecked ? nowIso : undefined,
+              completedBy: nextChecked ? actorName : undefined
+            };
+          });
+          const nextStepStatus: StepStatus =
+            nextChecked && (task.status === 'Non démarré' || task.status === 'En attente')
+              ? 'En traitement'
+              : task.status;
           return {
             ...task,
-            microSteps: task.microSteps.map(ms => 
-              ms.id === microStepId ? { ...ms, isCompleted: !ms.isCompleted } : ms
-            )
+            status: nextStepStatus,
+            microSteps: nextMicros
           };
         }
         return task;
@@ -597,9 +716,9 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
     const allTasks = flattenWorkflow(updatedBlocks);
     const completedTasks = allTasks.filter(t => t.status === 'Validé').length;
     const totalTasks = allTasks.length;
-    
+
     let newStatus = objective.status;
-    if (newStatus === 'Nouveau' && completedTasks > 0) {
+    if (newStatus === 'Nouveau' && (completedTasks > 0 || nextChecked)) {
       newStatus = 'En cours';
     }
 
@@ -613,7 +732,18 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
       ...objective, 
       blocks: updatedBlocks,
       workflow: allTasks,
-      status: newStatus
+      status: newStatus,
+      auditLog: [
+        ...(objective.auditLog || []),
+        {
+          id: `log_ms_${Date.now()}`,
+          timestamp: nowIso,
+          userId: state.currentUser?.id || 'system',
+          userName: actorName,
+          action: 'CHECKLIST',
+          details: `${nextChecked ? 'Validé' : 'Décoché'} : « ${toggledTitle} » (${existingStep?.title || ''})`
+        }
+      ]
     };
 
     set((state) => ({
@@ -683,7 +813,20 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
       ...objective, 
       blocks: updatedBlocks,
       workflow: flattenWorkflow(updatedBlocks),
-      status: nextObjectiveStatus
+      status: nextObjectiveStatus,
+      auditLog: [
+        ...(objective.auditLog || []),
+        {
+          id: `log_block_${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          userId: state.currentUser?.id || 'system',
+          userName: state.currentUser?.name || 'Système',
+          action: reason ? 'BLOCAGE_ETAPE' : 'DEBLOCAGE_ETAPE',
+          details: reason
+            ? `Blocage « ${reason} » sur « ${existingStep?.title || stepId} »${comment ? ` — ${comment}` : ''}`
+            : `Blocage levé sur « ${existingStep?.title || stepId} »`
+        }
+      ]
     };
     
     set((state) => ({
@@ -1070,11 +1213,14 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
     const objective = state.objectives.find(o => o.id === taskId);
     if (!objective) return;
 
+    const normalizedContent = normalizeDescription(content, state.inputGovernance).value || content.trim();
+    if (!normalizedContent) return;
+
     const newComment = {
       id: `comm_${Date.now()}`,
       taskId,
       userId: state.currentUser?.id || 'system',
-      content,
+      content: normalizedContent,
       createdAt: new Date().toISOString(),
       stepId
     };

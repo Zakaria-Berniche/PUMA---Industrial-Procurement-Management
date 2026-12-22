@@ -9,8 +9,8 @@ Source de vérité visuelle et ergonomique pour l'ensemble des modules de PUMA (
 | **0 — Canvas** | `.liquid-canvas` (`--surface-canvas`) | Fond ambiant de l'application | Halos subtils émeraude/bleu très bas contraste (`#F2F5F9` / `#080C14`) |
 | **1 — Chrome** | `.liquid-chrome` (`--sidebar`, `--surface-glass`) | `Sidebar`, `Header`, barres collantes | `blur(24px) saturate(180%)` + filet spéculaire supérieur |
 | **2 — Surface** | `.liquid-glass`, `.liquid-surface` | Cartes KPI, tableaux, colonnes Kanban, panneaux Réglages | Verre givré équilibré garantissant WCAG AA ≥ 4.5:1 sur les données |
-| **3 — Surélevé** | `.liquid-glass-strong`, `.liquid-drawer` | Tiroirs latéraux, `NotificationsDropdown`, `GlobalSearch`, `SelectContent`, `InfoTooltip` | Verre dense `blur(28px-32px)` + ombre diffuse |
-| **4 — Focus** | Scrim `bg-black/45 dark:bg-black/65 backdrop-blur-md` | `ConfirmDialog`, `ForcePasswordChangeModal`, Visite Guidée Spotlight | Isolation nette du point focal unique |
+| **3 — Surélevé** | `.liquid-glass-strong`, `.liquid-modal` | Modales centrées & XL / Full-Screen (`Modal`, `OperationDetailsModal`, `NewTaskModal`), `NotificationsDropdown`, `GlobalSearch`, `SelectContent`, `InfoTooltip` | Verre dense `blur(28px-32px)` + ombre profonde `--shadow-modal` |
+| **4 — Focus** | `.liquid-scrim` (`rgba(11,18,32,0.56)` + `blur(14px)`), `.liquid-scrim-strong` | Arrière-plan flouté et assombri de toutes les modales XL, `ConfirmDialog`, `ForcePasswordChangeModal`, `HelpCenterModal` et Visite Guidée Spotlight | Isolation nette du point focal unique sur thème clair |
 
 ## 2. Typographie, Contraste & Sécurité CSP
 
@@ -29,4 +29,17 @@ Source de vérité visuelle et ergonomique pour l'ensemble des modules de PUMA (
 - Point d'entrée unique et constant dans le `Header` (`? Aide`, raccourci `Shift + ?`) conformément à WCAG 2.2 (*Consistent Help*).
 - **Niveau 1 — Visite guidée Spotlight** : proposée discrètement à la 1re visite d'une page (mémorisée dans `localStorage`, toujours ignorable via *Passer* / `Échap`), relançable à tout moment depuis `? Aide`.
 - **Niveau 2 — Mode Découverte (« Cliquez pour comprendre »)** : synchronisé avec `isLearningMode`, met en évidence les pastilles `InfoTooltip` bleues sur l'écran actif.
-- **Niveau 3 — Centre de guides rapides (`HelpCenterDrawer`)** : tiroir Liquid Glass contextuel par page avec recherche instantanée, fiches pratiques et raccourcis clavier.
+- **Niveau 3 — Centre de guides rapides (`HelpCenterModal`)** : XL Modal Liquid Glass 2 colonnes contextuelle par page (`z-[125]`) avec recherche instantanée, fiches pratiques et raccourcis clavier.
+
+## 4. Loi Permanente — Modales XL & Tiroirs Intelligents (`SmartDrawer`)
+
+Référence normative complète dans [AGENTS.md](../../AGENTS.md). Toute modale XL ou vue dense doit respecter :
+
+1. **Dernière information valide uniquement** : aucun historique brut, détail secondaire ni état vide affiché dès l'ouverture ; chaque bloc passe par `<SmartDrawer>` affichant uniquement `title`, `lastStep` et `updatedAt` sur sa ligne fermée.
+2. **3 états pilotés par la donnée** :
+   - **Dormant** (`!hasChange && !hasAlert`) : fermé, compact (`36px–40px`), `text-xs`, `text-slate-400`, `opacity-70`, aucun gras.
+   - **Actif** (`hasChange`) : fermé par défaut, `lastStep` contrasté (`text-sm`, `text-[var(--foreground)]`, `font-medium`), badge discret `Nouveau` / `Voir tout (N)`.
+   - **Critique** (`hasAlert`) : ouvert automatiquement ou remonté en tête avec filet coloré discret.
+3. **Un seul tiroir lourd (`heavy`) ouvert à la fois** via `<SmartDrawerGroup>`, accompagné de `<SmartDrawerToolbar>` (`Tout replier` / `Déplier actifs`).
+4. **Rendu paresseux + marquage « vu »** : ouvrir un tiroir charge `children` et persiste `seenKey → changeFingerprint` dans `seenDrawerVersions` afin qu'il redevienne compact au chargement suivant si rien n'a changé.
+5. **Header fixe minimal** : titre, actions globales/export, aide et `X` — zéro duplication dans les tiroirs.

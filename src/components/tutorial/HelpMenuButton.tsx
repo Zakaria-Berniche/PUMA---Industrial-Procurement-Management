@@ -10,9 +10,9 @@ import { PAGE_TOURS, resolvePageKey } from './tutorialData';
  * Always visible at top-right with highest layer priority (z-[120]) for:
  *  1) Interactive Spotlight Tour for the active page
  *  2) Mode Découverte ("Cliquez pour comprendre" — highlights clickable InfoTooltips)
- *  3) Help Center Drawer ("Comment ça marche ?", z-[125])
+ *  3) Help Center XL Modal ("Comment ça marche ?", z-[125])
  */
-export function HelpMenuButton() {
+export function HelpMenuButton({ hideSpacer = false }: { hideSpacer?: boolean } = {}) {
   const location = useLocation();
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -21,7 +21,7 @@ export function HelpMenuButton() {
     isLearningMode,
     toggleLearningMode,
     startTour,
-    setHelpDrawerOpen,
+    setHelpModalOpen,
     resetAllTours
   } = useStore();
 
@@ -169,7 +169,7 @@ export function HelpMenuButton() {
               role="menuitem"
               onClick={() => {
                 setIsOpen(false);
-                setHelpDrawerOpen(true);
+                setHelpModalOpen(true);
               }}
               className="flex w-full cursor-pointer items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-[var(--surface-subtle)]"
             >
@@ -206,8 +206,8 @@ export function HelpMenuButton() {
 
   return (
     <>
-      {/* Exact spacer preserving Header right-side alignment while the live Help trigger stays portaled above all drawers */}
-      <div className="h-10 w-[84px] shrink-0" aria-hidden="true" />
+      {/* Exact spacer preserving Header right-side alignment while the live Help trigger stays portaled above all modals */}
+      {!hideSpacer && <div className="h-10 w-[84px] shrink-0" aria-hidden="true" />}
       {typeof document !== 'undefined' ? createPortal(floatingHelp, document.body) : floatingHelp}
     </>
   );

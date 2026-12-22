@@ -14,11 +14,12 @@ import {
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import type { WorkflowScope, WorkflowTemplate } from '../types';
-import { Drawer } from './ui/Drawer';
+import { Modal } from './ui/Modal';
+import { SmartDrawer, SmartDrawerGroup, SmartDrawerToolbar } from './ui/SmartDrawer';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
 
-interface TemplateLibraryDrawerProps {
+interface TemplateLibraryModalProps {
   isOpen: boolean;
   onClose: () => void;
   templates: WorkflowTemplate[];
@@ -49,14 +50,14 @@ function getScopeBadgeVariant(scope?: WorkflowScope): 'default' | 'success' | 'w
   return 'secondary';
 }
 
-export function TemplateLibraryDrawer({
+export function TemplateLibraryModal({
   isOpen,
   onClose,
   templates,
   selectedTemplateId,
   startDateIso,
   onSelectTemplate
-}: TemplateLibraryDrawerProps) {
+}: TemplateLibraryModalProps) {
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('ALL');
   const [search, setSearch] = useState('');
   const [previewId, setPreviewId] = useState<string | null>(selectedTemplateId || null);
@@ -130,11 +131,12 @@ export function TemplateLibraryDrawer({
   }, [activePreview]);
 
   return (
-    <Drawer
+    <Modal
       isOpen={isOpen}
       onClose={onClose}
-      size="2xl"
+      size="full"
       zIndexClass="z-[90]"
+      testId="template-library-modal"
       headerLeft={
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500/14 text-emerald-600">
           <BookCopy className="h-5 w-5" aria-hidden="true" />
@@ -172,7 +174,7 @@ export function TemplateLibraryDrawer({
       }
     >
       {/* Top Filter & Search Bar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-5 py-3">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-6 py-3">
         <div className="liquid-pill inline-flex flex-wrap rounded-xl p-1" role="group" aria-label="Filtrer par périmètre">
           {SCOPE_OPTIONS.map((opt) => (
             <button
@@ -191,7 +193,7 @@ export function TemplateLibraryDrawer({
           ))}
         </div>
 
-        <div className="relative w-full sm:w-64">
+        <div className="relative w-72">
           <Search
             className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
             aria-hidden="true"
@@ -208,9 +210,9 @@ export function TemplateLibraryDrawer({
       </div>
 
       {/* Master-Detail Split Body */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-[var(--surface-hairline)] overflow-hidden lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+      <div className="grid min-h-0 flex-1 grid-cols-12 divide-x divide-[var(--surface-hairline)] overflow-hidden">
         {/* Left List of Models */}
-        <div className="overflow-y-auto p-4 custom-scrollbar lg:col-span-5">
+        <div className="col-span-5 overflow-y-auto p-4 custom-scrollbar">
           {filteredTemplates.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[var(--surface-hairline-strong)] py-12 text-center text-xs text-slate-400">
               Aucun modèle ne correspond à votre filtre.
@@ -272,99 +274,118 @@ export function TemplateLibraryDrawer({
           )}
         </div>
 
-        {/* Right Detailed Preview of Units, SLA & Checklists */}
-        <div className="overflow-y-auto bg-[var(--surface-subtle)]/40 p-5 custom-scrollbar lg:col-span-7">
+        {/* Right Detailed Preview of Units, SLA & Checklists (State-Driven SmartDrawers) */}
+        <div className="col-span-7 flex min-h-0 flex-col overflow-hidden bg-[var(--surface-subtle)]/40">
           {!activePreview ? (
-            <div className="flex h-full items-center justify-center text-sm text-slate-400">
+            <div className="flex h-full items-center justify-center p-5 text-sm text-slate-400">
               Choisissez un modèle dans la liste de gauche pour voir ses unités opérationnelles.
             </div>
           ) : (
-            <div className="space-y-4">
-              <div className="liquid-glass rounded-2xl p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  {activePreview.code && (
-                    <Badge variant="outline" className="font-mono text-[11px]">
-                      {activePreview.code}
-                    </Badge>
-                  )}
-                  {activePreview.scope && (
-                    <Badge variant={getScopeBadgeVariant(activePreview.scope)}>{activePreview.scope}</Badge>
-                  )}
-                  <Badge variant="secondary" className="tabular-nums">
-                    <Clock className="mr-1 h-3 w-3" aria-hidden="true" />
+            <SmartDrawerGroup
+              key={activePreview.id}
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
+              <SmartDrawerToolbar
+                leftSlot={
+                  <span className="truncate text-[11px] font-medium text-slate-300 tabular-nums">
+                    {activePreview.code || activePreview.name} · {previewUnitsWithSchedule.length} unités ·{' '}
                     {formatSlaDays(activeTotalSla)}
-                  </Badge>
-                </div>
-                <h3 className="mt-2 text-base font-semibold text-slate-50">{activePreview.name}</h3>
-                <p className="mt-1 text-xs leading-relaxed text-slate-400">{activePreview.description}</p>
-              </div>
+                  </span>
+                }
+              />
 
-              <div className="space-y-3">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Séquence des unités opérationnelles ({previewUnitsWithSchedule.length})
-                </p>
-
-                {previewUnitsWithSchedule.map((unit) => (
-                  <div key={unit.id} className="liquid-surface rounded-2xl p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="flex items-start gap-2.5">
-                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500/14 text-xs font-bold text-emerald-700 tabular-nums">
-                          {unit.displayOrder}
-                        </span>
-                        <div className="min-w-0">
-                          <h4 className="text-sm font-semibold text-slate-50">{unit.title}</h4>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                            {unit.category && (
-                              <Badge variant="secondary" className="text-[10px]">
-                                {unit.category}
-                              </Badge>
-                            )}
-                            {unit.serviceRole && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-medium text-blue-700">
-                                <Briefcase className="h-2.5 w-2.5" aria-hidden="true" />
-                                {unit.serviceRole}
-                              </span>
-                            )}
-                            {unit.customType && (
-                              <span className="rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 text-[10px] font-medium text-slate-400">
-                                {unit.customType}
-                              </span>
-                            )}
-                            {unit.isValidationRequired && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 px-2 py-0.5 text-[10px] font-medium text-amber-700">
-                                <ShieldCheck className="h-2.5 w-2.5" aria-hidden="true" />
-                                Validation
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="shrink-0 text-right tabular-nums">
-                        <p className="text-xs font-semibold text-emerald-700">{unit.slaHours}h SLA</p>
-                        <p className="text-[10px] text-slate-400">
-                          Éch. {format(unit.computedDueDate, 'dd MMM · HH:mm', { locale: fr })}
-                        </p>
-                      </div>
-                    </div>
-
-                    {unit.microSteps && unit.microSteps.length > 0 && (
-                      <ul className="mt-3 space-y-1.5 border-t border-[var(--surface-hairline)] pt-2.5">
-                        {unit.microSteps.map((ms, mIdx) => (
-                          <li key={mIdx} className="flex items-start gap-2 text-xs text-slate-300">
-                            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500/70" aria-hidden="true" />
-                            <span>{ms}</span>
-                          </li>
-                        ))}
-                      </ul>
+              <div className="flex-1 space-y-3 overflow-y-auto p-5 custom-scrollbar">
+                <div className="liquid-glass rounded-2xl p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activePreview.code && (
+                      <Badge variant="outline" className="font-mono text-[11px]">
+                        {activePreview.code}
+                      </Badge>
                     )}
+                    {activePreview.scope && (
+                      <Badge variant={getScopeBadgeVariant(activePreview.scope)}>{activePreview.scope}</Badge>
+                    )}
+                    <Badge variant="secondary" className="tabular-nums">
+                      <Clock className="mr-1 h-3 w-3" aria-hidden="true" />
+                      {formatSlaDays(activeTotalSla)}
+                    </Badge>
                   </div>
-                ))}
+                  <h3 className="mt-2 text-base font-semibold text-slate-50">{activePreview.name}</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-400">{activePreview.description}</p>
+                </div>
+
+                <div className="space-y-2">
+                  {previewUnitsWithSchedule.map((unit) => {
+                    const microCount = unit.microSteps?.length || 0;
+                    const unitMetaSummary = [
+                      unit.category,
+                      unit.serviceRole,
+                      `${unit.slaHours}h SLA`
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+
+                    return (
+                      <SmartDrawer
+                        key={unit.id}
+                        id={`tpl-unit-${unit.id}`}
+                        title={unit.title}
+                        icon={<span className="text-[11px] font-bold tabular-nums">{unit.displayOrder}</span>}
+                        hasChange={microCount > 0 || Boolean(unit.isValidationRequired)}
+                        lastStep={unitMetaSummary}
+                        updatedAt={format(unit.computedDueDate, 'dd MMM · HH:mm', { locale: fr })}
+                        totalItems={microCount}
+                        bodyClassName="space-y-3 p-4"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {unit.category && (
+                            <Badge variant="secondary" className="text-[10px]">
+                              {unit.category}
+                            </Badge>
+                          )}
+                          {unit.serviceRole && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-medium text-blue-700">
+                              <Briefcase className="h-2.5 w-2.5" aria-hidden="true" />
+                              {unit.serviceRole}
+                            </span>
+                          )}
+                          {unit.customType && (
+                            <span className="rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 text-[10px] font-medium text-slate-400">
+                              {unit.customType}
+                            </span>
+                          )}
+                          {unit.isValidationRequired && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 px-2 py-0.5 text-[10px] font-medium text-amber-700">
+                              <ShieldCheck className="h-2.5 w-2.5" aria-hidden="true" />
+                              Validation requise
+                            </span>
+                          )}
+                          <span className="ml-auto text-xs font-semibold text-emerald-700 tabular-nums">
+                            {unit.slaHours}h SLA · Éch. {format(unit.computedDueDate, 'dd MMM · HH:mm', { locale: fr })}
+                          </span>
+                        </div>
+
+                        {unit.microSteps && unit.microSteps.length > 0 ? (
+                          <ul className="space-y-1.5 border-t border-[var(--surface-hairline)] pt-2.5">
+                            {unit.microSteps.map((ms, mIdx) => (
+                              <li key={mIdx} className="flex items-start gap-2 text-xs text-slate-300">
+                                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500/70" aria-hidden="true" />
+                                <span>{ms}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="text-xs text-slate-400">Aucune micro-étape prédéfinie pour cette unité.</p>
+                        )}
+                      </SmartDrawer>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            </SmartDrawerGroup>
           )}
         </div>
       </div>
-    </Drawer>
+    </Modal>
   );
 }

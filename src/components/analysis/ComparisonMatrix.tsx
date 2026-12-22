@@ -8,8 +8,10 @@ import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
-import { Drawer } from '../ui/Drawer';
+import { Modal } from '../ui/Modal';
+import { SmartDrawer, SmartDrawerGroup, SmartDrawerToolbar } from '../ui/SmartDrawer';
 import { presentPdf } from '../../lib/pdfUtils';
+import { normalizeShortText } from '../../lib/textNormalization';
 
 interface ComparisonMatrixProps {
   isOpen?: boolean;
@@ -32,6 +34,7 @@ export function ComparisonMatrixModule({ isOpen = true, taskId: initialTaskId, i
     reportConfig,
     currentUser,
     hasPermission,
+    inputGovernance,
     showToast
   } = useStore();
   const [searchParams] = useSearchParams();
@@ -208,10 +211,11 @@ export function ComparisonMatrixModule({ isOpen = true, taskId: initialTaskId, i
   };
 
   return (
-    <Drawer
+    <Modal
       isOpen={isOpen}
       onClose={onClose}
-      size="2xl"
+      size="full"
+      testId="comparison-matrix-modal"
       headerLeft={
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-blue-500/12 text-blue-600">
           <BarChart3 className="h-5 w-5" aria-hidden="true" />
@@ -226,30 +230,50 @@ export function ComparisonMatrixModule({ isOpen = true, taskId: initialTaskId, i
             title="Nom du produit ou service"
             placeholder="Objet / produit comparé…"
             onChange={(e) => setMatrix({ ...matrix, productName: e.target.value })}
+            onBlur={(e) => {
+              const res = normalizeShortText(e.target.value, inputGovernance, { stripTrailingPeriod: true });
+              if (res.changed) setMatrix((prev) => ({ ...prev, productName: res.value }));
+            }}
             className="liquid-input h-8 w-56 rounded-lg px-2.5 text-xs placeholder:text-slate-400"
           />
         </span>
       }
-      bodyClassName="p-5 sm:p-6 space-y-6"
-      footer={
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
+      headerRight={
+        <div className="flex items-center gap-2">
           <Button type="button" variant="outline" size="sm" onClick={exportPDF}>
             <Download className="h-4 w-4" aria-hidden="true" /> Ouvrir PDF
           </Button>
           <Button type="button" size="sm" onClick={handleSave}>
-            <Save className="h-4 w-4" aria-hidden="true" /> Enregistrer la matrice
+            <Save className="h-4 w-4" aria-hidden="true" /> Enregistrer
           </Button>
         </div>
       }
+      bodyClassName="flex flex-col p-0 overflow-hidden"
     >
-      <div className="mx-auto space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-500/15 text-xs font-bold text-blue-600">
-                  1
-                </span>
-                <h3 className="text-sm font-semibold text-slate-100">Tableau comparatif pondéré</h3>
-              </div>
+      <SmartDrawerGroup className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <SmartDrawerToolbar />
+
+        <div className="flex-1 space-y-3 overflow-y-auto p-6 custom-scrollbar">
+          {/* 1. Heavy Comparison Table SmartDrawer */}
+          <SmartDrawer
+            id="matrix-table"
+            title="Tableau comparatif pondéré"
+            icon={<BarChart3 className="h-3.5 w-3.5" />}
+            heavy
+            hasChange
+            defaultOpen={!initialMatrix}
+            lastStep={
+              winnerOption && winnerOption.score > 0
+                ? `En tête : ${winnerOption.name} (${winnerOption.score}%)`
+                : `${matrixWithScores.options.length} options · ${matrix.criteria.length} critères`
+            }
+            updatedAt={matrix.updatedAt}
+            totalItems={matrixWithScores.options.length}
+            seenKey={`matrix:${matrix.id}:table`}
+            changeFingerprint={`${matrix.updatedAt}:${matrixWithScores.options.length}:${winnerOption?.score || 0}`}
+            bodyClassName="space-y-4 p-4"
+          >
+            <div className="flex flex-wrap items-center justify-end gap-3">
               <Button
                 type="button"
                 variant="outline"
@@ -370,85 +394,104 @@ export function ComparisonMatrixModule({ isOpen = true, taskId: initialTaskId, i
                 </tbody>
               </table>
             </div>
+          </SmartDrawer>
 
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-              <div className="liquid-glass rounded-2xl p-5">
-                <h4 className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  <Info className="h-4 w-4 text-blue-500" aria-hidden="true" /> Classement pondéré
-                </h4>
-                <div className="space-y-3">
-                  {[...matrixWithScores.options]
-                    .sort((a, b) => b.score - a.score)
-                    .map((opt, i) => (
+          {/* 2. Weighted Ranking SmartDrawer */}
+          <SmartDrawer
+            id="matrix-ranking"
+            title="Classement pondéré"
+            icon={<Info className="h-3.5 w-3.5" />}
+            hasChange={Boolean(winnerOption && winnerOption.score > 0)}
+            lastStep={
+              winnerOption && winnerOption.score > 0
+                ? `#1 ${winnerOption.name} — ${winnerOption.score}%`
+                : 'En attente de saisie chiffrée'
+            }
+            updatedAt={matrix.updatedAt}
+            totalItems={matrixWithScores.options.length}
+            seenKey={`matrix:${matrix.id}:ranking`}
+            changeFingerprint={`${winnerOption?.id || ''}:${winnerOption?.score || 0}`}
+            bodyClassName="space-y-3 p-4"
+          >
+            {[...matrixWithScores.options]
+              .sort((a, b) => b.score - a.score)
+              .map((opt, i) => (
+                <div
+                  key={opt.id}
+                  className="liquid-surface flex items-center justify-between rounded-xl px-4 py-3"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--surface-glass-strong)] text-xs font-bold text-slate-300 tabular-nums">
+                      #{i + 1}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-100">{opt.name}</span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="h-1.5 w-20 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
                       <div
-                        key={opt.id}
-                        className="liquid-surface flex items-center justify-between rounded-xl px-4 py-3"
-                      >
-                        <div className="flex items-center gap-3">
-                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--surface-glass-strong)] text-xs font-bold text-slate-300 tabular-nums">
-                            #{i + 1}
-                          </span>
-                          <span className="text-xs font-semibold text-slate-100">{opt.name}</span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <div className="h-1.5 w-20 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
-                            <div
-                              className={`h-full rounded-full bg-emerald-500 transition-all w-p-${snapPct(opt.score)}`}
-                            />
-                          </div>
-                          <span className="text-xs font-semibold text-slate-200 tabular-nums">{opt.score}%</span>
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              </div>
-
-              <div className="liquid-glass rounded-2xl p-5">
-                <h4 className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  <Lightbulb className="h-4 w-4 text-amber-500" aria-hidden="true" /> Aide à la décision
-                </h4>
-                <div className="space-y-3 text-xs leading-relaxed text-slate-300">
-                  <p>
-                    Le moteur compare les valeurs saisies et calcule automatiquement un score pondéré sur 100 %. Plus le
-                    score est élevé, plus l’option est alignée avec vos critères.
-                  </p>
-                  <ul className="space-y-2">
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
-                      Comparaison objective sur données chiffrées réelles.
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
-                      Pondération centralisée définie dans les paramètres d’analyse.
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
-                      Export PDF prêt pour archivage et validation direction.
-                    </li>
-                  </ul>
-                  {linkedTask && winnerOption && winnerOption.score > 0 && canEditTask && (
-                    <div className="mt-4 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3.5">
-                      <p className="text-xs font-semibold text-emerald-700">
-                        Meilleure offre : {winnerOption.name} ({winnerOption.score}%)
-                        {detectedWinnerPrice
-                          ? ` · ${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(detectedWinnerPrice)} ${linkedTask.currency || 'DZD'}`
-                          : ''}
-                      </p>
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={handleApplyWinnerToObjective}
-                        className="mt-2.5 w-full"
-                      >
-                        <Award className="h-3.5 w-3.5" aria-hidden="true" />
-                        Appliquer le gagnant à l’opération
-                      </Button>
+                        className={`h-full rounded-full bg-emerald-500 transition-all w-p-${snapPct(opt.score)}`}
+                      />
                     </div>
-                  )}
+                    <span className="text-xs font-semibold text-slate-200 tabular-nums">{opt.score}%</span>
+                  </div>
                 </div>
+              ))}
+          </SmartDrawer>
+
+          {/* 3. Decision Aid & Apply Winner SmartDrawer */}
+          <SmartDrawer
+            id="matrix-decision"
+            title="Aide à la décision & Application"
+            icon={<Lightbulb className="h-3.5 w-3.5" />}
+            hasAlert={Boolean(linkedTask && winnerOption && winnerOption.score > 0 && canEditTask)}
+            alertLabel="Gagnant prêt"
+            lastStep={
+              linkedTask && winnerOption && winnerOption.score > 0
+                ? `Meilleure offre : ${winnerOption.name} (${winnerOption.score}%)`
+                : 'Pondération centralisée et export direction'
+            }
+            bodyClassName="space-y-3 p-4 text-xs leading-relaxed text-slate-300"
+          >
+            <p>
+              Le moteur compare les valeurs saisies et calcule automatiquement un score pondéré sur 100 %. Plus le
+              score est élevé, plus l’option est alignée avec vos critères.
+            </p>
+            <ul className="space-y-2">
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
+                Comparaison objective sur données chiffrées réelles.
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
+                Pondération centralisée définie dans les paramètres d’analyse.
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
+                Export PDF prêt pour archivage et validation direction.
+              </li>
+            </ul>
+            {linkedTask && winnerOption && winnerOption.score > 0 && canEditTask && (
+              <div className="mt-4 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3.5">
+                <p className="text-xs font-semibold text-emerald-700">
+                  Meilleure offre : {winnerOption.name} ({winnerOption.score}%)
+                  {detectedWinnerPrice
+                    ? ` · ${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(detectedWinnerPrice)} ${linkedTask.currency || 'DZD'}`
+                    : ''}
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleApplyWinnerToObjective}
+                  className="mt-2.5 w-full"
+                >
+                  <Award className="h-3.5 w-3.5" aria-hidden="true" />
+                  Appliquer le gagnant à l’opération
+                </Button>
               </div>
-            </div>
-      </div>
-    </Drawer>
+            )}
+          </SmartDrawer>
+        </div>
+      </SmartDrawerGroup>
+    </Modal>
   );
 }

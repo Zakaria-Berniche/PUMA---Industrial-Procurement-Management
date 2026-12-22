@@ -8,6 +8,7 @@ import { NotificationSlice, createNotificationSlice } from './slices/createNotif
 import { PermissionsSlice, createPermissionsSlice } from './slices/createPermissionsSlice';
 import { AnalysisSlice, createAnalysisSlice, AnalysisSettings } from './slices/createAnalysisSlice';
 import { UISlice, createUISlice } from './slices/createUISlice';
+import { BusinessSlice, createBusinessSlice, type ErpStatusSummary } from './slices/createBusinessSlice';
 import {
   User,
   Site,
@@ -17,9 +18,26 @@ import {
   Notification,
   GlobalRules,
   ReportConfig,
-  ComparisonMatrix
+  ComparisonMatrix,
+  InputGovernanceConfig,
+  BusinessRulesConfig,
+  SupplierGovernanceConfig,
+  ComexConfig,
+  BudgetMatchConfig,
+  Supplier,
+  BudgetEnvelope,
+  FrameworkContract,
+  NeedRequest,
+  InterimDelegation
 } from '../types';
 import { api } from '../lib/api';
+import { resolveInputGovernanceConfig } from '../lib/textNormalization';
+import {
+  resolveBudgetMatchClient,
+  resolveBusinessRulesClient,
+  resolveComexConfigClient,
+  resolveSupplierGovernanceClient
+} from '../lib/businessLogic';
 
 type AppState = AuthSlice &
   DataSlice &
@@ -27,7 +45,8 @@ type AppState = AuthSlice &
   NotificationSlice &
   PermissionsSlice &
   AnalysisSlice &
-  UISlice & {
+  UISlice &
+  BusinessSlice & {
     initializeStore: () => Promise<void>;
   };
 
@@ -62,6 +81,10 @@ export function mergePersistedState(persistedState: unknown, currentState: AppSt
     seenTours: Array.isArray(persisted.seenTours)
       ? persisted.seenTours.filter((item): item is string => typeof item === 'string')
       : currentState.seenTours,
+    seenDrawerVersions:
+      persisted.seenDrawerVersions && typeof persisted.seenDrawerVersions === 'object'
+        ? (persisted.seenDrawerVersions as Record<string, string>)
+        : currentState.seenDrawerVersions,
     sidebarCollapsed:
       typeof persisted.sidebarCollapsed === 'boolean'
         ? persisted.sidebarCollapsed
@@ -85,6 +108,7 @@ export const useStore = create<AppState>()(
       ...createPermissionsSlice(...a),
       ...createAnalysisSlice(...a),
       ...createUISlice(...a),
+      ...createBusinessSlice(...a),
       initializeStore: async () => {
         const shouldShowSkeleton = (a[1]().objectives || []).length === 0;
         if (shouldShowSkeleton) {
@@ -108,7 +132,18 @@ export const useStore = create<AppState>()(
             globalRules,
             reportConfig,
             matrices,
-            analysisSettings
+            analysisSettings,
+            inputGovernance,
+            businessRulesConfig,
+            supplierGovernanceConfig,
+            comexConfig,
+            budgetMatchConfig,
+            erpStatus,
+            suppliers,
+            budgets,
+            frameworkContracts,
+            needRequests,
+            delegations
           ] = await Promise.all([
             api.get<User[]>('/users').catch(() => []),
             api.get<Site[]>(sitesEndpoint).catch(() => []),
@@ -120,7 +155,18 @@ export const useStore = create<AppState>()(
             api.get<GlobalRules>('/settings/global_rules').catch(() => null),
             api.get<ReportConfig>('/settings/report_config').catch(() => null),
             api.get<ComparisonMatrix[]>('/comparison_matrices').catch(() => []),
-            api.get<AnalysisSettings>('/settings/analysis_settings').catch(() => null)
+            api.get<AnalysisSettings>('/settings/analysis_settings').catch(() => null),
+            api.get<InputGovernanceConfig>('/settings/input_governance').catch(() => null),
+            api.get<BusinessRulesConfig>('/settings/business_rules_config').catch(() => null),
+            api.get<SupplierGovernanceConfig>('/settings/supplier_governance_config').catch(() => null),
+            api.get<ComexConfig>('/settings/comex_config').catch(() => null),
+            api.get<BudgetMatchConfig>('/settings/budget_match_config').catch(() => null),
+            api.get<ErpStatusSummary>('/erp/status').catch(() => null),
+            api.get<Supplier[]>('/suppliers').catch(() => []),
+            api.get<BudgetEnvelope[]>('/budgets').catch(() => []),
+            api.get<FrameworkContract[]>('/framework_contracts').catch(() => []),
+            api.get<NeedRequest[]>('/need_requests').catch(() => []),
+            api.get<InterimDelegation[]>('/delegations').catch(() => [])
           ]);
 
           a[0]({
@@ -135,6 +181,25 @@ export const useStore = create<AppState>()(
             reportConfig: reportConfig || a[1]().reportConfig,
             comparisonMatrices: matrices || [],
             analysisSettings: analysisSettings || a[1]().analysisSettings,
+            inputGovernance: inputGovernance
+              ? resolveInputGovernanceConfig(inputGovernance)
+              : a[1]().inputGovernance,
+            businessRulesConfig: businessRulesConfig
+              ? resolveBusinessRulesClient(businessRulesConfig)
+              : a[1]().businessRulesConfig,
+            supplierGovernanceConfig: supplierGovernanceConfig
+              ? resolveSupplierGovernanceClient(supplierGovernanceConfig)
+              : a[1]().supplierGovernanceConfig,
+            comexConfig: comexConfig ? resolveComexConfigClient(comexConfig) : a[1]().comexConfig,
+            budgetMatchConfig: budgetMatchConfig
+              ? resolveBudgetMatchClient(budgetMatchConfig)
+              : a[1]().budgetMatchConfig,
+            erpStatus: erpStatus || a[1]().erpStatus,
+            suppliers: suppliers || [],
+            budgets: budgets || [],
+            frameworkContracts: frameworkContracts || [],
+            needRequests: needRequests || [],
+            delegations: delegations || [],
             ...(currentUser?.dashboardWidgetOrder
               ? { dashboardWidgetOrder: currentUser.dashboardWidgetOrder }
               : {})
@@ -168,6 +233,7 @@ export const useStore = create<AppState>()(
         dashboardPeriod: state.dashboardPeriod,
         dashboardWidgetOrder: state.dashboardWidgetOrder,
         seenTours: state.seenTours,
+        seenDrawerVersions: state.seenDrawerVersions,
         sidebarCollapsed: state.sidebarCollapsed
       })
     }

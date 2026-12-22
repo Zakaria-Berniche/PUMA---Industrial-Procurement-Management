@@ -1,44 +1,24 @@
 import React from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import {
-  Sparkles,
-  X,
-  LayoutDashboard,
-  CheckSquare,
-  KanbanSquare,
-  Calendar as CalendarIcon,
-  Menu
-} from 'lucide-react';
+import { Outlet, useLocation } from 'react-router-dom';
+import { Sparkles, X } from 'lucide-react';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { useStore } from '../../store/useStore';
 import { cn } from '../../lib/utils';
-import type { PermissionAction } from '../../types';
-
-const MOBILE_BOTTOM_TABS: Array<{
-  path: string;
-  label: string;
-  icon: React.ElementType;
-  permission: PermissionAction;
-}> = [
-  { path: '/', label: 'Accueil', icon: LayoutDashboard, permission: 'modules.dashboard' },
-  { path: '/tasks', label: 'Opérations', icon: CheckSquare, permission: 'modules.tasks' },
-  { path: '/kanban', label: 'Kanban', icon: KanbanSquare, permission: 'modules.kanban' },
-  { path: '/calendar', label: 'Calendrier', icon: CalendarIcon, permission: 'modules.calendar' }
-];
 
 export function Layout() {
   const location = useLocation();
-  const {
-    currentUser,
-    hasPermission,
-    isLearningMode,
-    toggleLearningMode,
-    setMobileMenuOpen
-  } = useStore();
+  const { isLearningMode, toggleLearningMode } = useStore();
 
-  const visibleMobileTabs = MOBILE_BOTTOM_TABS.filter((t) => hasPermission(currentUser, t.permission));
-  const isDashboardCockpit = location.pathname === '/' || location.pathname === '';
+  const isCockpitRoute =
+    location.pathname === '/' ||
+    location.pathname === '' ||
+    location.pathname.startsWith('/tasks') ||
+    location.pathname.startsWith('/kanban') ||
+    location.pathname.startsWith('/calendar') ||
+    location.pathname.startsWith('/analysis') ||
+    location.pathname.startsWith('/settings') ||
+    location.pathname.startsWith('/workflow-settings');
 
   return (
     <div className="liquid-canvas flex h-dvh w-full max-w-full overflow-hidden text-slate-50 font-sans selection:bg-emerald-500/25">
@@ -58,7 +38,7 @@ export function Layout() {
         {isLearningMode && (
           <div
             role="status"
-            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-blue-500/25 bg-blue-500/10 px-4 py-2 text-xs text-blue-700 backdrop-blur-md sm:px-6"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-blue-500/25 bg-blue-500/10 px-6 py-2 text-xs text-blue-700 backdrop-blur-md"
           >
             <div className="flex items-center gap-2">
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-blue-500" aria-hidden="true" />
@@ -83,52 +63,15 @@ export function Layout() {
           tabIndex={-1}
           className={cn(
             'min-w-0 flex-1 overflow-x-hidden focus:outline-none custom-scrollbar',
-            isDashboardCockpit
-              ? 'overflow-y-auto px-3 pb-20 pt-3 sm:px-4 lg:overflow-hidden lg:px-4 lg:py-3'
-              : 'overflow-y-auto px-4 pb-24 pt-5 sm:px-6 lg:px-8 lg:py-6'
+            isCockpitRoute
+              ? 'overflow-y-auto px-3.5 py-2.5 lg:overflow-hidden'
+              : 'overflow-y-auto px-6 py-6 lg:px-8'
           )}
         >
           <div className="mx-auto flex h-full min-h-0 w-full flex-col">
             <Outlet />
           </div>
         </main>
-
-        {/* Mobile Bottom Navigation Bar (<= 5 thumb-friendly destinations, >= 48px targets) */}
-        <nav
-          aria-label="Navigation mobile"
-          className="liquid-chrome fixed inset-x-0 bottom-0 z-30 flex h-16 items-center justify-around border-t border-[var(--surface-hairline)] px-2 lg:hidden"
-        >
-          {visibleMobileTabs.map((tab) => {
-            const Icon = tab.icon;
-            return (
-              <NavLink
-                key={tab.path}
-                to={tab.path}
-                end={tab.path === '/'}
-                className={({ isActive }) =>
-                  cn(
-                    'flex min-h-[48px] min-w-[56px] flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[11px] font-medium transition-colors',
-                    isActive
-                      ? 'text-emerald-600'
-                      : 'text-slate-400 hover:text-slate-100'
-                  )
-                }
-              >
-                <Icon className="h-5 w-5" aria-hidden="true" />
-                <span>{tab.label}</span>
-              </NavLink>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            aria-label="Ouvrir tout le menu"
-            className="flex min-h-[48px] min-w-[56px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[11px] font-medium text-slate-400 transition-colors hover:text-slate-100"
-          >
-            <Menu className="h-5 w-5" aria-hidden="true" />
-            <span>Plus</span>
-          </button>
-        </nav>
       </div>
     </div>
   );

@@ -1,5 +1,11 @@
 import { z } from 'zod';
 import { VALID_PERMISSION_ACTIONS, VALID_ROLES, VALID_SCOPES } from './rbac.js';
+import {
+  budgetMatchConfigSchema,
+  businessRulesConfigSchema,
+  comexConfigSchema,
+  supplierGovernanceConfigSchema
+} from './businessConfig.js';
 
 export const VALID_STATUSES = [
   'Nouveau',
@@ -42,13 +48,16 @@ export const VALID_OPERATIONAL_UNITS = [
   'Consultation',
   'Validation',
   'Négociation',
+  'Finance',
   'Administratif',
   'Logistique',
   'Contrôle',
   'Autre'
 ] as const;
 
-export const VALID_SITE_TYPES = ['Usine', 'Showroom', 'Dépôt', 'Carrière'] as const;
+export const VALID_SITE_TYPES = ['Siège', 'Usine', 'Showroom', 'Dépôt', 'Carrière'] as const;
+
+export const VALID_INCOTERMS = ['EXW', 'FCA', 'FOB', 'CFR', 'CIF', 'CIP', 'DAP', 'DDP'] as const;
 
 const safeAvatarUrl = z
   .string()
@@ -175,6 +184,7 @@ export const adminUpdateUserSchema = z
     dashboardWidgetOrder: z.array(z.string().max(64)).max(20).optional(),
     isActive: z.boolean().optional(),
     isLocal: z.boolean().optional(),
+    mustChangePassword: z.boolean().optional(),
     createdAt: z.string().max(64).optional(),
     lastLogin: z.string().max(64).optional()
   })
@@ -207,9 +217,149 @@ const microStepSchema = z
   })
   .strict();
 
+const consultedSupplierEntrySchema = z
+  .object({
+    id: z.string().min(1).max(128),
+    name: z.string().max(200),
+    contact: z.string().max(200).default(''),
+    status: z.enum(['Consulté', 'A répondu', 'Décliné']).default('Consulté')
+  })
+  .strict();
+
+export const operationalUnitFormDataSchema = z
+  .object({
+    // Catégorie A — Demande
+    daNumber: z.string().max(120).optional(),
+    requesterSiteId: z.string().max(128).optional(),
+    costCenter: z.string().max(120).optional(),
+    needOrigin: z.enum(['Stock courant', 'Nouveau projet', 'Panne / Arrêt ligne', 'CAPEX']).optional(),
+    urgencyLevel: z.enum(['Standard', 'Prioritaire', 'Critique (Fast-Track)']).optional(),
+    specifications: z.string().max(5000).optional(),
+    requestedQty: z.number().min(0).max(1_000_000_000).optional(),
+    requestedUnit: z.enum(['Unité', 'Tonne', 'KG', 'Litre', 'Palette', 'Lot']).optional(),
+    estimatedBudgetHT: z.number().min(0).optional(),
+    currency: z.enum(['DZD', 'EUR', 'USD']).optional(),
+    desiredNeedDate: z.string().max(64).optional(),
+    stockVerified: z.boolean().optional(),
+    availableStockQty: z.number().min(0).optional(),
+    urgencyJustification: z.string().max(3000).optional(),
+
+    // Catégorie B — Approbation
+    approvalDecision: z.enum(['Approuvé', 'Approuvé sous réserve', 'Rejeté', 'À clarifier']).optional(),
+    validatorRole: z.string().max(150).optional(),
+    approvedBudgetHT: z.number().min(0).optional(),
+    waiverThreeQuotes: z.boolean().optional(),
+    decisionReason: z.string().max(3000).optional(),
+    signedAt: z.string().max(64).optional(),
+
+    // Catégorie C — Sourcing
+    consultationType: z
+      .enum(['Consultation restreinte (3 devis)', "Appel d'offres ouvert", 'Gré à gré'])
+      .optional(),
+    rfqSentDate: z.string().max(64).optional(),
+    offerDeadlineDate: z.string().max(64).optional(),
+    consultedSuppliers: z.array(consultedSupplierEntrySchema).max(50).optional(),
+    siteVisitDone: z.boolean().optional(),
+    siteVisitDate: z.string().max(64).optional(),
+    offersReceivedCount: z.number().int().min(0).max(200).optional(),
+
+    // Catégorie D — Décision
+    selectedSupplierId: z.string().max(128).optional(),
+    selectedSupplierName: z.string().max(200).optional(),
+    supplierCountry: z.string().max(120).optional(),
+    selectedAmountHT: z.number().min(0).optional(),
+    offersAverageHT: z.number().min(0).optional(),
+    computedSaving: z.number().optional(),
+    promisedDeliveryDays: z.number().min(0).max(3650).optional(),
+    negotiatedPaymentTerms: z
+      .enum(['Virement 30j', 'Chèque', 'Comptant', 'LC à vue', 'LC différée', 'RemDoc'])
+      .optional(),
+    warrantyMonths: z.number().min(0).max(600).optional(),
+    technicalScore: z.number().min(0).max(100).optional(),
+    financialScore: z.number().min(0).max(100).optional(),
+    isLowestBidder: z.boolean().optional(),
+    choiceJustification: z.string().max(3000).optional(),
+
+    // Catégorie E — Contractualisation
+    contractDocType: z
+      .enum(['Bon de Commande (BC)', 'Contrat / Marché', 'Contrat-Cadre', 'ODS'])
+      .optional(),
+    poOrContractNumber: z.string().max(120).optional(),
+    issueDate: z.string().max(64).optional(),
+    expectedDeliveryDate: z.string().max(64).optional(),
+    committedAmountHT: z.number().min(0).optional(),
+    fiscalIdsVerified: z.boolean().optional(),
+    retentionGuaranteePct: z.number().min(0).max(100).optional(),
+    delayPenalties: z.string().max(500).optional(),
+    supplierAckReceived: z.boolean().optional(),
+    supplierAckDate: z.string().max(64).optional(),
+
+    // Catégorie F — Conformité
+    hsCode: z.string().max(64).optional(),
+    incoterm: z.enum(VALID_INCOTERMS).optional(),
+    goodsOriginCountry: z.string().max(120).optional(),
+    preAuthRequired: z.boolean().optional(),
+    preAuthAuthority: z.string().max(200).optional(),
+    licenseNumber: z.string().max(120).optional(),
+    kycStatus: z.enum(['Favorable', 'Sous réserve', 'Défavorable']).optional(),
+    legalExpiryDate: z.string().max(64).optional(),
+
+    // Catégorie G — Logistique
+    deliverySiteId: z.string().max(128).optional(),
+    transportMode: z.enum(['Route (Local)', 'Maritime (Conteneur)', 'Aérien', 'Express (DHL/FedEx)']).optional(),
+    carrierOrForwarder: z.string().max(200).optional(),
+    blNumber: z.string().max(120).optional(),
+    brNumber: z.string().max(120).optional(),
+    blOrAwbNumber: z.string().max(120).optional(),
+    containerAndSeal: z.string().max(200).optional(),
+    loadingPort: z.string().max(150).optional(),
+    arrivalPort: z.string().max(150).optional(),
+    etaDate: z.string().max(64).optional(),
+    actualReceptionDate: z.string().max(64).optional(),
+    d10Number: z.string().max(120).optional(),
+    baeDate: z.string().max(64).optional(),
+    physicalConformity: z.enum(['Conforme', 'Avec réserves', 'Non conforme (Quarantaine)']).optional(),
+    reservesDetail: z.string().max(3000).optional(),
+
+    // Catégorie H — Finance
+    domiciliationBank: z.string().max(150).optional(),
+    domiciliationNumber: z.string().max(120).optional(),
+    domiciliationDate: z.string().max(64).optional(),
+    settlementMode: z.enum(['Virement', 'Chèque', 'Caisse', 'LC', 'RemDoc', 'Transfert libre']).optional(),
+    lcRemdocSwiftRef: z.string().max(120).optional(),
+    finalInvoiceNumber: z.string().max(120).optional(),
+    invoiceDate: z.string().max(64).optional(),
+    amountHT: z.number().min(0).optional(),
+    tvaAmount: z.number().min(0).optional(),
+    stampDutyAmount: z.number().min(0).optional(),
+    amountTTC: z.number().min(0).optional(),
+    withholdingTaxAmount: z.number().min(0).optional(),
+    retentionGuaranteeAmount: z.number().min(0).optional(),
+    netPayableAmount: z.number().optional(),
+    threeWayMatchValidated: z.boolean().optional(),
+    paymentExecutionDate: z.string().max(64).optional(),
+
+    // Catégorie I — Clôture
+    fobValue: z.number().min(0).optional(),
+    freightCost: z.number().min(0).optional(),
+    insuranceCost: z.number().min(0).optional(),
+    customsDutiesDZD: z.number().min(0).optional(),
+    transitFeesDZD: z.number().min(0).optional(),
+    localTransportDZD: z.number().min(0).optional(),
+    totalLandedCostDZD: z.number().min(0).optional(),
+    appliedFxRate: z.number().min(0).optional(),
+    bankClearanceDepositDate: z.string().max(64).optional(),
+    erpAssetQrCode: z.string().max(120).optional(),
+    creditNoteAmount: z.number().min(0).optional(),
+    supplierQualityRating: z.number().min(1).max(5).optional(),
+    finalClosedAt: z.string().max(64).optional()
+  })
+  .strict();
+
 const workflowStepSchema = z
   .object({
     id: z.string().min(1).max(128),
+    templateCode: z.string().max(64).optional(),
     title: z.string().min(1).max(300),
     description: z.string().max(2000).optional(),
     category: z.string().max(120).optional(),
@@ -217,6 +367,9 @@ const workflowStepSchema = z
     type: z.enum(VALID_OPERATIONAL_UNITS),
     customType: z.string().max(150).optional(),
     assigneeId: z.string().max(128).optional(),
+    validatorId: z.string().max(128).optional(),
+    delegateId: z.string().max(128).optional(),
+    observerIds: z.array(z.string().max(128)).max(50).optional(),
     role: z.enum(VALID_ROLES).optional(),
     raciRole: z.enum(['Responsible', 'Accountable', 'Consulted', 'Informed']).optional(),
     status: z.enum(VALID_STEP_STATUSES),
@@ -247,6 +400,7 @@ const workflowStepSchema = z
       .optional(),
     blockingComment: z.string().max(2000).optional(),
     microSteps: z.array(microStepSchema).max(100),
+    stepData: operationalUnitFormDataSchema.optional(),
     order: z.number().int().min(0).max(1000),
     parentId: z.string().max(128).optional()
   })
@@ -295,12 +449,124 @@ const attachmentSchema = z
   .object({
     id: z.string().min(1).max(128),
     name: z.string().min(1).max(256),
+    originalName: z.string().max(256).optional(),
     url: z.string().max(50_000),
     type: z.string().max(120),
     uploadedBy: z.string().max(150),
     uploadedAt: z.string().max(64),
     size: z.number().min(0),
-    stepId: z.string().max(128).optional()
+    stepId: z.string().max(128).optional(),
+    docType: z.string().max(64).optional()
+  })
+  .strict();
+
+const objectiveWaiverSchema = z
+  .object({
+    enabled: z.boolean(),
+    reason: z.string().max(300),
+    justification: z.string().max(2000).optional(),
+    approvedBy: z.string().max(150).optional(),
+    approvedAt: z.string().max(64).optional()
+  })
+  .strict();
+
+const comexDocChecklistItemSchema = z
+  .object({
+    docCode: z.string().min(1).max(40),
+    attachmentId: z.string().max(128).optional(),
+    reference: z.string().max(120).optional(),
+    receivedAt: z.string().max(64).optional(),
+    status: z.enum(['Manquant', 'Reçu', 'Validé'])
+  })
+  .strict();
+
+const comexDataSchema = z
+  .object({
+    incoterm: z.enum(VALID_INCOTERMS).optional(),
+    hsCode: z.string().max(64).optional(),
+    paymentMode: z.enum(['LC', 'RemDoc', 'Transfert libre', 'Virement Export']).optional(),
+    bankName: z.string().max(150).optional(),
+    domiciliationNumber: z.string().max(120).optional(),
+    domiciliationDate: z.string().max(64).optional(),
+    blOrAwbNumber: z.string().max(120).optional(),
+    forwarderName: z.string().max(150).optional(),
+    portName: z.string().max(150).optional(),
+    etaDate: z.string().max(64).optional(),
+    portArrivalDate: z.string().max(64).optional(),
+    freePortDays: z.number().int().min(0).max(120).optional(),
+    dailyDemurrageDZD: z.number().min(0).optional(),
+    reExportDeadline: z.string().max(64).optional(),
+    customsCautionNumber: z.string().max(120).optional(),
+    customsCautionAmountDZD: z.number().min(0).optional(),
+    d10Number: z.string().max(120).optional(),
+    bankClearanceStatus: z.enum(['Non démarré', 'D10 déposé', 'Apuré']).optional(),
+    bankClearanceDate: z.string().max(64).optional(),
+    landedCost: z
+      .object({
+        fobAmount: z.number().min(0).optional(),
+        currency: z.enum(['EUR', 'USD', 'DZD']).optional(),
+        fxRate: z.number().min(0).optional(),
+        freightAmount: z.number().min(0).optional(),
+        insuranceAmount: z.number().min(0).optional(),
+        customsDutyPct: z.number().min(0).max(200).optional(),
+        transitFeesDZD: z.number().min(0).optional(),
+        otherCostsDZD: z.number().min(0).optional(),
+        unitQuantity: z.number().min(0).optional()
+      })
+      .strict()
+      .optional(),
+    docChecklist: z.array(comexDocChecklistItemSchema).max(40).optional()
+  })
+  .strict();
+
+const partialReceptionSchema = z
+  .object({
+    id: z.string().min(1).max(128),
+    blNumber: z.string().min(1).max(120),
+    brNumber: z.string().max(120).optional(),
+    date: z.string().max(64),
+    orderedQty: z.number().min(0),
+    receivedQty: z.number().min(0),
+    status: z.enum(['Conforme', 'Réserves', 'Refusé']),
+    notes: z.string().max(1000).optional(),
+    recordedBy: z.string().max(150)
+  })
+  .strict();
+
+const threeWayMatchSchema = z
+  .object({
+    poNumber: z.string().max(120).optional(),
+    poAmount: z.number().min(0).optional(),
+    brNumber: z.string().max(120).optional(),
+    brQty: z.number().min(0).optional(),
+    invoiceNumber: z.string().max(120).optional(),
+    invoiceAmount: z.number().min(0).optional(),
+    invoiceDate: z.string().max(64).optional(),
+    status: z.enum(['En attente', 'Conforme', 'Écart détecté', 'Bloqué litige']),
+    verifiedBy: z.string().max(150).optional(),
+    verifiedAt: z.string().max(64).optional(),
+    notes: z.string().max(2000).optional()
+  })
+  .strict();
+
+const retentionGuaranteeSchema = z
+  .object({
+    enabled: z.boolean(),
+    pct: z.number().min(0).max(100),
+    retainedAmountDZD: z.number().min(0),
+    provisionalPvDate: z.string().max(64).optional(),
+    releaseDueDate: z.string().max(64).optional(),
+    releasedAt: z.string().max(64).optional(),
+    status: z.enum(['Active', 'À libérer', 'Libérée'])
+  })
+  .strict();
+
+const objectiveErpSyncSchema = z
+  .object({
+    externalPoNumber: z.string().max(120).optional(),
+    externalBrNumber: z.string().max(120).optional(),
+    externalInvoiceStatus: z.string().max(120).optional(),
+    lastSyncedAt: z.string().max(64).optional()
   })
   .strict();
 
@@ -338,13 +604,30 @@ export const taskSchema = z
     createdAt: z.string().max(64).default(''),
     completedAt: z.string().max(64).optional(),
     workflowTemplateId: z.string().max(128).optional(),
+    templateCode: z.string().max(64).optional(),
+    validatorId: z.string().max(128).optional(),
+    delegateId: z.string().max(128).optional(),
+    observerIds: z.array(z.string().max(128)).max(50).optional(),
+    supplierRating: z.number().min(1).max(5).optional(),
     blocks: z.array(workflowBlockSchema).max(50).default([]),
     workflow: z.array(workflowStepSchema).max(200).default([]),
+    supplierId: z.string().max(128).optional(),
     supplierName: z.string().max(200).optional(),
     quoteNumber: z.string().max(100).optional(),
+    initialEstimateAmount: z.number().min(0).optional(),
     quoteAmount: z.number().min(0).optional(),
     currency: z.string().max(16).optional(),
     internalReference: z.string().max(120).optional(),
+    frameworkContractId: z.string().max(128).optional(),
+    budgetCategory: z.enum(['OPEX', 'CAPEX']).optional(),
+    parentObjectiveId: z.string().max(128).optional(),
+    paymentBlocked: z.boolean().optional(),
+    waiver: objectiveWaiverSchema.optional(),
+    comexData: comexDataSchema.optional(),
+    receptions: z.array(partialReceptionSchema).max(100).optional(),
+    threeWayMatch: threeWayMatchSchema.optional(),
+    retentionGuarantee: retentionGuaranteeSchema.optional(),
+    erpSync: objectiveErpSyncSchema.optional(),
     tags: z.array(z.string().max(64)).max(50).optional(),
     initialComment: z.string().max(5000).optional(),
     customFields: z.record(z.string().max(100), z.string().max(1000)).default({}),
@@ -428,7 +711,9 @@ export const taskConfigurationSchema = z
     defaultSlaHours: z.number().min(0).max(100_000),
     requireNote: z.boolean().optional(),
     requirePhoto: z.boolean().optional(),
-    defaultMicroSteps: z.array(z.string().max(300)).max(100).default([])
+    defaultMicroSteps: z.array(z.string().max(300)).max(100).default([]),
+    isArchived: z.boolean().optional(),
+    legacy: z.boolean().optional()
   })
   .strict();
 
@@ -491,7 +776,7 @@ export const globalRulesSchema = z
   .object({
     id: z.literal('global_rules').optional(),
     validationThresholdDZD: z.number().min(0),
-    slaMatrix: z.record(z.enum(VALID_OPERATIONAL_UNITS), z.number().min(0).max(100_000)),
+    slaMatrix: z.partialRecord(z.enum(VALID_OPERATIONAL_UNITS), z.number().min(0).max(100_000)),
     urgentModeSlaHours: z.number().min(0).max(10_000),
     defaultCurrency: z.enum(['DZD', 'EUR', 'USD']).optional(),
     departments: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
@@ -556,6 +841,36 @@ export const dashboardWidgetOrderSchema = z
   })
   .strict();
 
+export const inputGovernanceSchema = z
+  .object({
+    id: z.literal('input_governance').optional(),
+    enabled: z.boolean(),
+    titleCaseMode: z.enum(['sentence', 'title']),
+    titleMinLength: z.number().int().min(1).max(50),
+    titleMaxLength: z.number().int().min(20).max(300),
+    stripTrailingPeriodOnTitle: z.boolean(),
+    filterSpecialCharsOnTitle: z.boolean(),
+    titleAllowedPunctuation: z.string().max(40),
+    descriptionRequired: z.boolean(),
+    descriptionMinLength: z.number().int().min(0).max(200),
+    descriptionMaxLength: z.number().int().min(200).max(10_000),
+    capitalizeAfterSentenceEnd: z.boolean(),
+    normalizeFrenchPunctuation: z.boolean(),
+    preserveAcronyms: z.boolean(),
+    antiScreamCaseEnabled: z.boolean(),
+    antiScreamCaseThresholdPct: z.number().int().min(50).max(100),
+    antiScreamCaseMinLetters: z.number().int().min(3).max(20),
+    duplicateDetectionEnabled: z.boolean(),
+    duplicateSimilarityThresholdPct: z.number().int().min(40).max(100)
+  })
+  .strict()
+  .refine((cfg) => cfg.titleMinLength < cfg.titleMaxLength, {
+    message: 'La longueur minimale du titre doit être strictement inférieure à la longueur maximale.'
+  })
+  .refine((cfg) => cfg.descriptionMinLength < cfg.descriptionMaxLength, {
+    message: 'La longueur minimale de la description doit être strictement inférieure à la longueur maximale.'
+  });
+
 const rolePermissionsSchema = z
   .object({
     'tasks.view': z.boolean(),
@@ -575,8 +890,13 @@ const rolePermissionsSchema = z
     'modules.calendar': z.boolean(),
     'modules.analysis': z.boolean(),
     'modules.workflows': z.boolean(),
+    'modules.workflow_settings': z.boolean().optional(),
     'modules.reports': z.boolean(),
-    'modules.admin': z.boolean()
+    'modules.admin': z.boolean(),
+    'workflow_settings.view': z.boolean().optional(),
+    'workflow_settings.create': z.boolean().optional(),
+    'workflow_settings.edit': z.boolean().optional(),
+    'workflow_settings.delete': z.boolean().optional()
   })
   .strict();
 
@@ -606,5 +926,10 @@ export const SETTINGS_SCHEMAS: Record<string, z.ZodTypeAny> = {
   global_rules: globalRulesSchema,
   report_config: reportConfigSchema,
   analysis_settings: analysisSettingsSchema,
-  dashboard_widget_order: dashboardWidgetOrderSchema
+  dashboard_widget_order: dashboardWidgetOrderSchema,
+  input_governance: inputGovernanceSchema,
+  business_rules_config: businessRulesConfigSchema,
+  supplier_governance_config: supplierGovernanceConfigSchema,
+  comex_config: comexConfigSchema,
+  budget_match_config: budgetMatchConfigSchema
 };

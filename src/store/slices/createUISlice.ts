@@ -16,6 +16,7 @@ export interface KanbanFilters {
   priorityFilter: string;
   tagFilter: string;
   scopeFilter: string;
+  slaFilter: string;
   hideEmptyColumns: boolean;
 }
 
@@ -35,12 +36,12 @@ export interface UISlice {
   kanbanFilters: KanbanFilters;
   dashboardPeriod: DashboardPeriod;
   privacyMode: boolean;
-  mobileMenuOpen: boolean;
   sidebarCollapsed: boolean;
   activeTourPage: string | null;
   activeTourStepIndex: number;
-  helpDrawerOpen: boolean;
+  helpModalOpen: boolean;
   seenTours: string[];
+  seenDrawerVersions: Record<string, string>;
   isInitialDataLoading: boolean;
   toast: AppToast | null;
   setTasksFilters: (filters: Partial<TasksFilters>) => void;
@@ -49,7 +50,6 @@ export interface UISlice {
   resetTasksFilters: () => void;
   setDashboardPeriod: (period: DashboardPeriod) => void;
   togglePrivacyMode: () => void;
-  setMobileMenuOpen: (open: boolean) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   toggleSidebarCollapsed: () => void;
   startTour: (pageKey: string) => void;
@@ -58,7 +58,8 @@ export interface UISlice {
   closeTour: (markSeen?: boolean) => void;
   markTourSeen: (pageKey: string) => void;
   resetAllTours: () => void;
-  setHelpDrawerOpen: (open: boolean) => void;
+  setHelpModalOpen: (open: boolean) => void;
+  markDrawerSeen: (drawerKey: string, version: string) => void;
   setInitialDataLoading: (loading: boolean) => void;
   showToast: (toast: Omit<AppToast, 'id'>) => void;
   dismissToast: () => void;
@@ -79,6 +80,7 @@ const defaultKanbanFilters: KanbanFilters = {
   priorityFilter: 'all',
   tagFilter: 'all',
   scopeFilter: 'all',
+  slaFilter: 'all',
   hideEmptyColumns: false
 };
 
@@ -87,12 +89,12 @@ export const createUISlice: StateCreator<UISlice> = (set) => ({
   kanbanFilters: defaultKanbanFilters,
   dashboardPeriod: '30d',
   privacyMode: false,
-  mobileMenuOpen: false,
   sidebarCollapsed: false,
   activeTourPage: null,
   activeTourStepIndex: 0,
-  helpDrawerOpen: false,
+  helpModalOpen: false,
   seenTours: [],
+  seenDrawerVersions: {},
   isInitialDataLoading: false,
   toast: null,
 
@@ -113,8 +115,6 @@ export const createUISlice: StateCreator<UISlice> = (set) => ({
   setDashboardPeriod: (period) => set({ dashboardPeriod: period }),
 
   togglePrivacyMode: () => set((state) => ({ privacyMode: !state.privacyMode })),
-
-  setMobileMenuOpen: (open) => set({ mobileMenuOpen: open }),
 
   setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
 
@@ -157,7 +157,19 @@ export const createUISlice: StateCreator<UISlice> = (set) => ({
 
   resetAllTours: () => set({ seenTours: [] }),
 
-  setHelpDrawerOpen: (open) => set({ helpDrawerOpen: open }),
+  setHelpModalOpen: (open) => set({ helpModalOpen: open }),
+
+  markDrawerSeen: (drawerKey, version) =>
+    set((state) => {
+      if (!drawerKey || !version) return state;
+      if (state.seenDrawerVersions[drawerKey] === version) return state;
+      return {
+        seenDrawerVersions: {
+          ...state.seenDrawerVersions,
+          [drawerKey]: version
+        }
+      };
+    }),
 
   setInitialDataLoading: (loading) => set({ isInitialDataLoading: loading }),
 

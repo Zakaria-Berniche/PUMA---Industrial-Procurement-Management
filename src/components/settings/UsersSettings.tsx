@@ -11,11 +11,13 @@ import {
   CheckSquare,
   Calendar,
   BarChart3,
+  Workflow,
   Settings,
   Plus,
   Search,
   UserX,
-  UserCheck
+  UserCheck,
+  Edit2
 } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { UserModal } from '../UserModal';
@@ -28,17 +30,20 @@ const AVAILABLE_SHORTCUTS = [
   { id: 'modules.tasks' as const, label: 'Opérations', icon: CheckSquare },
   { id: 'modules.calendar' as const, label: 'Calendrier', icon: Calendar },
   { id: 'modules.analysis' as const, label: 'Analyses', icon: BarChart3 },
-  { id: 'modules.admin' as const, label: 'Administration', icon: Settings }
+  { id: 'modules.workflow_settings' as const, label: 'Fonctionnalités & Workflows', icon: Workflow },
+  { id: 'modules.admin' as const, label: 'Réglages Application', icon: Settings }
 ];
 
 export function UsersSettings() {
-  const { users, currentUser, authMode, deleteUser, updateUser, showToast } = useStore();
+  const { users, currentUser, authMode, sites, deleteUser, updateUser, showToast } = useStore();
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [userToToggle, setUserToToggle] = useState<User | null>(null);
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+
+  const siteMap = useMemo(() => new Map((sites || []).map((s) => [s.id, s.name])), [sites]);
 
   const filteredUsers = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -57,14 +62,14 @@ export function UsersSettings() {
 
   return (
     <>
-      <Card>
-        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <Card className="overflow-hidden">
+        <CardHeader className="flex flex-col gap-3 border-b border-[var(--surface-hairline)] sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <CardTitle className="text-lg">Utilisateurs & rôles ({filteredUsers.length})</CardTitle>
-            <CardDescription>
+            <CardTitle className="text-base">Utilisateurs & rôles ({filteredUsers.length})</CardTitle>
+            <CardDescription className="text-xs">
               {authMode === 'ldap'
-                ? 'Les comptes et rôles sont synchronisés depuis Active Directory (onglet AD / LDAP).'
-                : 'Gérez les comptes locaux, périmètres de sites, accès par module et activation.'}
+                ? 'Comptes et rôles synchronisés depuis Active Directory (onglet AD / LDAP).'
+                : 'Gestion des comptes locaux, périmètres de sites, accès par module et réinitialisations.'}
             </CardDescription>
           </div>
           {authMode !== 'ldap' && (
@@ -76,15 +81,15 @@ export function UsersSettings() {
               }}
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              Nouvel utilisateur
+              Ajouter un utilisateur
             </Button>
           )}
         </CardHeader>
 
-        <CardContent className="space-y-4">
-          {/* Quick Filters */}
+        <CardContent className="space-y-4 pt-4">
+          {/* Inline Filters */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[200px] flex-1">
+            <div className="relative min-w-[220px] flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
               <input
                 type="search"
@@ -119,115 +124,150 @@ export function UsersSettings() {
             </select>
           </div>
 
-          <div className="space-y-3">
-            {filteredUsers.map((user: User) => {
-              const isSelf = user.id === currentUser?.id;
-              const isActive = user.isActive !== false;
-              return (
-                <div
-                  key={user.id}
-                  className="liquid-surface flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4 transition-colors hover:border-[var(--surface-hairline-strong)]"
-                >
-                  <div className="flex min-w-0 items-center gap-3.5">
-                    <Avatar className="h-10 w-10 border border-[var(--surface-hairline-strong)]">
-                      <AvatarImage src={user.avatar} />
-                      <AvatarFallback>{user.name.charAt(0)}</AvatarFallback>
-                    </Avatar>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="truncate text-sm font-semibold text-slate-50">{user.name}</p>
-                        <Badge variant="outline" className="text-[10px]">
-                          {user.isLocal === false ? 'AD / LDAP' : 'Local'}
-                        </Badge>
-                        {!isActive && <Badge variant="destructive">Désactivé</Badge>}
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-400">
-                        <span className="flex items-center gap-1">
-                          <Mail className="h-3.5 w-3.5" aria-hidden="true" /> {user.email}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Briefcase className="h-3.5 w-3.5" aria-hidden="true" /> {user.department}
-                        </span>
-                      </div>
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        {AVAILABLE_SHORTCUTS.map((shortcut) => {
-                          const hasAccess = user.allowedModules
-                            ? user.allowedModules.includes(shortcut.id)
-                            : user.role === 'Admin' || shortcut.id !== 'modules.admin';
+          {/* High-Density Full-Width Table */}
+          <div className="overflow-x-auto rounded-2xl border border-[var(--surface-hairline)]">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)] text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <th className="px-4 py-3">Utilisateur</th>
+                  <th className="px-4 py-3">Service & Périmètre</th>
+                  <th className="px-4 py-3">Rôle & Source</th>
+                  <th className="px-4 py-3">Accès modules</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--surface-hairline)]">
+                {filteredUsers.map((user: User) => {
+                  const isSelf = user.id === currentUser?.id;
+                  const isActive = user.isActive !== false;
+                  const siteLabels = (user.siteIds?.length ? user.siteIds : user.siteId ? [user.siteId] : [])
+                    .map((id) => siteMap.get(id))
+                    .filter(Boolean);
 
-                          const Icon = shortcut.icon;
-                          return (
-                            <div
-                              key={shortcut.id}
-                              title={`${shortcut.label} : ${hasAccess ? 'Autorisé' : 'Interdit'}`}
-                              className={`rounded-lg border p-1.5 transition-colors ${
-                                hasAccess
-                                  ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-600'
-                                  : 'border-[var(--surface-hairline)] bg-[var(--surface-subtle)] text-slate-400 opacity-35'
-                              }`}
-                            >
-                              <Icon className="h-3 w-3" aria-hidden="true" />
+                  return (
+                    <tr key={user.id} className="transition-colors hover:bg-[var(--surface-subtle)]">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <Avatar className="h-9 w-9 border border-[var(--surface-hairline-strong)]">
+                            <AvatarImage src={user.avatar} />
+                            <AvatarFallback>{user.name.charAt(0)}</AvatarFallback>
+                          </Avatar>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate font-semibold text-slate-50">{user.name}</span>
+                              {!isActive && <Badge variant="destructive">Désactivé</Badge>}
                             </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
+                            <span className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-400">
+                              <Mail className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              <span className="truncate">{user.email}</span>
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1 font-medium text-slate-200">
+                          <Briefcase className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                          {user.department || '—'}
+                        </div>
+                        <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                          {siteLabels.length > 0 ? siteLabels.join(', ') : user.role === 'Admin' ? 'Tous sites' : 'Non assigné'}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge
+                            variant={
+                              user.role === 'Admin'
+                                ? 'destructive'
+                                : user.role.includes('Responsable')
+                                  ? 'warning'
+                                  : 'secondary'
+                            }
+                          >
+                            {user.role}
+                          </Badge>
+                          <Badge variant="outline" className="text-[10px]">
+                            {user.isLocal === false ? 'AD / LDAP' : 'Local'}
+                          </Badge>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {AVAILABLE_SHORTCUTS.map((shortcut) => {
+                            const hasAccess = user.allowedModules
+                              ? user.allowedModules.includes(shortcut.id)
+                              : shortcut.id === 'modules.admin'
+                                ? user.role === 'Admin'
+                                : shortcut.id === 'modules.workflow_settings'
+                                  ? user.role === 'Admin' || user.role === 'Responsable Global'
+                                  : true;
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge
-                      variant={
-                        user.role === 'Admin'
-                          ? 'destructive'
-                          : user.role.includes('Responsable')
-                            ? 'warning'
-                            : 'secondary'
-                      }
-                    >
-                      {user.role}
-                    </Badge>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setEditingUser(user);
-                        setIsUserModalOpen(true);
-                      }}
-                    >
-                      Éditer
-                    </Button>
-                    {!isSelf && authMode !== 'ldap' && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className={
-                          isActive
-                            ? 'text-red-500 hover:bg-red-500/10'
-                            : 'text-emerald-600 hover:bg-emerald-500/10'
-                        }
-                        onClick={() => setUserToToggle(user)}
-                      >
-                        {isActive ? (
-                          <>
-                            <UserX className="h-3.5 w-3.5" aria-hidden="true" /> Désactiver
-                          </>
-                        ) : (
-                          <>
-                            <UserCheck className="h-3.5 w-3.5" aria-hidden="true" /> Réactiver
-                          </>
-                        )}
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-
-            {filteredUsers.length === 0 && (
-              <div className="rounded-2xl border border-dashed border-[var(--surface-hairline-strong)] py-10 text-center text-xs text-slate-400">
-                Aucun utilisateur ne correspond aux filtres actifs.
-              </div>
-            )}
+                            const Icon = shortcut.icon;
+                            return (
+                              <div
+                                key={shortcut.id}
+                                title={`${shortcut.label} : ${hasAccess ? 'Autorisé' : 'Interdit'}`}
+                                className={`rounded-lg border p-1.5 transition-colors ${
+                                  hasAccess
+                                    ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-600'
+                                    : 'border-[var(--surface-hairline)] bg-[var(--surface-subtle)] text-slate-400 opacity-35'
+                                }`}
+                              >
+                                <Icon className="h-3 w-3" aria-hidden="true" />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setEditingUser(user);
+                              setIsUserModalOpen(true);
+                            }}
+                          >
+                            <Edit2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            Éditer
+                          </Button>
+                          {!isSelf && authMode !== 'ldap' && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className={
+                                isActive
+                                  ? 'text-red-500 hover:bg-red-500/10'
+                                  : 'text-emerald-600 hover:bg-emerald-500/10'
+                              }
+                              onClick={() => setUserToToggle(user)}
+                            >
+                              {isActive ? (
+                                <>
+                                  <UserX className="h-3.5 w-3.5" aria-hidden="true" /> Désactiver
+                                </>
+                              ) : (
+                                <>
+                                  <UserCheck className="h-3.5 w-3.5" aria-hidden="true" /> Réactiver
+                                </>
+                              )}
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {filteredUsers.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-10 text-center text-xs text-slate-400">
+                      Aucun utilisateur ne correspond aux filtres actifs.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
         </CardContent>
       </Card>

@@ -108,7 +108,7 @@ export function PerformanceInsights() {
             </CardTitle>
           </CardHeader>
           <CardContent className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height={268} minWidth={0}>
               <BarChart data={leadTimeData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-hairline)" vertical={false} />
                 <XAxis dataKey="name" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
@@ -134,7 +134,7 @@ export function PerformanceInsights() {
             </CardTitle>
           </CardHeader>
           <CardContent className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height={268} minWidth={0}>
               <LineChart data={slaPerformance}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-hairline)" vertical={false} />
                 <XAxis dataKey="name" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />

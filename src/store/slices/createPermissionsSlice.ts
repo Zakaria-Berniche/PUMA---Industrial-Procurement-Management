@@ -36,8 +36,13 @@ const DEFAULT_PERMISSIONS: Record<Role, Record<PermissionAction, boolean>> = {
     'modules.calendar': true,
     'modules.analysis': true,
     'modules.workflows': true,
+    'modules.workflow_settings': true,
     'modules.reports': true,
-    'modules.admin': true
+    'modules.admin': true,
+    'workflow_settings.view': true,
+    'workflow_settings.create': true,
+    'workflow_settings.edit': true,
+    'workflow_settings.delete': true
   },
   'Responsable Global': {
     'tasks.view': true,
@@ -57,8 +62,13 @@ const DEFAULT_PERMISSIONS: Record<Role, Record<PermissionAction, boolean>> = {
     'modules.calendar': true,
     'modules.analysis': true,
     'modules.workflows': true,
+    'modules.workflow_settings': true,
     'modules.reports': true,
-    'modules.admin': false
+    'modules.admin': false,
+    'workflow_settings.view': true,
+    'workflow_settings.create': true,
+    'workflow_settings.edit': true,
+    'workflow_settings.delete': false
   },
   'Responsable Local': {
     'tasks.view': true,
@@ -78,8 +88,13 @@ const DEFAULT_PERMISSIONS: Record<Role, Record<PermissionAction, boolean>> = {
     'modules.calendar': true,
     'modules.analysis': true,
     'modules.workflows': false,
+    'modules.workflow_settings': false,
     'modules.reports': true,
-    'modules.admin': false
+    'modules.admin': false,
+    'workflow_settings.view': false,
+    'workflow_settings.create': false,
+    'workflow_settings.edit': false,
+    'workflow_settings.delete': false
   },
   Collaborateur: {
     'tasks.view': true,
@@ -99,8 +114,13 @@ const DEFAULT_PERMISSIONS: Record<Role, Record<PermissionAction, boolean>> = {
     'modules.calendar': true,
     'modules.analysis': true,
     'modules.workflows': false,
+    'modules.workflow_settings': false,
     'modules.reports': false,
-    'modules.admin': false
+    'modules.admin': false,
+    'workflow_settings.view': false,
+    'workflow_settings.create': false,
+    'workflow_settings.edit': false,
+    'workflow_settings.delete': false
   }
 };
 
@@ -229,10 +249,14 @@ export const createPermissionsSlice: StateCreator<PermissionsSlice, [], [], Perm
         scopes: Record<Role, SiteScope>;
         auditLogs: AuditLog[];
       }>('/admin/rbac', { permissions, scopes });
+      const mePolicy = await api
+        .get<{ permissions: Record<PermissionAction, boolean>; scope: SiteScope }>('/rbac/me')
+        .catch(() => null);
       set({
         permissions: saved.permissions,
         scopes: saved.scopes,
-        auditLogs: saved.auditLogs || []
+        auditLogs: saved.auditLogs || [],
+        ...(mePolicy ? { effectivePermissions: mePolicy.permissions, effectiveScope: mePolicy.scope } : {})
       });
       return { ok: true };
     } catch (err) {
