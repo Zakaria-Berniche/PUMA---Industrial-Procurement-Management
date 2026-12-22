@@ -5,8 +5,9 @@ dist/
 dist-server/
 coverage/
 
-# OS & logs
+# OS, IDE & logs
 .DS_Store
+.vscode/
 *.log
 
 # Secrets & environment files (C22)
