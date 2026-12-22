@@ -24,7 +24,7 @@ export const createAuthSlice: StateCreator<AuthSlice & any, [], [], AuthSlice> =
   currentUser: null,
   isAuthenticated: false,
   authMode: 'local',
-  breakglassEnabled: true,
+  breakglassEnabled: false,
 
   fetchAuthMode: async () => {
     try {
@@ -98,7 +98,6 @@ export const createAuthSlice: StateCreator<AuthSlice & any, [], [], AuthSlice> =
       // Proceed with local cleanup even if offline
     }
 
-    clearClientSessionStorage();
     set({
       currentUser: null,
       isAuthenticated: false,
@@ -107,9 +106,16 @@ export const createAuthSlice: StateCreator<AuthSlice & any, [], [], AuthSlice> =
       objectives: [],
       notifications: [],
       comparisonMatrices: [],
+      suppliers: [],
+      budgets: [],
+      frameworkContracts: [],
+      needRequests: [],
+      delegations: [],
       effectivePermissions: null,
       effectiveScope: null
     });
+    // C14: Purge localStorage AFTER Zustand set() so persist middleware does not recreate puma-task-storage
+    clearClientSessionStorage();
   },
 
   setCurrentUser: (user) => set({ currentUser: user }),

@@ -302,7 +302,7 @@ export function runBusinessAutomationSweep(
                 ...(task.auditLog || [])
               ].slice(0, 1000);
               updateTaskStmt.run(task.status, task.healthStatus, JSON.stringify(task), task.id);
-              sse.broadcastAuthenticated(db, 'TASKS_UPDATED', task);
+              sse.broadcastTaskEvent(db, 'TASKS_UPDATED', task);
               summary.escalatedTasks += 1;
             } else if (notifiedAny) {
               summary.escalatedTasks += 1;

@@ -114,6 +114,7 @@ export function UserModal({ isOpen, onClose, user }: UserModalProps) {
 
   const activeSites = sites.filter((s) => !s.isArchived);
   const departments = globalRules?.departments || [];
+  const isAdManaged = Boolean(user && user.isLocal === false);
 
   const handleRoleChange = (newRole: User['role']) => {
     setFormData({
@@ -291,15 +292,18 @@ export function UserModal({ isOpen, onClose, user }: UserModalProps) {
 
                   <div className="space-y-1.5">
                     <label htmlFor="user-email" className="text-xs font-semibold text-slate-300">
-                      Email professionnel
+                      Email professionnel {isAdManaged && <span className="font-normal text-slate-400">(piloté par AD)</span>}
                     </label>
                     <input
                       id="user-email"
                       type="email"
                       required
+                      disabled={isAdManaged}
                       value={formData.email || ''}
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-sm placeholder:text-slate-400"
+                      className={`liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-sm placeholder:text-slate-400 ${
+                        isAdManaged ? 'cursor-not-allowed opacity-60' : ''
+                      }`}
                       placeholder="utilisateur@grupopuma-dz.com"
                     />
                   </div>
@@ -326,14 +330,17 @@ export function UserModal({ isOpen, onClose, user }: UserModalProps) {
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <label htmlFor="user-role" className="text-xs font-semibold text-slate-300">
-                      Rôle RBAC
+                      Rôle RBAC {isAdManaged && <span className="font-normal text-slate-400">(groupes AD)</span>}
                     </label>
                     <select
                       id="user-role"
                       title="Rôle de l'utilisateur"
+                      disabled={isAdManaged}
                       value={formData.role || 'Collaborateur'}
                       onChange={(e) => handleRoleChange(e.target.value as User['role'])}
-                      className="liquid-input min-h-[40px] w-full cursor-pointer rounded-xl px-3.5 text-sm"
+                      className={`liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-sm ${
+                        isAdManaged ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                      }`}
                     >
                       <option value="Collaborateur">Collaborateur</option>
                       <option value="Responsable Local">Responsable Local</option>
@@ -344,20 +351,23 @@ export function UserModal({ isOpen, onClose, user }: UserModalProps) {
 
                   <div className="space-y-1.5">
                     <label htmlFor="user-department" className="text-xs font-semibold text-slate-300">
-                      Département / Service
+                      Département / Service {isAdManaged && <span className="font-normal text-slate-400">(piloté par AD)</span>}
                     </label>
                     <input
                       id="user-department"
                       type="text"
                       list="puma-departments-list"
                       required
+                      disabled={isAdManaged}
                       value={formData.department || ''}
                       onChange={(e) => setFormData({ ...formData, department: e.target.value })}
                       onBlur={(e) => {
                         const res = normalizeShortText(e.target.value, inputGovernance, { stripTrailingPeriod: true });
                         if (res.changed) setFormData((prev) => ({ ...prev, department: res.value }));
                       }}
-                      className="liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-sm placeholder:text-slate-400"
+                      className={`liquid-input min-h-[40px] w-full rounded-xl px-3.5 text-sm placeholder:text-slate-400 ${
+                        isAdManaged ? 'cursor-not-allowed opacity-60' : ''
+                      }`}
                       placeholder="Ex. IT, Achat, COMEX…"
                     />
                     <datalist id="puma-departments-list">

@@ -139,7 +139,7 @@ export function getSmtpConfig(db: Database.Database): {
       envOverrides.push('SMTP_PORT');
     }
   }
-  if (process.env.SMTP_SECURE !== undefined) {
+  if (process.env.SMTP_SECURE !== undefined && process.env.SMTP_SECURE !== '') {
     config.security = process.env.SMTP_SECURE === 'true' ? 'smtps' : 'starttls';
     envOverrides.push('SMTP_SECURE');
   }

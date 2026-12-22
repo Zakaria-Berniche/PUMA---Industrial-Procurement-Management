@@ -44,7 +44,7 @@ L'interface est accessible sur `http://localhost:3000` et l'API sur `http://loca
 
 ```bash
 npm run lint                         # ESLint + vérification TypeScript (tsc --noEmit)
-npm run test                         # Suite Vitest (15 fichiers, 86 tests Backend + Frontend)
+npm run test                         # Suite Vitest (17 fichiers, 92 tests Backend + Frontend)
 npm run build && npm run build:server # Builds de production Frontend (Vite) et Backend (TS)
 ```
 

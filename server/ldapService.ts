@@ -138,7 +138,7 @@ export function createDefaultLdapConfig(): LdapStoredConfig {
     },
     timeoutMs: 5000,
     syncIntervalHours: 24,
-    breakglassEnabled: true,
+    breakglassEnabled: false,
     breakglassEmail: (process.env.ADMIN_EMAIL || 'admin@grupopuma-dz.com').trim().toLowerCase(),
     lastSyncAt: null,
     lastSyncSummary: null
@@ -188,11 +188,15 @@ export function getLdapConfig(db: Database.Database): {
     config.enabled = true;
     envOverrides.push('LDAP_URL');
   }
-  if (process.env.LDAP_ALLOW_PLAINTEXT !== undefined) {
+  if (process.env.LDAP_ALLOW_PLAINTEXT !== undefined && process.env.LDAP_ALLOW_PLAINTEXT !== '') {
     config.allowPlaintext = process.env.LDAP_ALLOW_PLAINTEXT === 'true';
     envOverrides.push('LDAP_ALLOW_PLAINTEXT');
   }
-  if (process.env.LDAP_STARTTLS !== undefined) {
+  if (process.env.LDAP_PLAINTEXT_EXPIRES_AT) {
+    config.plaintextExceptionExpiresAt = process.env.LDAP_PLAINTEXT_EXPIRES_AT.trim();
+    envOverrides.push('LDAP_PLAINTEXT_EXPIRES_AT');
+  }
+  if (process.env.LDAP_STARTTLS !== undefined && process.env.LDAP_STARTTLS !== '') {
     config.startTls = process.env.LDAP_STARTTLS === 'true';
     envOverrides.push('LDAP_STARTTLS');
   }
@@ -231,7 +235,7 @@ export function getLdapConfig(db: Database.Database): {
       envOverrides.push('LDAP_TIMEOUT_MS');
     }
   }
-  if (process.env.BREAKGLASS_ENABLED !== undefined) {
+  if (process.env.BREAKGLASS_ENABLED !== undefined && process.env.BREAKGLASS_ENABLED !== '') {
     config.breakglassEnabled = process.env.BREAKGLASS_ENABLED === 'true';
     envOverrides.push('BREAKGLASS_ENABLED');
   }
@@ -269,6 +273,11 @@ export function validateLdapConfigForRuntime(
   logger: Pick<Console, 'warn'> = console
 ): { plaintextWarning?: string } {
   if (!config.enabled) {
+    if (process.env.AUTH_REQUIRE_LDAP === 'true') {
+      throw new Error(
+        'SECURITE (§4.2): AUTH_REQUIRE_LDAP=true impose une configuration Active Directory / LDAP active et valide au démarrage.'
+      );
+    }
     return {};
   }
 
@@ -293,7 +302,18 @@ export function validateLdapConfigForRuntime(
   }
 
   if (isPlaintext && config.allowPlaintext) {
-    const expiry = config.plaintextExceptionExpiresAt || 'NON DEFINIE';
+    const expiry = (config.plaintextExceptionExpiresAt || '').trim();
+    if (!expiry || !/^\d{4}-\d{2}-\d{2}$/.test(expiry)) {
+      throw new Error(
+        'SECURITE (L1): Une date d’échéance valide (AAAA-MM-JJ via LDAP_PLAINTEXT_EXPIRES_AT ou plaintextExceptionExpiresAt) est obligatoire pour l’exception transitoire LDAP en clair.'
+      );
+    }
+    const expiryEndMs = Date.parse(`${expiry}T23:59:59.999Z`);
+    if (!Number.isFinite(expiryEndMs) || expiryEndMs < Date.now()) {
+      throw new Error(
+        `SECURITE (L1): L’exception transitoire LDAP non chiffré a expiré le ${expiry}. Basculez vers LDAPS (636) / StartTLS ou renouvelez la dérogation validée.`
+      );
+    }
     const warning = `[SECURITY][L1] AVERTISSEMENT : LDAP fonctionne en clair sur ${config.url} (exception transitoire active, échéance: ${expiry}). Le flux doit être restreint par pare-feu au seul serveur PUMA -> contrôleur de domaine. Basculez vers LDAPS (636) ou StartTLS dès que possible.`;
     logger.warn(warning);
     return { plaintextWarning: warning };
@@ -629,6 +649,27 @@ export async function authenticateWithLdap(
   }
 
   if (!matchedEntry?.dn || !isAdAccountActive(matchedEntry)) {
+    // §6 #3: Immediately deactivate cached PUMA account and revoke active refresh tokens if AD disabled/expired the user
+    if (matchedEntry) {
+      const disabledGuid = formatObjectGuid(matchedEntry[config.attributeMappings.guid]);
+      if (disabledGuid) {
+        const cachedRow = db.prepare(`SELECT * FROM users WHERE objectGuid = ?`).get(disabledGuid) as
+          | UserDbRow
+          | undefined;
+        if (cachedRow && cachedRow.isActive !== 0) {
+          const safe = sanitizeUserRow(cachedRow);
+          safe.isActive = false;
+          db.prepare(`UPDATE users SET isActive = 0, data = ? WHERE id = ?`).run(
+            JSON.stringify(stripForbiddenUserFields(safe as unknown as Record<string, unknown>)),
+            cachedRow.id
+          );
+          db.prepare(`UPDATE refresh_tokens SET revokedAt = ? WHERE userId = ? AND revokedAt IS NULL`).run(
+            new Date().toISOString(),
+            cachedRow.id
+          );
+        }
+      }
+    }
     return null;
   }
 
@@ -798,9 +839,14 @@ export async function testLdapConnection(
       plaintextWarning
     };
   } catch (err) {
+    // C20: Never expose raw LDAP/network error text to the client
+    const correlationId = crypto.randomUUID();
+    const errorCode =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : 'LDAP_ERROR';
+    console.error(`[LDAP_TEST_ERROR][${correlationId}]`, err);
     return {
       ok: false,
-      message: `Échec de la connexion LDAP : ${err instanceof Error ? err.message : 'Erreur inconnue'}`
+      message: `Échec de la connexion LDAP (code : ${errorCode}, réf. : ${correlationId}). Vérifiez l’URL, le compte de service et le certificat TLS.`
     };
   } finally {
     await client.unbind().catch(() => undefined);

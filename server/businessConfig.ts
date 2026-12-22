@@ -349,6 +349,8 @@ export const supplierSchema = z
     kycDocs: z.array(supplierKycDocSchema).max(40).default([]),
     manualQualityScore: z.number().min(0).max(100).optional(),
     notes: z.string().max(2000).optional(),
+    isArchived: z.boolean().optional(),
+    archivedAt: z.string().max(64).nullable().optional(),
     createdAt: z.string().max(64).optional(),
     updatedAt: z.string().max(64).optional()
   })
@@ -406,6 +408,13 @@ export const interimDelegationSchema = z
     message: 'La date de fin d’intérim doit être postérieure ou égale à la date de début.'
   });
 
+const safeImageDataUrl = z
+  .string()
+  .max(95_000)
+  .refine((val) => val === '' || /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(val), {
+    message: 'Format photoDataUrl non autorisé (PNG, JPEG ou WebP base64 requis)'
+  });
+
 export const needRequestSchema = z
   .object({
     id: z.string().min(1).max(128).optional(),
@@ -420,12 +429,36 @@ export const needRequestSchema = z
     unit: z.string().trim().min(1).max(40).default('Unité'),
     estimatedAmountDZD: z.number().min(0).optional(),
     desiredDate: z.string().max(64).optional(),
-    photoDataUrl: z.string().max(250_000).optional(),
+    photoDataUrl: safeImageDataUrl.optional(),
     status: z.enum(VALID_NEED_STATUSES).optional(),
     convertedObjectiveId: z.string().max(128).optional(),
     rejectionReason: z.string().max(1000).optional(),
     createdAt: z.string().max(64).optional(),
     updatedAt: z.string().max(64).optional()
+  })
+  .strict();
+
+export const needRequestPatchSchema = z
+  .object({
+    title: z.string().trim().min(2, 'Désignation requise').max(250).optional(),
+    description: z.string().max(4000).optional(),
+    siteId: z.string().min(1, 'Site requis').max(128).optional(),
+    department: z.string().trim().min(1).max(120).optional(),
+    priority: z.enum(['Faible', 'Normale', 'Haute', 'Urgent']).optional(),
+    quantity: z.number().min(0.01).max(1_000_000).optional(),
+    unit: z.string().trim().min(1).max(40).optional(),
+    estimatedAmountDZD: z.number().min(0).optional(),
+    desiredDate: z.string().max(64).optional(),
+    photoDataUrl: safeImageDataUrl.optional(),
+    status: z.enum(VALID_NEED_STATUSES).optional(),
+    convertedObjectiveId: z.string().max(128).optional(),
+    rejectionReason: z.string().max(1000).optional()
+  })
+  .strict();
+
+export const schedulerRunSchema = z
+  .object({
+    forceDigest: z.boolean().optional()
   })
   .strict();
 

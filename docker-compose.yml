@@ -27,6 +27,34 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@grupopuma-dz.com}
       COOKIE_SECURE: 'true'
       TRUST_PROXY: '1'
+      # §4.2 — Active Directory / LDAP & Break-Glass
+      AUTH_REQUIRE_LDAP: ${AUTH_REQUIRE_LDAP:-false}
+      BREAKGLASS_ENABLED: ${BREAKGLASS_ENABLED:-false}
+      LDAP_URL: ${LDAP_URL:-}
+      LDAP_ALLOW_PLAINTEXT: ${LDAP_ALLOW_PLAINTEXT:-false}
+      LDAP_PLAINTEXT_EXPIRES_AT: ${LDAP_PLAINTEXT_EXPIRES_AT:-}
+      LDAP_STARTTLS: ${LDAP_STARTTLS:-}
+      LDAP_CA_FILE: ${LDAP_CA_FILE:-}
+      LDAP_BIND_DN: ${LDAP_BIND_DN:-}
+      LDAP_BIND_PASSWORD: ${LDAP_BIND_PASSWORD:-}
+      LDAP_BIND_PASSWORD_FILE: ${LDAP_BIND_PASSWORD_FILE:-}
+      LDAP_BASE_DN: ${LDAP_BASE_DN:-}
+      LDAP_GROUP_ADMIN: ${LDAP_GROUP_ADMIN:-}
+      LDAP_GROUP_GLOBAL: ${LDAP_GROUP_GLOBAL:-}
+      LDAP_GROUP_LOCAL: ${LDAP_GROUP_LOCAL:-}
+      LDAP_GROUP_USER: ${LDAP_GROUP_USER:-}
+      LDAP_TIMEOUT_MS: ${LDAP_TIMEOUT_MS:-}
+      # §4.4 — Relais SMTP central d'entreprise
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_CA_FILE: ${SMTP_CA_FILE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_PASS_FILE: ${SMTP_PASS_FILE:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      # C6 — Liste blanche optionnelle des hôtes ERP autorisés (séparés par virgule)
+      ERP_ALLOWED_HOSTS: ${ERP_ALLOWED_HOSTS:-}
     networks:
       - puma-internal
 

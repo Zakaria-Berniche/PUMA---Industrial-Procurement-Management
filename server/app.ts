@@ -42,7 +42,7 @@ import {
   workflowTemplateSchema
 } from './schemas.js';
 import { SSEBroker } from './sse.js';
-import { handleTaskCreatedNotifications, handleTaskUpdatedNotifications } from './notifications.js';
+import { dispatchServerNotification, handleTaskCreatedNotifications, handleTaskUpdatedNotifications } from './notifications.js';
 import { validateTaskUpdateTransitions } from './workflowStateMachine.js';
 import { normalizeLegacyCategory } from './workflowTemplatesSeed.js';
 import {
@@ -597,6 +597,23 @@ export function createApp({
         details: { authMode: usedBreakglass ? 'breakglass' : ldapCfg.enabled ? 'ldap' : 'local' }
       });
 
+      // §4.2: Proactively alert all active Admins (in-app SSE + central SMTP queue) when break-glass account is used
+      if (usedBreakglass) {
+        const adminRows = db
+          .prepare(`SELECT id FROM users WHERE role = 'Admin' AND isActive = 1`)
+          .all() as Array<{ id: string }>;
+        for (const adm of adminRows) {
+          dispatchServerNotification(db, sse, {
+            userId: adm.id,
+            type: 'BUSINESS_ALERT',
+            title: 'ALERTE SÉCURITÉ — Connexion Break-Glass Admin',
+            message: `Le compte Administrateur local de secours (${authenticatedUser.email}) vient d'être utilisé depuis l'adresse IP ${req.ip || 'inconnue'}.`,
+            replyToEmail: authenticatedUser.email
+          });
+        }
+        triggerQueueFlushAsync();
+      }
+
       const token = issueSessionTokens(res, authenticatedUser);
       const policy = getRbacPolicy(db);
 
@@ -1096,9 +1113,13 @@ export function createApp({
       }
       return res.json(result);
     } catch (err) {
-      return res.status(400).json({
-        error: err instanceof Error ? err.message : 'Configuration LDAP rejetée'
-      });
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.startsWith('SECURITE') || msg.startsWith('URL LDAP') || msg.startsWith('LDAP_') || msg.startsWith('Mot de passe')) {
+        return res.status(400).json({ error: msg });
+      }
+      const correlationId = crypto.randomUUID();
+      console.error(`[LDAP_SAVE_ERROR][${correlationId}]`, err);
+      return res.status(400).json({ error: 'Configuration LDAP rejetée', correlationId });
     }
   });
 
@@ -1114,9 +1135,16 @@ export function createApp({
       const result = await testLdapConnection(db, parsed.data, validJwtSecret, ldapClientFactory);
       return res.status(result.ok ? 200 : 400).json(result);
     } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.startsWith('SECURITE') || msg.startsWith('URL LDAP') || msg.startsWith('LDAP_') || msg.startsWith('Mot de passe')) {
+        return res.status(400).json({ ok: false, message: msg });
+      }
+      const correlationId = crypto.randomUUID();
+      console.error(`[LDAP_TEST_VALIDATION_ERROR][${correlationId}]`, err);
       return res.status(400).json({
         ok: false,
-        message: err instanceof Error ? err.message : 'Erreur de validation LDAP'
+        message: `Erreur de validation LDAP (réf. : ${correlationId})`,
+        correlationId
       });
     }
   });
@@ -1137,8 +1165,15 @@ export function createApp({
       });
       return res.json(summary);
     } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.startsWith('SECURITE') || msg.startsWith('URL LDAP') || msg.startsWith('LDAP_') || msg.startsWith('Mot de passe')) {
+        return res.status(400).json({ error: msg });
+      }
+      const correlationId = crypto.randomUUID();
+      console.error(`[LDAP_SYNC_ERROR][${correlationId}]`, err);
       return res.status(400).json({
-        error: err instanceof Error ? err.message : 'Échec de la synchronisation AD'
+        error: `Échec de la synchronisation AD (réf. : ${correlationId})`,
+        correlationId
       });
     }
   });
@@ -1210,14 +1245,12 @@ export function createApp({
     }
   });
 
-  app.post('/api/admin/config/smtp/flush', requireAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/admin/config/smtp/flush', requireAdmin, async (_req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const result = await processEmailQueue(db, validJwtSecret, smtpTransporterFactory);
       return res.json({ ...result, logs: getRecentEmailLogs(db, 50) });
     } catch (err) {
-      return res.status(500).json({
-        error: err instanceof Error ? err.message : 'Erreur traitement file email'
-      });
+      return next(err);
     }
   });
 
@@ -1408,11 +1441,22 @@ export function createApp({
       const nextData = parsedAdmin.data;
       const { config: ldapCfg } = getLdapConfig(db);
 
-      // §4.2: When LDAP is enabled, AD-managed user roles cannot be modified in PUMA
-      if (ldapCfg.enabled && existingRow.isLocal === 0 && nextData.role !== existing.role) {
-        return res.status(403).json({
-          error: 'Le rôle d’un utilisateur Active Directory est piloté uniquement par les groupes AD.'
-        });
+      // §4.2: When LDAP is enabled, AD is the sole source of truth for AD-managed identity attributes
+      if (ldapCfg.enabled && existingRow.isLocal === 0) {
+        const nextEmail = nextData.email.toLowerCase();
+        const nextSiteId = nextData.siteId || undefined;
+        const existingSiteId = existing.siteId || undefined;
+        if (
+          nextData.role !== existing.role ||
+          nextEmail !== existing.email.toLowerCase() ||
+          nextSiteId !== existingSiteId ||
+          nextData.department !== existing.department
+        ) {
+          return res.status(403).json({
+            error:
+              'Les attributs d’identité (rôle, email, site, service) d’un utilisateur Active Directory sont pilotés exclusivement par l’annuaire AD.'
+          });
+        }
       }
 
       const nextActive = nextData.isActive ?? existing.isActive;
@@ -2427,11 +2471,26 @@ export function createApp({
     }
   });
 
-  // --- COMPARISON MATRICES ---
-  app.get('/api/comparison_matrices', requirePermission('modules.analysis'), (_req, res, next) => {
+  // --- COMPARISON MATRICES (C10 & N6) ---
+  const canAccessMatrixByTaskId = (user: SafeUser, taskId?: string): boolean => {
+    if (!taskId) return true;
+    const taskRow = db.prepare(`SELECT data FROM tasks WHERE id = ?`).get(taskId) as { data: string } | undefined;
+    if (!taskRow) return true;
+    try {
+      const task = JSON.parse(taskRow.data);
+      return canAccessTask(getRbacPolicy(db), user, task);
+    } catch {
+      return true;
+    }
+  };
+
+  app.get('/api/comparison_matrices', requirePermission('modules.analysis'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const rows = db.prepare(`SELECT data FROM comparison_matrices`).all() as Array<{ data: string }>;
-      res.json(rows.map((r) => JSON.parse(r.data)));
+      const visible = rows
+        .map((r) => JSON.parse(r.data) as { taskId?: string })
+        .filter((m) => canAccessMatrixByTaskId(req.user!, m.taskId));
+      res.json(visible);
     } catch (err) {
       next(err);
     }
@@ -2441,6 +2500,9 @@ export function createApp({
     try {
       const parsed = comparisonMatrixSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: 'Matrice de comparaison invalide' });
+      if (!canAccessMatrixByTaskId(req.user!, parsed.data.taskId)) {
+        return res.status(403).json({ error: 'Opération liée hors de votre périmètre' });
+      }
       const govCfg = getInputGovernanceConfig();
       const matData = {
         ...parsed.data,
@@ -2461,8 +2523,19 @@ export function createApp({
 
   app.put('/api/comparison_matrices/:id', requirePermission('modules.analysis'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
+      const existingRow = db.prepare(`SELECT data FROM comparison_matrices WHERE id = ?`).get(req.params.id) as
+        | { data: string }
+        | undefined;
+      if (!existingRow) return res.status(404).json({ error: 'Matrice introuvable' });
+      const existingMat = JSON.parse(existingRow.data) as { taskId?: string };
+      if (!canAccessMatrixByTaskId(req.user!, existingMat.taskId)) {
+        return res.status(403).json({ error: 'Matrice hors de votre périmètre' });
+      }
       const parsed = comparisonMatrixSchema.safeParse({ ...req.body, id: req.params.id });
       if (!parsed.success) return res.status(400).json({ error: 'Matrice de comparaison invalide' });
+      if (!canAccessMatrixByTaskId(req.user!, parsed.data.taskId)) {
+        return res.status(403).json({ error: 'Opération liée hors de votre périmètre' });
+      }
       const govCfg = getInputGovernanceConfig();
       const matData = {
         ...parsed.data,
@@ -2474,10 +2547,7 @@ export function createApp({
           ? { recommendation: normalizeDescription(parsed.data.recommendation, govCfg).value }
           : {})
       };
-      const result = db
-        .prepare(`UPDATE comparison_matrices SET data = ? WHERE id = ?`)
-        .run(JSON.stringify(matData), req.params.id);
-      if (result.changes === 0) return res.status(404).json({ error: 'Matrice introuvable' });
+      db.prepare(`UPDATE comparison_matrices SET data = ? WHERE id = ?`).run(JSON.stringify(matData), req.params.id);
       res.json(matData);
     } catch (err) {
       next(err);
@@ -2486,8 +2556,27 @@ export function createApp({
 
   app.delete('/api/comparison_matrices/:id', requirePermission('modules.analysis'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const result = db.prepare(`DELETE FROM comparison_matrices WHERE id = ?`).run(req.params.id);
-      if (result.changes === 0) return res.status(404).json({ error: 'Matrice introuvable' });
+      const existingRow = db.prepare(`SELECT data FROM comparison_matrices WHERE id = ?`).get(req.params.id) as
+        | { data: string }
+        | undefined;
+      if (!existingRow) return res.status(404).json({ error: 'Matrice introuvable' });
+      const existingMat = JSON.parse(existingRow.data) as { taskId?: string; title?: string };
+      if (!canAccessMatrixByTaskId(req.user!, existingMat.taskId)) {
+        return res.status(403).json({ error: 'Matrice hors de votre périmètre' });
+      }
+      db.prepare(`DELETE FROM comparison_matrices WHERE id = ?`).run(req.params.id);
+      recordSecurityAudit(db, {
+        eventType: 'COMPARISON_MATRIX_DELETED',
+        severity: 'warning',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'comparison_matrix',
+        targetId: req.params.id,
+        details: { title: existingMat.title ?? null, taskId: existingMat.taskId ?? null }
+      });
       res.status(204).end();
     } catch (err) {
       next(err);

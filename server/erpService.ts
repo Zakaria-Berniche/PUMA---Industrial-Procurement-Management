@@ -35,6 +35,54 @@ export interface ErpSyncLogEntry {
   externalRef?: string;
 }
 
+/**
+ * C6 (Anti-SSRF): Rejects loopback, link-local / cloud metadata endpoints, embedded credentials,
+ * and enforces optional ERP_ALLOWED_HOSTS allowlist.
+ */
+export function isSafeErpUrl(rawUrl: string): boolean {
+  if (!rawUrl) return true;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+  if (parsed.username || parsed.password) return false;
+
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return false;
+
+  // Block loopback, unspecified, link-local and cloud metadata hosts
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host === '::' ||
+    host.startsWith('127.') ||
+    host.startsWith('169.254.') ||
+    host.startsWith('fe80:') ||
+    host === 'metadata.google.internal' ||
+    host === 'metadata.goog'
+  ) {
+    return false;
+  }
+
+  const allowlistRaw = (process.env.ERP_ALLOWED_HOSTS || '').trim();
+  if (allowlistRaw) {
+    const allowed = allowlistRaw
+      .split(',')
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean);
+    if (allowed.length > 0 && !allowed.includes(host)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 export const erpConfigUpdateSchema = z
   .object({
     enabled: z.boolean(),
@@ -43,7 +91,8 @@ export const erpConfigUpdateSchema = z
       .string()
       .trim()
       .max(500)
-      .refine((v) => v === '' || /^https?:\/\/.+/i.test(v), 'L’URL ERP doit commencer par http:// ou https://'),
+      .refine((v) => v === '' || /^https?:\/\/.+/i.test(v), 'L’URL ERP doit commencer par http:// ou https://')
+      .refine((v) => isSafeErpUrl(v), 'URL ERP refusée par la politique anti-SSRF (hôte interne/loopback interdit)'),
     database: z.string().trim().max(150).default(''),
     username: z.string().trim().max(200).default(''),
     apiKey: z.string().max(500).optional(), // Write-only
@@ -199,8 +248,10 @@ export async function testErpConnection(
     return { ok: true, status: 'success', message: msg };
   }
 
-  if (!cfg.baseUrl) {
-    const msg = 'URL du serveur ERP manquante.';
+  if (!cfg.baseUrl || !isSafeErpUrl(cfg.baseUrl)) {
+    const msg = !cfg.baseUrl
+      ? 'URL du serveur ERP manquante.'
+      : 'URL du serveur ERP refusée par la politique anti-SSRF.';
     recordErpSyncLog(db, { direction: 'test', entityType: 'connector', entityId: cfg.provider, status: 'error', message: msg });
     updateErpLastSync(db, 'error');
     return { ok: false, status: 'error', message: msg };
@@ -247,7 +298,11 @@ export async function testErpConnection(
       clearTimeout(timer);
     }
   } catch (err) {
-    const msg = `Échec connexion ${cfg.provider.toUpperCase()} : ${err instanceof Error ? err.message : 'Erreur réseau'}`;
+    // C20: Do not leak raw network/system error message to client
+    const correlationId = crypto.randomUUID();
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    console.error(`[ERP_TEST_ERROR][${correlationId}]`, err);
+    const msg = `Échec connexion ${cfg.provider.toUpperCase()} (${isAbort ? 'TIMEOUT' : 'NETWORK_ERROR'}, réf. : ${correlationId}).`;
     recordErpSyncLog(db, { direction: 'test', entityType: 'connector', entityId: cfg.provider, status: 'error', message: msg });
     updateErpLastSync(db, 'error');
     return { ok: false, status: 'error', message: msg };
@@ -297,6 +352,13 @@ export async function pushTaskToErp(
     };
   }
 
+  if (!isSafeErpUrl(cfg.baseUrl)) {
+    const msg = 'Synchronisation ERP refusée : hôte non autorisé par la politique anti-SSRF.';
+    recordErpSyncLog(db, { direction: 'push', entityType: 'objective', entityId: task.id, status: 'error', message: msg });
+    updateErpLastSync(db, 'error');
+    return { ok: false, externalRef: generatedRef, status: 'error', message: msg };
+  }
+
   try {
     const apiKey = cfg.apiKeyEncrypted ? decryptSecret(cfg.apiKeyEncrypted, jwtSecret) : '';
     const controller = new AbortController();
@@ -344,7 +406,11 @@ export async function pushTaskToErp(
       clearTimeout(timer);
     }
   } catch (err) {
-    const msg = `Échec push ERP : ${err instanceof Error ? err.message : 'Erreur réseau'}`;
+    // C20: Never expose raw internal network errors to client
+    const correlationId = crypto.randomUUID();
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    console.error(`[ERP_PUSH_ERROR][${correlationId}]`, err);
+    const msg = `Échec push ERP (${isAbort ? 'TIMEOUT' : 'NETWORK_ERROR'}, réf. : ${correlationId}).`;
     recordErpSyncLog(db, {
       direction: 'push',
       entityType: 'objective',
