@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { useStore, mergePersistedState } from '../store/useStore';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { Header } from '../components/layout/Header';
+import { Layout } from '../components/layout/Layout';
 import { Sidebar } from '../components/layout/Sidebar';
 import { SpotlightTour } from '../components/tutorial/SpotlightTour';
 import { NewTaskModal } from '../components/NewTaskModal';
@@ -594,20 +595,158 @@ describe('Store hydration & 6-module UI smoke tests', () => {
     expect(queryPerfText('1.2x')).toBeNull();
     unmountPerf();
 
-    // 4. Dashboard quick-closure opens ConfirmDialog before irreversible Terminé transition
+    // 4. Dashboard cockpit displays procurement strip, opens CriticalDeadlinesDrawer & guards irreversible closure
     useStore.setState({
       currentUser: MOCK_ADMIN,
-      objectives: [blockedOp]
+      objectives: [blockedOp, overdueOp]
     });
-    const { getByRole: getDashRole, getByText: getDashText, unmount: unmountDash } = render(
+    const {
+      getByRole: getDashRole,
+      getByText: getDashText,
+      getAllByRole: getDashAllByRole,
+      unmount: unmountDash
+    } = render(
       <MemoryRouter>
         <Dashboard />
       </MemoryRouter>
     );
     expect(getDashText(/En attente tiers/i)).toBeInTheDocument();
     expect(getDashText(/Volume engagé actif/i)).toBeInTheDocument();
-    fireEvent.click(getDashRole('button', { name: 'Clôturer' }));
+    expect(getDashAllByRole('button', { name: /^Ouvrir$/i }).length).toBeGreaterThanOrEqual(1);
+
+    // Open Quick Deadlines Drawer from KPI #3, switch to "SLA dépassé" tab, and click Clôturer -> ConfirmDialog
+    fireEvent.click(getDashText(/Échéances critiques \(< 48h\)/i));
+    fireEvent.click(getDashRole('tab', { name: /SLA dépassé/i }));
+    fireEvent.click(getDashRole('button', { name: /Clôturer/i }));
     expect(getDashText(/Clôturer définitivement cette opération/i)).toBeInTheDocument();
     unmountDash();
+  });
+
+  it('delivers Module 1 Cockpit: 1-line toolbar, 5 interactive KPI anchors, positive SLA empty state, Undo toast & always-on-top Help', async () => {
+    const dueIn18h: Objective = {
+      ...MOCK_OBJECTIVES[0],
+      id: 'obj-soon-48h',
+      title: 'Commande vannes critiques 18h',
+      status: 'En cours',
+      priority: 'Haute',
+      healthStatus: 'Attention',
+      dueDate: new Date(Date.now() + 18 * 3_600_000).toISOString(),
+      totalSlaHours: 48,
+      auditLog: [
+        {
+          id: 'log-1',
+          timestamp: new Date(Date.now() - 120_000).toISOString(),
+          userId: 'u-admin',
+          userName: 'Administrateur PUMA',
+          action: 'CRÉATION',
+          details: 'Dossier ouvert en production'
+        }
+      ]
+    };
+
+    useStore.setState({
+      isAuthenticated: true,
+      currentUser: MOCK_ADMIN,
+      users: [MOCK_ADMIN],
+      sites: MOCK_SITES,
+      objectives: [dueIn18h],
+      dashboardPeriod: '30d',
+      toast: null,
+      searchQuery: ''
+    });
+
+    const { getByLabelText, getByRole, getByText, getAllByText, unmount } = render(
+      <MemoryRouter initialEntries={['/']}>
+        <Header />
+        <Dashboard />
+      </MemoryRouter>
+    );
+
+    // 1. Zone A: 4 periods + inline Type & Status filters + strictly 1 "+ Nouveau dossier" CTA
+    expect(getByRole('button', { name: 'Semaine' })).toBeInTheDocument();
+    expect(getByRole('button', { name: 'Mois' })).toBeInTheDocument();
+    expect(getByRole('button', { name: 'Trimestre' })).toBeInTheDocument();
+    expect(getByRole('button', { name: 'Année' })).toBeInTheDocument();
+    expect(getByLabelText(/Filtrer par type de dossier/i)).toBeInTheDocument();
+    expect(getByLabelText(/Filtrer par statut/i)).toBeInTheDocument();
+    expect(getByRole('button', { name: /Nouveau dossier/i })).toBeInTheDocument();
+
+    // 2. Zone B: all 5 KPI cards present
+    expect(getByText('Dossiers actifs')).toBeInTheDocument();
+    expect(getByText('En retard (SLA dépassé)')).toBeInTheDocument();
+    expect(getByText('Échéances critiques (< 48h)')).toBeInTheDocument();
+    expect(getByText('Délai moyen de cycle')).toBeInTheDocument();
+    expect(getByText('Taux de conformité')).toBeInTheDocument();
+
+    // 3. Positive empty state when 0 overdue dossiers
+    expect(getAllByText('Tous les dossiers sont dans les temps SLA').length).toBeGreaterThanOrEqual(1);
+
+    // Clicking KPI #2 filters Zone C to overdue -> shows clean positive empty state
+    fireEvent.click(getByText('En retard (SLA dépassé)'));
+    expect(getByText('Tous les dossiers sont dans les temps SLA')).toBeInTheDocument();
+    // Toggle off
+    fireEvent.click(getByText('En retard (SLA dépassé)'));
+
+    // 4. Activity column renders real audit feed
+    expect(getByText('Dernières activités')).toBeInTheDocument();
+    expect(getByText('Dossier créé')).toBeInTheDocument();
+
+    // 5. Clicking KPI #3 opens full-height CriticalDeadlinesDrawer; Help button remains portaled above drawers (z-[115])
+    fireEvent.click(getByText('Échéances critiques (< 48h)'));
+    expect(getByText(/Traitement rapide — Échéances critiques/i)).toBeInTheDocument();
+
+    const helpBtn = getByLabelText(/Aide et didacticiels interactifs/i);
+    expect(helpBtn.parentElement?.className).toContain('z-[115]');
+
+    // Drawer header reserves right-edge clearance so Close (X) never overlaps floating Help button
+    const drawerDialog = getByRole('dialog');
+    expect(drawerDialog.innerHTML).toContain('pr-28');
+
+    // 6. Quick action "Escalader Urgent" triggers Undo Toast (6.5s) and preserves forward-only status
+    fireEvent.click(getByRole('button', { name: /Escalader Urgent/i }));
+    await vi.waitFor(() => {
+      expect(useStore.getState().objectives.find((o) => o.id === 'obj-soon-48h')?.priority).toBe('Urgent');
+      expect(useStore.getState().toast?.onUndo).toBeTypeOf('function');
+    });
+    // Undo restores previous priority while status remains untouched ('En cours')
+    useStore.getState().toast?.onUndo?.();
+    await vi.waitFor(() => {
+      const restored = useStore.getState().objectives.find((o) => o.id === 'obj-soon-48h');
+      expect(restored?.priority).toBe('Haute');
+      expect(restored?.status).toBe('En cours');
+    });
+
+    unmount();
+
+    // 7. Layout locks desktop viewport overflow on "/" (100vh cockpit) while keeping standard scroll on other routes
+    const { container: dashLayoutContainer, unmount: unmountDashLayout } = render(
+      <MemoryRouter initialEntries={['/']}>
+        <Layout />
+      </MemoryRouter>
+    );
+    const dashMain = dashLayoutContainer.querySelector('#main-content');
+    expect(dashMain?.className).toContain('lg:overflow-hidden');
+    expect(dashMain?.className).toContain('overflow-x-hidden');
+    unmountDashLayout();
+
+    const { container: tasksLayoutContainer, unmount: unmountTasksLayout } = render(
+      <MemoryRouter initialEntries={['/tasks']}>
+        <Layout />
+      </MemoryRouter>
+    );
+    const tasksMain = tasksLayoutContainer.querySelector('#main-content');
+    expect(tasksMain?.className).not.toContain('lg:overflow-hidden');
+    unmountTasksLayout();
+
+    // 8. Fluid shimmer skeleton renders cleanly when initial store fetch is in flight
+    useStore.setState({ objectives: [], isInitialDataLoading: true });
+    const { getByLabelText: getSkelLabel, unmount: unmountSkel } = render(
+      <MemoryRouter initialEntries={['/']}>
+        <Dashboard />
+      </MemoryRouter>
+    );
+    expect(getSkelLabel(/Chargement du cockpit Tableau de bord/i)).toBeInTheDocument();
+    useStore.setState({ isInitialDataLoading: false });
+    unmountSkel();
   });
 });
