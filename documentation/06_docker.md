@@ -6,7 +6,7 @@ Ce guide décrit le déploiement de **PUMA Industrial Task Management** en produ
 
 ## Architecture Durcie (`C21`)
 
-1. **Image `puma-server` (multi-stage `node:20-alpine`)** :
+1. **Image `puma-server` (multi-stage `node:22-alpine`)** :
    - Stage `build` : `npm ci`, compilation du frontend Vite (`dist/`) et du backend TypeScript (`dist-server/`), puis `npm prune --omit=dev`.
    - Stage `runtime` : exécution en utilisateur non-root **`USER node`**, système de fichiers en lecture seule (`read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`), `HEALTHCHECK` intégré sur `/api/health`, et lancement direct `node dist-server/index.js` (sans `tsx`).
    - Le port `3001` n'est **pas** publié sur l'hôte : seul le réseau interne `puma-internal` y accède.

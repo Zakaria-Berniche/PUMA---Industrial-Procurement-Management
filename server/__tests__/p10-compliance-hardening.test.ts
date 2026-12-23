@@ -56,7 +56,6 @@ describe('PUMA Security P10 — Compliance Retest Remediation (N1, C10, C5, C6, 
   let mgrS1Token: string;
   let mgrS2Token: string;
   let collabS1Token: string;
-  let collabS2Token: string;
 
   let ldapFailNext = false;
   let adEntries: Entry[] = [];
@@ -174,7 +173,7 @@ describe('PUMA Security P10 — Compliance Retest Remediation (N1, C10, C5, C6, 
     mgrS1Token = (await request(app).post('/api/login').send({ email: 'mgr1@p10.dz', password: USER_PASS })).body.token;
     mgrS2Token = (await request(app).post('/api/login').send({ email: 'mgr2@p10.dz', password: USER_PASS })).body.token;
     collabS1Token = (await request(app).post('/api/login').send({ email: 'collab1@p10.dz', password: USER_PASS })).body.token;
-    collabS2Token = (await request(app).post('/api/login').send({ email: 'collab2@p10.dz', password: USER_PASS })).body.token;
+    await request(app).post('/api/login').send({ email: 'collab2@p10.dz', password: USER_PASS });
   });
 
   afterEach(() => {

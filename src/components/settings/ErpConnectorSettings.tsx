@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Database, Download, PlugZap, RefreshCw, Save, ShieldCheck, XCircle } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useStore } from '../../store/useStore';
@@ -30,22 +30,26 @@ export function ErpConnectorSettings() {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
 
-  const loadConfig = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await api.get<{ config: ErpConnectorPublicConfig; logs: ErpSyncLog[] }>('/admin/config/erp');
-      if (data?.config) setConfig(data.config);
-      if (Array.isArray(data?.logs)) setLogs(data.logs);
-    } catch (err) {
-      showToast({ message: err instanceof Error ? err.message : 'Erreur chargement config ERP', type: 'error' });
-    } finally {
-      setLoading(false);
-    }
-  }, [showToast]);
-
   useEffect(() => {
-    loadConfig();
-  }, [loadConfig]);
+    let cancelled = false;
+    api
+      .get<{ config: ErpConnectorPublicConfig; logs: ErpSyncLog[] }>('/admin/config/erp')
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.config) setConfig(data.config);
+        if (Array.isArray(data?.logs)) setLogs(data.logs);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        showToast({ message: err instanceof Error ? err.message : 'Erreur chargement config ERP', type: 'error' });
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showToast]);
 
   const handleSave = async () => {
     setSaving(true);

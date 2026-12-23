@@ -805,8 +805,30 @@ function AuditLogsViewer() {
   };
 
   useEffect(() => {
-    fetchLogs();
-  }, [fetchLogs]);
+    let cancelled = false;
+    const params = buildFilterParams();
+    params.set('limit', '100');
+
+    api
+      .get<{ total: number; logs: ServerAuditEntry[] }>(`/admin/audit-logs?${params.toString()}`)
+      .then((res) => {
+        if (cancelled) return;
+        setLogs(res.logs || []);
+        setTotal(res.total || 0);
+        setError('');
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : "Impossible de charger le journal d'audit serveur");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [buildFilterParams]);
 
   return (
     <Card className="overflow-hidden">

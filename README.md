@@ -9,13 +9,13 @@ PUMA est une plateforme full-stack sécurisée de pilotage industriel, de gestio
 ## Architecture & Fonctionnalités
 
 - **Frontend** : React 19, TypeScript, Vite, Tailwind CSS v4, Zustand, architecture **Modales XL & `SmartDrawer`** (Liquid Glass).
-- **Backend** : Node.js 20+, Express, Helmet, Rate Limiting, JWT, Bcrypt, SSE temps réel, RBAC granulaire et journal d'audit sécurité.
+- **Backend** : Node.js 22+, Express, Helmet, Rate Limiting, JWT, Bcrypt, SSE temps réel, RBAC granulaire et journal d'audit sécurité.
 - **Base de données** : SQLite (`better-sqlite3` en mode WAL, migrations versionnées et sauvegardes automatiques).
 - **Modules métiers** : Pilotage & KPIs SLA/COMEX, Kanban, Opérations & formulaires dynamiques (9 catégories), Calendrier, Analyses & drilldowns, Workflows Achats/COMEX, Gouvernance de saisie, KYC Fournisseurs, Budgets/Contrats, Délégations DOA/Intérim, Intégrations LDAP / SMTP / ERP.
 
 ## Lancement Local
 
-**Prérequis :** Node.js 20+ installé.
+**Prérequis :** Node.js 22+ installé.
 
 1. **Configuration :**
    Copiez `.env.example` vers `.env.local` et définissez un `JWT_SECRET` aléatoire d'au moins 32 caractères.

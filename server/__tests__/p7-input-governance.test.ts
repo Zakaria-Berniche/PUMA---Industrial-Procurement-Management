@@ -254,7 +254,7 @@ describe('P7 — Normalisation & Gouvernance des Saisies (Moteur + API + SQLite 
       const shortDesc = await request(app)
         .post('/api/tasks')
         .set('Authorization', `Bearer ${adminToken}`)
-        .send(buildTaskPayload({ description: 'trop court' === 'trop court' ? 'court' : '' }));
+        .send(buildTaskPayload({ description: 'court' }));
       expect(shortDesc.status).toBe(400);
       expect(shortDesc.body.error).toMatch(/au moins 10 caractères/i);
 

@@ -1,7 +1,7 @@
 # ==========================================
 # Étape 1 : Construction (Build Frontend + Backend TS -> JS)
 # ==========================================
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 
 RUN apk add --no-cache python3 make g++
 
@@ -21,7 +21,7 @@ RUN npm prune --omit=dev
 # ==========================================
 # Étape 2 : Exécution durcie (Runtime non-root)
 # ==========================================
-FROM node:20-alpine AS runtime
+FROM node:22-alpine AS runtime
 
 WORKDIR /app
 
