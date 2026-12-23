@@ -4,7 +4,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui
 import { Button } from '../ui/button';
 import { FileText, Save, RefreshCw, Palette, ExternalLink, Layers } from 'lucide-react';
 import { ReportConfig } from '../../types';
-import { generateSamplePreviewPDF } from '../../lib/pdfGenerator';
 
 export const ReportSettings: React.FC = () => {
   const { reportConfig, companyInfo, updateReportConfig, showToast } = useStore();
@@ -16,11 +15,12 @@ export const ReportSettings: React.FC = () => {
       pageSize: reportConfig.pageSize ?? 'a4',
       orientation: reportConfig.orientation ?? 'portrait',
       comexOrientation: reportConfig.comexOrientation ?? 'landscape',
-      includeRiskAnalysis: reportConfig.includeRiskAnalysis ?? true,
+      includeProcurementDetails: reportConfig.includeProcurementDetails ?? true,
+      includeFinancials: reportConfig.includeFinancials ?? true,
       includeWorkflowTable: reportConfig.includeWorkflowTable ?? true,
-      includeAuditTrail: reportConfig.includeAuditTrail ?? true,
       includeAttachments: reportConfig.includeAttachments ?? true,
-      includeFinancials: reportConfig.includeFinancials ?? true
+      includeRiskAnalysis: reportConfig.includeRiskAnalysis ?? true,
+      includeAuditTrail: false
     }),
     [reportConfig]
   );
@@ -33,23 +33,56 @@ export const ReportSettings: React.FC = () => {
     [localConfig, normalizedInitial]
   );
 
+  const isValidHex = (val: string) => /^#[0-9A-Fa-f]{6}$/.test(val.trim());
+
   const handleSave = async () => {
+    const sanitizedConfig: ReportConfig = {
+      ...localConfig,
+      primaryColor: isValidHex(localConfig.primaryColor) ? localConfig.primaryColor.trim().toUpperCase() : '#10B981',
+      secondaryColor: isValidHex(localConfig.secondaryColor) ? localConfig.secondaryColor.trim().toUpperCase() : '#0F172A'
+    };
+    setLocalConfig(sanitizedConfig);
     setIsSaving(true);
-    await updateReportConfig(localConfig);
+    await updateReportConfig(sanitizedConfig);
     setIsSaving(false);
     showToast({ message: 'Configuration des exports PDF enregistrée', type: 'success' });
   };
 
   const sectionToggles: Array<{
-    key: 'includeRiskAnalysis' | 'includeWorkflowTable' | 'includeAuditTrail' | 'includeAttachments' | 'includeFinancials';
+    key:
+      | 'includeProcurementDetails'
+      | 'includeFinancials'
+      | 'includeWorkflowTable'
+      | 'includeAttachments'
+      | 'includeRiskAnalysis';
     label: string;
     desc: string;
   }> = [
-    { key: 'includeRiskAnalysis', label: 'Analyse de risque Smart Watcher', desc: 'Barre de score et niveau de risque global' },
-    { key: 'includeWorkflowTable', label: 'Plan d’action & étapes de workflow', desc: 'Tableau des étapes, responsables et validations' },
-    { key: 'includeAuditTrail', label: 'Journal de traçabilité (Audit Trail)', desc: '15 derniers événements horodatés de la fiche' },
-    { key: 'includeAttachments', label: 'Inventaire des pièces jointes', desc: 'Liste des documents déposés dans le classeur' },
-    { key: 'includeFinancials', label: 'Données financières & devis', desc: 'Montants estimés et synthèses budgétaires' }
+    {
+      key: 'includeProcurementDetails',
+      label: 'Dossier Achat & Sélection fournisseur',
+      desc: 'Consultation, comparaison d’offres (TCO), fournisseur retenu, justification du choix et conditions commerciales'
+    },
+    {
+      key: 'includeFinancials',
+      label: 'Synthèse financière, facturation & COMEX',
+      desc: 'Budget vs engagé, économies, HT/TTC/Net à payer, 3-Way Match et coût de revient COMEX'
+    },
+    {
+      key: 'includeWorkflowTable',
+      label: 'Résumé d’avancement (3 lignes) & Logistique',
+      desc: 'Dernière étape validée, étape en cours, prochaine étape et suivi des réceptions'
+    },
+    {
+      key: 'includeAttachments',
+      label: 'Mention des pièces au dossier',
+      desc: 'Ligne synthétique listant les justificatifs ajoutés (ex. Pièces au dossier : Facture, Proforma)'
+    },
+    {
+      key: 'includeRiskAnalysis',
+      label: 'Indicateur de risque (Rapport COMEX)',
+      desc: 'Colonne et score moyen de risque réservés au rapport stratégique portefeuille COMEX'
+    }
   ];
 
   return (
@@ -79,7 +112,11 @@ export const ReportSettings: React.FC = () => {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => generateSamplePreviewPDF(localConfig, companyInfo)}
+            onClick={() => {
+              void import('../../lib/pdfGenerator').then(({ generateSamplePreviewPDF }) => {
+                generateSamplePreviewPDF(localConfig, companyInfo);
+              });
+            }}
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             Aperçu PDF
@@ -191,8 +228,8 @@ export const ReportSettings: React.FC = () => {
                     id="primary-color-picker"
                     title="Sélecteur de couleur primaire"
                     type="color"
-                    value={localConfig.primaryColor}
-                    onChange={(e) => setLocalConfig({ ...localConfig, primaryColor: e.target.value })}
+                    value={isValidHex(localConfig.primaryColor) ? localConfig.primaryColor : '#10B981'}
+                    onChange={(e) => setLocalConfig({ ...localConfig, primaryColor: e.target.value.toUpperCase() })}
                     className="h-9 w-9 cursor-pointer rounded-lg border border-[var(--surface-hairline-strong)] bg-transparent p-0.5"
                   />
                   <input
@@ -213,8 +250,8 @@ export const ReportSettings: React.FC = () => {
                     id="secondary-color-picker"
                     title="Sélecteur de couleur secondaire"
                     type="color"
-                    value={localConfig.secondaryColor}
-                    onChange={(e) => setLocalConfig({ ...localConfig, secondaryColor: e.target.value })}
+                    value={isValidHex(localConfig.secondaryColor) ? localConfig.secondaryColor : '#0F172A'}
+                    onChange={(e) => setLocalConfig({ ...localConfig, secondaryColor: e.target.value.toUpperCase() })}
                     className="h-9 w-9 cursor-pointer rounded-lg border border-[var(--surface-hairline-strong)] bg-transparent p-0.5"
                   />
                   <input
@@ -271,10 +308,10 @@ export const ReportSettings: React.FC = () => {
           <CardHeader className="pb-4">
             <CardTitle className="flex items-center gap-2 text-base">
               <Layers className="h-4 w-4 text-blue-500" aria-hidden="true" />
-              Sections incluses dans les exports PDF
+              Blocs inclus dans le Briefing & Rapports PDF
             </CardTitle>
             <CardDescription className="text-xs">
-              Contrôle granulaire des blocs exportés dans les dossiers opérationnels et rapports COMEX
+              Contrôle granulaire des blocs exportés dans le briefing Direction (opération & achat) et le rapport COMEX — sans journal d’audit
             </CardDescription>
           </CardHeader>
           <CardContent>

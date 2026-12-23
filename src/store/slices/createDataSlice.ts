@@ -286,11 +286,12 @@ export const createDataSlice: StateCreator<DataSlice & any, [], [], DataSlice> =
     pageSize: 'a4',
     orientation: 'portrait',
     comexOrientation: 'landscape',
-    includeRiskAnalysis: true,
+    includeProcurementDetails: true,
+    includeFinancials: true,
     includeWorkflowTable: true,
-    includeAuditTrail: true,
     includeAttachments: true,
-    includeFinancials: true
+    includeRiskAnalysis: true,
+    includeAuditTrail: false
   },
   companyInfo: {
     name: 'PUMA',
