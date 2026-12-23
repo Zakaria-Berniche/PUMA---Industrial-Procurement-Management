@@ -3,14 +3,10 @@ import { useSearchParams } from 'react-router-dom';
 import { ComparisonMatrix, ComparisonOption } from '../../types';
 import { useStore } from '../../store/useStore';
 import { Plus, Trash2, Download, CheckCircle2, BarChart3, Save, Info, Lightbulb, Award } from 'lucide-react';
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import { format } from 'date-fns';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Modal } from '../ui/Modal';
 import { SmartDrawer, SmartDrawerGroup, SmartDrawerToolbar } from '../ui/SmartDrawer';
-import { presentPdf } from '../../lib/pdfUtils';
 import { normalizeShortText } from '../../lib/textNormalization';
 
 interface ComparisonMatrixProps {
@@ -32,6 +28,7 @@ export function ComparisonMatrixModule({ isOpen = true, taskId: initialTaskId, i
     objectives,
     analysisSettings,
     reportConfig,
+    companyInfo,
     currentUser,
     hasPermission,
     inputGovernance,
@@ -161,53 +158,16 @@ export function ComparisonMatrixModule({ isOpen = true, taskId: initialTaskId, i
     onClose();
   };
 
-  const exportPDF = () => {
-    const doc = new jsPDF('p', 'mm', reportConfig?.pageSize || 'a4');
-    const docWithAutoTable = doc as jsPDF & {
-      lastAutoTable?: { finalY: number };
-    };
-
-    doc.setFillColor(30, 41, 59);
-    doc.rect(0, 0, 210, 45, 'F');
-
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(20);
-    doc.text("RAPPORT D'ANALYSE & COMPARAISON", 20, 24);
-
-    doc.setFontSize(10);
-    doc.text(`Produit : ${matrix.productName || 'Non spécifié'}`, 20, 35);
-    doc.text(`Généré le : ${format(new Date(), 'dd/MM/yyyy HH:mm')}`, 145, 35);
-
-    const head = [['CRITÈRES', ...matrixWithScores.options.map((o) => o.name.toUpperCase())]];
-    const body = matrix.criteria.map((crit) => [
-      `${crit.label} (${crit.unit || 'unit'})`,
-      ...matrixWithScores.options.map((o) => `${o.values[crit.id] || '0'} ${crit.unit || ''}`)
-    ]);
-    body.push(['SCORE FINAL (%)', ...matrixWithScores.options.map((o) => `${o.score}%`)]);
-
-    autoTable(doc, {
-      startY: 50,
-      head,
-      body,
-      theme: 'grid',
-      headStyles: { fillColor: [51, 65, 85], textColor: [255, 255, 255], fontStyle: 'bold' },
-      styles: { fontSize: 9, cellPadding: 4 },
-      columnStyles: { 0: { fontStyle: 'bold', fillColor: [248, 250, 252] } }
+  const exportPDF = async () => {
+    const { generateComparisonMatrixPDF } = await import('../../lib/pdfGenerator');
+    generateComparisonMatrixPDF(matrixWithScores, reportConfig, companyInfo, { linkedTask });
+    showToast({
+      message:
+        reportConfig?.openMode === 'download'
+          ? 'Rapport comparatif PDF téléchargé'
+          : 'Rapport comparatif PDF ouvert dans un nouvel onglet',
+      type: 'success'
     });
-
-    const winner = [...matrixWithScores.options].sort((a, b) => b.score - a.score)[0];
-    const currentY = (docWithAutoTable.lastAutoTable?.finalY || 100) + 20;
-
-    if (winner) {
-      doc.setTextColor(30, 41, 59);
-      doc.setFontSize(13);
-      doc.text('RECOMMANDATION FINALE', 20, currentY + 10);
-      doc.setFontSize(11);
-      doc.text(`Solution recommandée : ${winner.name}`, 20, currentY + 20);
-      doc.text(`Score pondéré : ${winner.score}%`, 20, currentY + 28);
-    }
-
-    presentPdf(doc, `Comparaison_${taskId || matrix.id}.pdf`, reportConfig?.openMode ?? 'new_tab');
   };
 
   return (

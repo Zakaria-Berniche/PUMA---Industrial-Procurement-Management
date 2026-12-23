@@ -1,6 +1,6 @@
 import { differenceInCalendarDays, endOfDay, format, parseISO, startOfDay, subDays } from 'date-fns';
 import { fr } from 'date-fns/locale';
-import { jsPDF } from 'jspdf';
+import type jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
   computeCycleMetrics,
@@ -18,6 +18,16 @@ import {
 import { formatOperationSlaDisplay } from '../operations/operationsHelpers';
 import { evaluateObjectiveSla, evaluateStepSla, formatDurationCompact } from '../../lib/slaUtils';
 import { presentPdf } from '../../lib/pdfUtils';
+import {
+  PdfLayoutContext,
+  TONE_PALETTES,
+  buildPillTableHooks,
+  formatPdfDate,
+  formatPdfNumber,
+  sanitizePdfText,
+  type SemanticTone
+} from '../../lib/pdfTheme';
+import type { CompanyInfo } from '../../store/slices/createDataSlice';
 import type { Objective, ReportConfig, Site, User, WorkflowTemplate } from '../../types';
 
 export type AnalysisPeriod = '7d' | '30d' | '90d' | '365d' | 'custom';
@@ -1008,105 +1018,278 @@ export function exportAnalysisToPdf(
   blockingRows: BlockingCauseRow[],
   slowPoints: SlowCriticalPointRow[],
   reportConfig?: ReportConfig,
-  companyName = 'PUMA'
-): void {
-  const doc = new jsPDF('p', 'mm', reportConfig?.pageSize || 'a4');
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  const docWithTable = doc as jsPDF & { lastAutoTable?: { finalY: number } };
+  companyName = 'PUMA',
+  companyInfo?: Partial<CompanyInfo>,
+  options?: { filterSummary?: string; returnDoc?: boolean }
+): jsPDF {
+  const orientation = reportConfig?.orientation === 'landscape' ? 'l' : 'p';
+  const ctx = new PdfLayoutContext(orientation, reportConfig);
+  const { doc, font } = ctx;
+  const resolvedCompanyInfo: Partial<CompanyInfo> = {
+    name: companyInfo?.name || companyName || 'PUMA',
+    sector: companyInfo?.sector,
+    logo: companyInfo ? companyInfo.logo : undefined
+  };
+  const displayCompany = sanitizePdfText(resolvedCompanyInfo.name || 'PUMA');
+  const generatedLabel = formatPdfDate(new Date().toISOString(), 'dd/MM/yyyy HH:mm');
 
-  if (reportConfig?.showHeader !== false) {
-    doc.setFillColor(15, 23, 42);
-    doc.rect(0, 0, pageWidth, 34, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(16);
-    doc.text(`${companyName} — Cockpit Analyses & Performance SLA`, 14, 17);
-    doc.setFontSize(9);
-    doc.text(`Période : ${periodLabel} · Généré le ${format(new Date(), 'dd/MM/yyyy HH:mm')}`, 14, 26);
-  }
-
-  autoTable(doc, {
-    startY: reportConfig?.showHeader !== false ? 40 : 16,
-    head: [['Indicateur clé', 'Valeur', 'Détail / Variation N vs N-1']],
-    body: [
-      ['Dossiers traités / clôturés', String(kpis.totalCount), `${kpis.closedCount} clôturés · ${kpis.volumeDelta.label}`],
-      [
-        'Respect du SLA (%)',
-        kpis.slaCompliancePct !== null ? `${kpis.slaCompliancePct}%` : '—',
-        `${kpis.slaCompliantCount}/${kpis.totalCount} · ${kpis.slaDelta.label}`
-      ],
-      ['Temps moyen de cycle', kpis.avgCycleLabel, `Cible SLA ${kpis.targetSlaLabel} · ${kpis.cycleDelta.label}`],
-      [
-        'Temps cumulé d’attente tiers',
-        kpis.thirdPartyWaitLabel,
-        `${kpis.thirdPartyObjectiveIds.length} dossier(s) · ${kpis.thirdPartyDelta.label}`
-      ],
-      ['Taux de retard / goulots', `${kpis.delayedPct}%`, `${kpis.delayedCount} dossier(s) hors SLA · ${kpis.delayedDelta.label}`]
+  // --- HERO BANNER ---
+  ctx.drawHeroBanner({
+    eyebrow: 'RAPPORT DIRECTION · COCKPIT ANALYSES & PERFORMANCE SLA',
+    title: 'Analyse de Performance & Goulots SLA',
+    subtitle: [
+      displayCompany,
+      `Période : ${periodLabel}`,
+      options?.filterSummary ? `Filtre : ${options.filterSummary}` : null
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    metaRight: [
+      `Période : ${periodLabel}`,
+      `Généré le ${generatedLabel}`,
+      `${kpis.totalCount} dossier(s) analysé(s)`,
+      kpis.slaCompliancePct !== null ? `Respect SLA : ${kpis.slaCompliancePct}%` : 'Respect SLA : —'
     ],
-    theme: 'grid',
-    headStyles: { fillColor: [5, 150, 105], textColor: [255, 255, 255], fontStyle: 'bold' },
-    styles: { fontSize: 8.5, cellPadding: 3 }
+    companyInfo: resolvedCompanyInfo
   });
 
-  const yAfterKpi = (docWithTable.lastAutoTable?.finalY || 90) + 8;
-  autoTable(doc, {
-    startY: yAfterKpi,
-    head: [['Type de flux', 'Volume', 'Part', 'Délai moyen', 'Cible SLA', 'Respect SLA']],
-    body: flowRows.map((f) => [
-      f.label,
-      String(f.count),
-      `${f.sharePct}%`,
-      f.avgCycleLabel,
-      f.targetSlaLabel,
-      `${f.slaRate}%`
-    ]),
-    theme: 'grid',
-    headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
-    styles: { fontSize: 8.5, cellPadding: 2.8 }
+  // --- 4 EXECUTIVE KPI CARDS ---
+  const slaPct = kpis.slaCompliancePct;
+  ctx.drawKpiRow([
+    {
+      label: 'Dossiers Analysés',
+      value: formatPdfNumber(kpis.totalCount),
+      sublabel: `${kpis.closedCount} clôturés · ${kpis.volumeDelta.label}`,
+      tone: 'info'
+    },
+    {
+      label: 'Respect du SLA',
+      value: slaPct !== null ? `${slaPct}%` : '—',
+      sublabel: `${kpis.slaCompliantCount}/${kpis.totalCount} · ${kpis.slaDelta.label}`,
+      tone: slaPct === null ? 'neutral' : slaPct >= 80 ? 'success' : slaPct >= 60 ? 'warning' : 'danger'
+    },
+    {
+      label: 'Temps Moyen Cycle',
+      value: kpis.avgCycleLabel || '—',
+      sublabel: `Cible SLA ${kpis.targetSlaLabel} · ${kpis.cycleDelta.label}`,
+      tone: 'neutral'
+    },
+    {
+      label: 'Retards & Attente Tiers',
+      value: `${kpis.delayedPct}% hors SLA`,
+      sublabel: `${kpis.delayedCount} retard(s) · Tiers ${kpis.thirdPartyWaitLabel}`,
+      tone: kpis.delayedCount > 0 ? 'danger' : 'success'
+    }
+  ]);
+
+  // --- SECTION 1: SYNTHÈSE DES INDICATEURS CLÉS (N VS N-1) ---
+  ctx.drawSectionHeading(
+    '1. Synthèse exécutive des indicateurs clés (N vs N-1)',
+    'Comparaison consolidée par rapport à la période précédente équivalente.'
+  );
+
+  autoTable(
+    doc,
+    ctx.baseTableOptions({
+      startY: ctx.y,
+      head: [['Indicateur clé de performance', 'Valeur N', 'Détail & Variation N vs N-1']],
+      body: [
+        [
+          'Dossiers traités / clôturés',
+          formatPdfNumber(kpis.totalCount),
+          sanitizePdfText(`${kpis.closedCount} clôturés · ${kpis.volumeDelta.label}`)
+        ],
+        [
+          'Respect du SLA (%)',
+          slaPct !== null ? `${slaPct}%` : '—',
+          sanitizePdfText(`${kpis.slaCompliantCount}/${kpis.totalCount} conformes · ${kpis.slaDelta.label}`)
+        ],
+        [
+          'Temps moyen de cycle',
+          sanitizePdfText(kpis.avgCycleLabel),
+          sanitizePdfText(`Cible SLA ${kpis.targetSlaLabel} · ${kpis.cycleDelta.label}`)
+        ],
+        [
+          'Temps cumulé d’attente tiers',
+          sanitizePdfText(kpis.thirdPartyWaitLabel),
+          sanitizePdfText(`${kpis.thirdPartyObjectiveIds.length} dossier(s) impacté(s) · ${kpis.thirdPartyDelta.label}`)
+        ],
+        [
+          'Taux de retard / goulots',
+          `${kpis.delayedPct}%`,
+          sanitizePdfText(`${kpis.delayedCount} dossier(s) hors SLA · ${kpis.delayedDelta.label}`)
+        ]
+      ],
+      columnStyles: {
+        0: { fontStyle: 'bold', cellWidth: orientation === 'l' ? 74 : 56 },
+        1: { halign: 'center', fontStyle: 'bold', cellWidth: 32 },
+        2: { cellWidth: 'auto' }
+      }
+    })
+  );
+  ctx.y = ctx.getLastTableY() + 7;
+
+  // --- SECTION 2: PERFORMANCE PAR FLUX MÉTIER ---
+  ctx.drawSectionHeading(
+    '2. Performance comparée par flux métier',
+    'Volume, part du portefeuille, durée moyenne de traitement et taux de respect SLA par filière.'
+  );
+
+  if (flowRows.length === 0) {
+    ctx.drawCallout('neutral', 'AUCUN FLUX SUR LA PÉRIODE', [
+      'Aucun dossier ne correspond aux filtres analytiques sélectionnés.'
+    ]);
+  } else {
+    const flowHooks = buildPillTableHooks(font, (data) => {
+      if (data.column.index !== 5) return null;
+      const pct = parseInt(String(data.cell.raw || '0'), 10);
+      const tone: SemanticTone = pct >= 80 ? 'success' : pct >= 60 ? 'warning' : 'danger';
+      return { label: `${pct}%`, tone };
+    });
+
+    autoTable(
+      doc,
+      ctx.baseTableOptions({
+        startY: ctx.y,
+        head: [['Type de flux métier', 'Volume', 'Part', 'Délai moyen', 'Cible SLA', 'Respect SLA']],
+        body: flowRows.map((f) => [
+          sanitizePdfText(f.label),
+          formatPdfNumber(f.count),
+          `${f.sharePct}%`,
+          sanitizePdfText(f.avgCycleLabel),
+          sanitizePdfText(f.targetSlaLabel),
+          `${f.slaRate}%`
+        ]),
+        columnStyles: {
+          0: { fontStyle: 'bold' },
+          1: { halign: 'center', cellWidth: 20 },
+          2: { halign: 'center', cellWidth: 18 },
+          3: { halign: 'center', cellWidth: 28 },
+          4: { halign: 'center', cellWidth: 26 },
+          5: { halign: 'center', cellWidth: 26 }
+        },
+        ...flowHooks
+      })
+    );
+    ctx.y = ctx.getLastTableY() + 7;
+  }
+
+  // --- SECTION 3: CAUSES DE PAUSE & BLOCAGE ---
+  ctx.drawSectionHeading(
+    '3. Causes de pause tiers & blocages opérationnels',
+    'Impact cumulé des suspensions SLA (Banque, Douane, Fournisseur) et motifs de blocage internes.'
+  );
+
+  if (blockingRows.length === 0) {
+    ctx.drawCallout('success', 'AUCUN BLOCAGE NI PAUSE ENREGISTRÉE', [
+      'Aucun incident de blocage ou de suspension SLA n’a été constaté sur la période analysée.'
+    ]);
+  } else {
+    ctx.drawSegmentedBar(
+      blockingRows.slice(0, 5).map((b, idx) => {
+        const colors = [
+          TONE_PALETTES.danger.solid,
+          TONE_PALETTES.warning.solid,
+          TONE_PALETTES.info.solid,
+          TONE_PALETTES.purple.solid,
+          TONE_PALETTES.neutral.solid
+        ];
+        return {
+          label: b.label,
+          count: Math.max(1, b.sharePct),
+          displayValue: b.durationLabel,
+          color: colors[idx % colors.length]
+        };
+      }),
+      `Répartition par durée cumulée · ${blockingRows.length} cause(s)`
+    );
+
+    autoTable(
+      doc,
+      ctx.baseTableOptions({
+        startY: ctx.y,
+        head: [['Cause de pause / blocage', 'Impact cumulé', 'Étapes', 'Dossiers', 'Part']],
+        body: blockingRows.map((b) => [
+          sanitizePdfText(b.label),
+          sanitizePdfText(b.durationLabel),
+          formatPdfNumber(b.stepCount),
+          formatPdfNumber(b.objectiveCount),
+          `${b.sharePct}%`
+        ]),
+        columnStyles: {
+          0: { fontStyle: 'bold' },
+          1: { halign: 'center', fontStyle: 'bold', cellWidth: 30 },
+          2: { halign: 'center', cellWidth: 20 },
+          3: { halign: 'center', cellWidth: 22 },
+          4: { halign: 'center', cellWidth: 18 }
+        }
+      })
+    );
+    ctx.y = ctx.getLastTableY() + 7;
+  }
+
+  // --- SECTION 4: POINTS CRITIQUES & ÉTAPES LENTES (ALWAYS PAGINATED, NEVER DROPPED) ---
+  if (slowPoints.length > 0) {
+    const shownSlow = slowPoints.slice(0, 15);
+    ctx.drawSectionHeading(
+      '4. Points critiques & étapes lentes (Goulots d’étranglement)',
+      `Top ${shownSlow.length} étape(s) présentant les durées moyennes les plus élevées face à leur SLA cible.`
+    );
+
+    const slowHooks = buildPillTableHooks(font, (data) => {
+      if (data.column.index !== 5) return null;
+      const raw = String(data.cell.raw || '');
+      const lower = raw.toLowerCase();
+      const tone: SemanticTone =
+        lower.includes('hors') || lower.includes('dépass') || lower.includes('crit')
+          ? 'danger'
+          : lower.includes('tension') || lower.includes('risque') || lower.includes('attent')
+            ? 'warning'
+            : 'success';
+      return { label: raw, tone };
+    });
+
+    autoTable(
+      doc,
+      ctx.baseTableOptions({
+        startY: ctx.y,
+        head: [['Étape / Point critique', 'Catégorie', 'Occur.', 'Durée moy.', 'SLA cible', 'Statut']],
+        body: shownSlow.map((p) => [
+          sanitizePdfText(p.title),
+          sanitizePdfText(p.category),
+          formatPdfNumber(p.occurrences),
+          sanitizePdfText(p.avgDurationLabel),
+          sanitizePdfText(p.avgSlaLabel),
+          sanitizePdfText(p.statusLabel)
+        ]),
+        columnStyles: {
+          0: { fontStyle: 'bold' },
+          1: { cellWidth: 28 },
+          2: { halign: 'center', cellWidth: 16 },
+          3: { halign: 'center', fontStyle: 'bold', cellWidth: 24 },
+          4: { halign: 'center', cellWidth: 22 },
+          5: { halign: 'center', cellWidth: 28 }
+        },
+        ...slowHooks
+      })
+    );
+    ctx.y = ctx.getLastTableY() + 6;
+  }
+
+  ctx.finalizeChrome(
+    `${displayCompany} — Analyses & Performance SLA (${periodLabel})`,
+    `Généré le ${generatedLabel}`,
+    `Document confidentiel — ${displayCompany} · Cockpit Analyses & Performance SLA`
+  );
+
+  doc.setProperties({
+    subject: `Rapport Direction Analyses & SLA — ${periodLabel}`,
+    author: displayCompany,
+    creator: 'PUMA Industrial Procurement Management'
   });
 
-  const yAfterFlow = (docWithTable.lastAutoTable?.finalY || 145) + 8;
-  if (blockingRows.length > 0) {
-    autoTable(doc, {
-      startY: yAfterFlow,
-      head: [['Cause de pause / blocage', 'Impact cumulé', 'Étapes', 'Dossiers', 'Part']],
-      body: blockingRows.map((b) => [
-        b.label,
-        b.durationLabel,
-        String(b.stepCount),
-        String(b.objectiveCount),
-        `${b.sharePct}%`
-      ]),
-      theme: 'grid',
-      headStyles: { fillColor: [59, 130, 246], textColor: [255, 255, 255], fontStyle: 'bold' },
-      styles: { fontSize: 8.5, cellPadding: 2.8 }
-    });
+  if (!options?.returnDoc) {
+    presentPdf(doc, filename, reportConfig?.openMode ?? 'new_tab');
   }
-
-  const yAfterBlocks = (docWithTable.lastAutoTable?.finalY || 195) + 8;
-  if (slowPoints.length > 0 && yAfterBlocks < pageHeight - 40) {
-    autoTable(doc, {
-      startY: yAfterBlocks,
-      head: [['Étape / Point critique', 'Catégorie', 'Occur.', 'Durée moy.', 'SLA', 'Statut']],
-      body: slowPoints.slice(0, 8).map((p) => [
-        p.title,
-        p.category,
-        String(p.occurrences),
-        p.avgDurationLabel,
-        p.avgSlaLabel,
-        p.statusLabel
-      ]),
-      theme: 'grid',
-      headStyles: { fillColor: [217, 119, 6], textColor: [255, 255, 255], fontStyle: 'bold' },
-      styles: { fontSize: 8, cellPadding: 2.5 }
-    });
-  }
-
-  if (reportConfig?.showFooter !== false) {
-    doc.setFontSize(8);
-    doc.setTextColor(148, 163, 184);
-    doc.text(reportConfig?.footerText || `Document confidentiel — ${companyName}`, 14, pageHeight - 10);
-  }
-
-  presentPdf(doc, filename, reportConfig?.openMode ?? 'new_tab');
+  return doc;
 }

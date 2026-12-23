@@ -265,10 +265,10 @@ function CalendarDayModalContent({
       }
       subtitle={
         <span className="tabular-nums">
-          {sortedDayObjectives.length} dossier{sortedDayObjectives.length > 1 ? 's' : ''} planifié
+          {sortedDayObjectives.length} opération{sortedDayObjectives.length > 1 ? 's' : ''} planifiée
           {sortedDayObjectives.length > 1 ? 's' : ''}
           {milestones.length > 0
-            ? ` · ${milestones.length} jalon${milestones.length > 1 ? 's' : ''} d’étape`
+            ? ` · ${milestones.length} étape${milestones.length > 1 ? 's' : ''}`
             : ''}
         </span>
       }
@@ -282,12 +282,12 @@ function CalendarDayModalContent({
           ) : dayCriticalCount > 0 ? (
             <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/14 px-3 py-1.5 text-xs font-semibold text-amber-800 tabular-nums">
               <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-              {dayCriticalCount} critique{dayCriticalCount > 1 ? 's' : ''} (&lt; 48h)
+              {dayCriticalCount} bientôt due{dayCriticalCount > 1 ? 's' : ''} (&lt; 48h)
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700">
               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Dans les temps SLA
+              Dans les temps
             </span>
           )}
         </div>
@@ -373,7 +373,7 @@ function CalendarDayModalContent({
                   type="search"
                   value={quickSearch}
                   onChange={(e) => setQuickSearch(e.target.value)}
-                  placeholder="Filtrer les dossiers de cette journée…"
+                  placeholder="Filtrer les opérations de cette journée…"
                   aria-label="Filtrer les opérations de la journée"
                   className="liquid-input h-9 w-full rounded-xl pl-8.5 pr-8 text-xs placeholder:text-slate-400"
                 />
@@ -399,8 +399,8 @@ function CalendarDayModalContent({
                     { id: 'all', label: 'Tous' },
                     { id: 'overdue', label: 'En retard' },
                     { id: 'critical_48h', label: '< 48h' },
-                    { id: 'paused', label: 'Attente tiers' },
-                    { id: 'comex', label: 'COMEX' }
+                    { id: 'paused', label: 'En attente' },
+                    { id: 'comex', label: 'Import' }
                   ] as const
                 ).map((opt) => {
                   const active = quickFilter === opt.id;
@@ -430,7 +430,7 @@ function CalendarDayModalContent({
                 <p className="text-sm font-medium text-[var(--foreground)]">
                   {sortedDayObjectives.length === 0
                     ? 'Aucune opération planifiée sur cette date'
-                    : 'Aucun dossier ne correspond au filtre actif'}
+                    : 'Aucune opération ne correspond au filtre actif'}
                 </p>
                 {quickFilter !== 'all' || quickSearch ? (
                   <button
@@ -441,7 +441,7 @@ function CalendarDayModalContent({
                     }}
                     className="mt-2 cursor-pointer text-xs font-medium text-emerald-700 hover:underline"
                   >
-                    Afficher tous les dossiers du jour
+                    Afficher toutes les opérations du jour
                   </button>
                 ) : null}
               </div>
@@ -647,7 +647,7 @@ function CalendarDayModalContent({
                   </div>
 
                   <div className="rounded-xl bg-[var(--surface-subtle)] p-2.5">
-                    <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-400">SLA par défaut</dt>
+                    <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Durée prévue</dt>
                     <dd className="mt-0.5 font-semibold text-[var(--foreground)] tabular-nums">
                       {focusedObjective.totalSlaHours ? `${focusedObjective.totalSlaHours}h` : 'Standard'}
                     </dd>
@@ -655,12 +655,12 @@ function CalendarDayModalContent({
                   </div>
 
                   <div className="rounded-xl bg-[var(--surface-subtle)] p-2.5">
-                    <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Porteur</dt>
+                    <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Responsable</dt>
                     <dd className="mt-0.5 truncate font-semibold text-[var(--foreground)]">
                       {focusedAssignee?.name || 'Non assigné'}
                     </dd>
                     {focusedManager && (
-                      <dd className="truncate text-[10px] text-slate-400">Resp. {focusedManager.name}</dd>
+                      <dd className="truncate text-[10px] text-slate-400">Validateur : {focusedManager.name}</dd>
                     )}
                   </div>
 
@@ -749,7 +749,7 @@ function CalendarDayModalContent({
                     <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>
                       {focusedLocked
-                        ? 'Dossier verrouillé définitivement : replanification impossible.'
+                        ? 'Opération terminée : replanification impossible.'
                         : 'Accès en lecture seule.'}
                     </span>
                   </div>

@@ -15,16 +15,16 @@ export const DASHBOARD_PERIOD_OPTIONS: Array<{ id: DashboardPeriod; label: strin
 ];
 
 export const DOSSIER_FLOW_LABELS: Record<DossierFlowCategory, string> = {
-  local_biens: 'Local Biens',
-  local_services: 'Local Services',
-  comex_import: 'COMEX Import',
-  fast_track: 'Fast-Track'
+  local_biens: 'Achat local',
+  local_services: 'Services',
+  comex_import: 'Import',
+  fast_track: 'Urgent'
 };
 
 export const DOSSIER_FLOW_SHORT_LABELS: Record<DossierFlowCategory, string> = {
-  local_biens: 'Local Biens',
-  local_services: 'Services / Travaux',
-  comex_import: 'COMEX',
+  local_biens: 'Achat local',
+  local_services: 'Services',
+  comex_import: 'Import',
   fast_track: 'Urgent'
 };
 
@@ -380,25 +380,25 @@ function classifyAuditAction(action: string, details: string): {
   const detailLower = (details || '').toLowerCase();
 
   if (upper.includes('CRÉATION') || upper.includes('CREATION')) {
-    return { label: 'Dossier créé', tone: 'info' };
+    return { label: 'Opération créée', tone: 'info' };
   }
   if (upper.includes('SLA_PAUSE')) {
-    return { label: 'Pause SLA tiers', tone: 'info' };
+    return { label: 'En attente externe', tone: 'info' };
   }
   if (upper.includes('SLA_REPRISE')) {
-    return { label: 'Reprise SLA', tone: 'success' };
+    return { label: 'Reprise du suivi', tone: 'success' };
   }
   if (upper.includes('REPLANIF')) {
-    return { label: 'Échéance replanifiée', tone: 'warning' };
+    return { label: 'Date modifiée', tone: 'warning' };
   }
   if (upper.includes('BLOC') || detailLower.includes('bloqué')) {
     return { label: 'Blocage signalé', tone: 'danger' };
   }
   if (detailLower.includes('terminé') || upper.includes('CLÔT') || upper.includes('VALID')) {
-    return { label: 'Validation / Clôture', tone: 'success' };
+    return { label: 'Étape validée', tone: 'success' };
   }
   if (upper.includes('STATUT')) {
-    return { label: 'Changement de statut', tone: 'warning' };
+    return { label: 'Statut modifié', tone: 'warning' };
   }
   if (upper.includes('DOCUMENT') || upper.includes('PIÈCE')) {
     return { label: 'Document ajouté', tone: 'info' };
@@ -462,7 +462,7 @@ export function buildActivityFeed(
           objectiveId: obj.id,
           objectiveTitle: obj.title,
           actorName: userMap.get(obj.assigneeId) || userMap.get(obj.managerId) || 'Équipe',
-          actionLabel: isDone ? 'Dossier clôturé' : isDanger ? `Alerte · ${obj.status}` : `Statut · ${obj.status}`,
+          actionLabel: isDone ? 'Opération terminée' : isDanger ? `Alerte · ${obj.status}` : obj.status,
           detail: obj.department || obj.type,
           timestamp: ts,
           timestampMs: tsMs,

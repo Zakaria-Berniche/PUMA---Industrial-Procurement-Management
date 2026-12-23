@@ -26,24 +26,24 @@ export type OperationSortKey = 'sla_urgency' | 'recent' | 'stage';
 
 export const OPERATION_TYPE_OPTIONS: Array<{ id: OperationTypeFilter; label: string }> = [
   { id: 'all', label: 'Tous' },
-  { id: 'local_biens', label: 'Local Biens' },
-  { id: 'local_services', label: 'Local Services' },
-  { id: 'comex_import', label: 'COMEX Import' },
-  { id: 'fast_track', label: 'Fast-Track' }
+  { id: 'local_biens', label: 'Achat local' },
+  { id: 'local_services', label: 'Services' },
+  { id: 'comex_import', label: 'Import' },
+  { id: 'fast_track', label: 'Urgent' }
 ];
 
 export const OPERATION_SLA_OPTIONS: Array<{ id: OperationSlaFilter; label: string }> = [
   { id: 'all', label: 'Tous' },
-  { id: 'on_time', label: 'Dans les temps' },
-  { id: 'at_risk', label: 'À risque (< 48h)' },
+  { id: 'on_time', label: 'À temps' },
+  { id: 'at_risk', label: 'Bientôt (< 48h)' },
   { id: 'overdue', label: 'En retard' },
-  { id: 'paused', label: 'Bloqué (tiers)' }
+  { id: 'paused', label: 'En attente' }
 ];
 
 export const OPERATION_SORT_OPTIONS: Array<{ id: OperationSortKey; label: string }> = [
-  { id: 'sla_urgency', label: 'Urgence SLA' },
-  { id: 'recent', label: 'Plus récent' },
-  { id: 'stage', label: 'Étape' }
+  { id: 'sla_urgency', label: 'Priorité délai' },
+  { id: 'recent', label: 'Plus récentes' },
+  { id: 'stage', label: 'Avancement' }
 ];
 
 export const FLOW_BADGE_STYLES: Record<DossierFlowCategory, string> = {
@@ -238,8 +238,8 @@ export function formatOperationSlaDisplay(objective: Objective, nowMs: number): 
   if (objective.status === 'Terminé') {
     return {
       tone: 'emerald',
-      label: 'Clôturée',
-      tooltip: 'Opération terminée et verrouillée',
+      label: 'Terminée',
+      tooltip: 'Opération terminée',
       isPausedThirdParty: false,
       badgeClass: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700'
     };
@@ -249,7 +249,7 @@ export function formatOperationSlaDisplay(objective: Objective, nowMs: number): 
     return {
       tone: 'slate',
       label: 'Annulée',
-      tooltip: 'Opération annulée et verrouillée',
+      tooltip: 'Opération annulée',
       isPausedThirdParty: false,
       badgeClass: 'border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] text-slate-400'
     };
@@ -260,8 +260,8 @@ export function formatOperationSlaDisplay(objective: Objective, nowMs: number): 
     return {
       tone: 'blue',
       label: `En attente ${party}`,
-      subLabel: 'Pause SLA',
-      tooltip: `Décompte SLA suspendu — en attente du tiers externe (${party})`,
+      subLabel: 'En pause',
+      tooltip: `Délai mis en pause (attente ${party})`,
       isPausedThirdParty: true,
       waitingThirdParty: party,
       badgeClass: 'border-blue-500/30 bg-blue-500/12 text-blue-700'
@@ -274,8 +274,8 @@ export function formatOperationSlaDisplay(objective: Objective, nowMs: number): 
     return {
       tone: 'red',
       label: delayLabel ? `Retard ${delayLabel}` : 'En retard',
-      subLabel: objective.status === 'Bloqué' ? 'Bloqué' : undefined,
-      tooltip: 'Délai SLA dépassé — action prioritaire requise',
+      subLabel: objective.status === 'Bloqué' ? 'Bloquée' : undefined,
+      tooltip: 'Délai dépassé',
       isPausedThirdParty: false,
       badgeClass: 'border-red-500/30 bg-red-500/12 text-red-700'
     };
@@ -284,9 +284,9 @@ export function formatOperationSlaDisplay(objective: Objective, nowMs: number): 
   if (isBlockedObjective(objective)) {
     return {
       tone: 'red',
-      label: 'Bloqué',
+      label: 'Bloquée',
       subLabel: sla.remainingMs > 0 ? `${formatDurationCompact(sla.remainingMs)} rest.` : undefined,
-      tooltip: 'Un blocage interne empêche la progression normale du dossier',
+      tooltip: 'Un blocage empêche d’avancer',
       isPausedThirdParty: false,
       badgeClass: 'border-red-500/25 bg-red-500/10 text-red-700'
     };
@@ -299,8 +299,8 @@ export function formatOperationSlaDisplay(objective: Objective, nowMs: number): 
     return {
       tone: 'amber',
       label: compactRemaining,
-      subLabel: 'À risque',
-      tooltip: 'Échéance proche (< 48h ou ≤ 25% du SLA restant)',
+      subLabel: 'Bientôt',
+      tooltip: 'Date limite proche (< 48h)',
       isPausedThirdParty: false,
       badgeClass: 'border-amber-500/30 bg-amber-500/14 text-amber-800'
     };
@@ -309,7 +309,7 @@ export function formatOperationSlaDisplay(objective: Objective, nowMs: number): 
   return {
     tone: 'emerald',
     label: compactRemaining,
-    tooltip: 'Dossier dans les délais SLA nominaux',
+    tooltip: 'Dans les temps',
     isPausedThirdParty: false,
     badgeClass: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700'
   };
@@ -377,22 +377,28 @@ export function buildCompactOperationTimeline(objective: Objective, users: User[
 
     if (act.includes('SLA_PAUSE')) {
       tone = 'blue';
-      badge = 'Pause SLA';
+      badge = 'En pause';
     } else if (act.includes('SLA_REPRISE')) {
       tone = 'emerald';
-      badge = 'Reprise SLA';
+      badge = 'Reprise';
     } else if (act.includes('REPLANIF')) {
       tone = 'amber';
-      badge = 'Replanification';
+      badge = 'Date modifiée';
     } else if (act.includes('VALID') || act.includes('CLÔT') || (log.newValue || '') === 'Terminé') {
       tone = 'emerald';
-      badge = 'Validation';
+      badge = 'Validée';
     } else if (act.includes('ANNUL') || act.includes('BLOC')) {
       tone = 'red';
-      badge = act.includes('ANNUL') ? 'Annulation' : 'Blocage';
+      badge = act.includes('ANNUL') ? 'Annulée' : 'Blocage';
     } else if (act.includes('STATUT')) {
       tone = 'amber';
       badge = 'Statut';
+    } else if (act.includes('DUPLICAT')) {
+      tone = 'blue';
+      badge = 'Copie';
+    } else if (act.includes('AUTOMATISATION') || act.includes('RECURRENCE') || act.includes('CRÉATION_AUTO')) {
+      tone = 'emerald';
+      badge = 'Répétition';
     } else if (act.includes('CRÉATION') || act.includes('CREATION')) {
       tone = 'blue';
       badge = 'Création';
@@ -476,8 +482,8 @@ export function resolveForwardFooterAction(
   if (isObjectiveLockedTerminal(objective.status)) {
     return {
       kind: 'locked',
-      label: objective.status === 'Terminé' ? 'Dossier clôturé (verrouillé)' : 'Dossier annulé (verrouillé)',
-      tooltip: 'Cette opération est dans un état final verrouillé : aucun retour arrière n’est autorisé.'
+      label: objective.status === 'Terminé' ? 'Opération terminée' : 'Opération annulée',
+      tooltip: 'Cette opération est terminée et ne peut plus être modifiée.'
     };
   }
 
@@ -495,14 +501,14 @@ export function resolveForwardFooterAction(
         return {
           kind: 'validate_step',
           step: activeStep,
-          label: isLastStep ? 'Valider & clôturer le dossier' : 'Valider & passer à l’étape suivante',
+          label: isLastStep ? 'Terminer l’opération' : 'Valider et passer à la suite',
           willCloseObjective: isLastStep
         };
       }
       return {
         kind: 'awaiting_manager',
-        label: 'En attente validation responsable',
-        tooltip: 'Étape soumise et verrouillée en sens unique : seul un responsable peut valider pour débloquer la suite.'
+        label: 'En attente de validation',
+        tooltip: 'Un responsable doit valider cette étape pour passer à la suite.'
       };
     }
 
@@ -510,7 +516,7 @@ export function resolveForwardFooterAction(
       return {
         kind: 'locked',
         label: 'Lecture seule',
-        tooltip: 'Vous disposez d’un accès en lecture seule sur cette opération.'
+        tooltip: 'Vous pouvez uniquement consulter cette opération.'
       };
     }
 
@@ -519,7 +525,7 @@ export function resolveForwardFooterAction(
       return {
         kind: 'validate_step',
         step: activeStep,
-        label: isLastStep ? 'Valider & clôturer le dossier' : 'Valider & passer à l’étape suivante',
+        label: isLastStep ? 'Terminer l’opération' : 'Terminer cette étape',
         willCloseObjective: isLastStep || willCloseObjective
       };
     }
@@ -527,7 +533,7 @@ export function resolveForwardFooterAction(
     return {
       kind: 'submit_step',
       step: activeStep,
-      label: 'Soumettre l’étape pour validation'
+      label: 'Envoyer pour validation'
     };
   }
 
@@ -536,7 +542,7 @@ export function resolveForwardFooterAction(
     return {
       kind: 'locked',
       label: 'Lecture seule',
-      tooltip: 'Vous disposez d’un accès en lecture seule sur cette opération.'
+      tooltip: 'Vous pouvez uniquement consulter cette opération.'
     };
   }
 
@@ -544,7 +550,7 @@ export function resolveForwardFooterAction(
     return {
       kind: 'advance_status',
       nextStatus: 'En cours',
-      label: 'Lancer l’opération',
+      label: 'Démarrer l’opération',
       requiresConfirmation: false
     };
   }
@@ -557,7 +563,7 @@ export function resolveForwardFooterAction(
     return {
       kind: 'advance_status',
       nextStatus: 'En validation',
-      label: 'Soumettre pour validation',
+      label: 'Envoyer pour validation',
       requiresConfirmation: false
     };
   }
@@ -566,14 +572,14 @@ export function resolveForwardFooterAction(
     return {
       kind: 'advance_status',
       nextStatus: 'Terminé',
-      label: 'Clôturer définitivement',
+      label: 'Terminer l’opération',
       requiresConfirmation: true
     };
   }
 
   return {
     kind: 'locked',
-    label: 'Flux verrouillé',
-    tooltip: 'Aucune transition ultérieure disponible.'
+    label: 'Opération verrouillée',
+    tooltip: 'Aucune action supplémentaire disponible.'
   };
 }

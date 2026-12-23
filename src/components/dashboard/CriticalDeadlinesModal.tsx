@@ -110,10 +110,10 @@ export function CriticalDeadlinesModal({
 
   const handlePauseThirdParty = async (obj: Objective, stepId: string, party: WaitingThirdPartyType) => {
     setPauseMenuId(null);
-    const ok = await pauseStepForThirdParty(obj.id, stepId, party, 'Pause rapide depuis le cockpit');
+    const ok = await pauseStepForThirdParty(obj.id, stepId, party, 'Pause rapide depuis le tableau de bord');
     if (ok) {
       showToast({
-        message: `SLA mis en pause (${party}) sur « ${obj.title} »`,
+        message: `Opération mise en pause (${party}) : « ${obj.title} »`,
         type: 'info',
         durationMs: 6500,
         undoLabel: 'Reprendre',
@@ -128,7 +128,7 @@ export function CriticalDeadlinesModal({
     const ok = await resumeStepFromThirdParty(obj.id, stepId);
     if (ok) {
       showToast({
-        message: `Décompte SLA repris pour « ${obj.title} »`,
+        message: `Suivi repris pour « ${obj.title} »`,
         type: 'success',
         durationMs: 5500
       });
@@ -212,7 +212,7 @@ export function CriticalDeadlinesModal({
                       onClick={() => handleEscalateUrgent(obj)}
                     >
                       <Flame className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-                      Escalader Urgent
+                      Passer en Urgent
                     </Button>
                   )}
 
@@ -225,7 +225,7 @@ export function CriticalDeadlinesModal({
                       onClick={() => handleShift24h(obj)}
                     >
                       <CalendarPlus className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
-                      Reporter +24h
+                      + 24h
                     </Button>
                   )}
 
@@ -239,7 +239,7 @@ export function CriticalDeadlinesModal({
                         onClick={() => setPauseMenuId((prev) => (prev === obj.id ? null : obj.id))}
                       >
                         <PauseCircle className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
-                        Pause tiers
+                        Mettre en pause
                       </Button>
                       {pauseMenuId === obj.id && (
                         <div className="liquid-glass-strong absolute left-0 top-full z-20 mt-1 flex items-center gap-1 rounded-xl p-1 shadow-lg">
@@ -267,7 +267,7 @@ export function CriticalDeadlinesModal({
                       onClick={() => handleResumeThirdParty(obj, activeStep.id)}
                     >
                       <PlayCircle className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                      Reprendre SLA
+                      Reprendre
                     </Button>
                   )}
 
@@ -280,7 +280,7 @@ export function CriticalDeadlinesModal({
                       onClick={() => onRequestCloseTask(obj)}
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      Clôturer
+                      Terminer
                     </Button>
                   )}
                 </div>
@@ -316,44 +316,43 @@ export function CriticalDeadlinesModal({
           <Clock className="h-5 w-5" aria-hidden="true" />
         </div>
       }
-      title="Traitement rapide — Échéances critiques"
-      subtitle="Arbitrez les dossiers < 48h et retards SLA sans quitter le cockpit"
+      title="Opérations urgentes"
       bodyClassName="flex flex-col p-0 overflow-hidden"
     >
       <SmartDrawerGroup className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <SmartDrawerToolbar />
 
         <div className="flex-1 space-y-3 overflow-y-auto p-6 custom-scrollbar">
-          {/* Priority 1: Overdue SLA SmartDrawer (auto-opens when > 0, dormant 38px when 0) */}
+          {/* Priority 1: Overdue SmartDrawer */}
           <SmartDrawer
             id="deadlines-overdue"
-            title="SLA dépassé"
+            title="En retard"
             icon={<AlertCircle className="h-3.5 w-3.5" />}
             hasAlert={overdueList.length > 0}
-            alertLabel="SLA dépassé"
-            lastStep={overdueList[0] ? overdueList[0].title : 'Aucun dépassement SLA'}
+            alertLabel="En retard"
+            lastStep={overdueList[0] ? overdueList[0].title : 'Aucun retard'}
             updatedAt={overdueList[0]?.dueDate}
             totalItems={overdueList.length}
             testId="smart-drawer-overdue"
           >
-            {renderObjectiveCards(overdueList, 'Tous les dossiers sont dans les temps SLA.')}
+            {renderObjectiveCards(overdueList, 'Toutes les opérations sont dans les temps.')}
           </SmartDrawer>
 
-          {/* Priority 2: < 48h Deadlines SmartDrawer (auto-opens when > 0, dormant 38px when 0) */}
+          {/* Priority 2: < 48h Deadlines SmartDrawer */}
           <SmartDrawer
             id="deadlines-under48h"
-            title="Échéances sous 48h"
+            title="Bientôt dues (< 48h)"
             icon={<Clock className="h-3.5 w-3.5" />}
             hasAlert={critical48hList.length > 0}
             alertLabel="< 48h"
-            lastStep={critical48hList[0] ? critical48hList[0].title : 'Aucune échéance critique sous 48h'}
+            lastStep={critical48hList[0] ? critical48hList[0].title : 'Aucune échéance sous 48h'}
             updatedAt={critical48hList[0]?.dueDate}
             totalItems={critical48hList.length}
             testId="smart-drawer-under48h"
           >
             {renderObjectiveCards(
               critical48hList,
-              'Vos dossiers actifs disposent d’une marge SLA confortable sur les 48 prochaines heures.'
+              'Aucune opération prévue dans les 48 prochaines heures.'
             )}
           </SmartDrawer>
         </div>

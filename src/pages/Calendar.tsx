@@ -99,6 +99,7 @@ export function CalendarView() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
   const [createDueDate, setCreateDueDate] = useState<string | null>(null);
+  const [duplicateEditorSource, setDuplicateEditorSource] = useState<Objective | null>(null);
 
   // Drag & Drop rescheduling feedback state
   const [draggingObjective, setDraggingObjective] = useState<Objective | null>(null);
@@ -338,7 +339,7 @@ export function CalendarView() {
       const check = validateCalendarReschedule(obj, targetDate, Date.now());
       if (!check.allowed || !check.normalizedIso) {
         showToast({
-          message: check.error || 'Replanification non autorisée pour ce dossier.',
+          message: check.error || 'Replanification non autorisée pour cette opération.',
           type: 'warning',
           durationMs: 5500
         });
@@ -641,7 +642,7 @@ export function CalendarView() {
               onClick={() => openCreateModalForDate(currentDate)}
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Nouvelle échéance
+              Nouvelle opération
             </Button>
           )}
         </div>
@@ -770,7 +771,7 @@ export function CalendarView() {
                                   e.stopPropagation();
                                   setSelectedDayKey(dayKey);
                                 }}
-                                title={`Voir tous les dossiers du ${format(day, 'd MMMM', { locale: fr })}`}
+                                title={`Voir toutes les opérations du ${format(day, 'd MMMM', { locale: fr })}`}
                                 className={`inline-flex h-4.5 cursor-pointer items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold tabular-nums transition-colors ${
                                   dayHasOverdue
                                     ? 'bg-red-500/14 text-red-700 hover:bg-red-500/22'
@@ -1102,7 +1103,7 @@ export function CalendarView() {
                                   onClick={() => setSelectedDayKey(group.dayKey)}
                                   className="cursor-pointer text-[11px] font-medium text-emerald-700 tabular-nums hover:underline"
                                 >
-                                  {group.items.length} dossier{group.items.length > 1 ? 's' : ''}
+                                  {group.items.length} opération{group.items.length > 1 ? 's' : ''}
                                 </button>
                               </div>
 
@@ -1258,10 +1259,10 @@ export function CalendarView() {
                       <div className="liquid-glass flex flex-col items-center justify-center rounded-2xl p-6 text-center">
                         <CheckCircle2 className="mb-2 h-6 w-6 text-emerald-600" aria-hidden="true" />
                         <p className="text-xs font-semibold text-[var(--foreground)]">
-                          Tous les dossiers sont dans les temps SLA
+                          Toutes les opérations sont dans les temps
                         </p>
                         <p className="mt-1 text-[11px] text-slate-400">
-                          Aucun retard, aucune échéance critique &lt; 48h ni pause tiers active.
+                          Aucun retard, aucune date proche (&lt; 48h) ni attente externe.
                         </p>
                       </div>
                     ) : (
@@ -1338,7 +1339,7 @@ export function CalendarView() {
               }`}
             >
               <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
-              <span className="tabular-nums">Critiques &lt; 48h ({legendCounts.critical48h})</span>
+              <span className="tabular-nums">Bientôt &lt; 48h ({legendCounts.critical48h})</span>
             </button>
 
             <button
@@ -1351,7 +1352,7 @@ export function CalendarView() {
               }`}
             >
               <span className="h-2 w-2 rounded-full bg-blue-500" aria-hidden="true" />
-              <span className="tabular-nums">Attente tiers ({legendCounts.paused})</span>
+              <span className="tabular-nums">En attente ({legendCounts.paused})</span>
             </button>
 
             <span className="inline-flex items-center gap-1.5 text-slate-400 tabular-nums">
@@ -1423,6 +1424,11 @@ export function CalendarView() {
         taskId={selectedTaskId}
         isOpen={Boolean(selectedTaskId)}
         onClose={() => setSelectedTaskId(null)}
+        onSelectTask={(id) => setSelectedTaskId(id)}
+        onDuplicateInEditor={(src) => {
+          setDuplicateEditorSource(src);
+          setCreateDueDate('');
+        }}
       />
 
       <CalendarDayModal
@@ -1442,7 +1448,11 @@ export function CalendarView() {
       <NewTaskModal
         isOpen={createDueDate !== null}
         defaultDueDate={createDueDate || undefined}
-        onClose={() => setCreateDueDate(null)}
+        initialDuplicateSource={duplicateEditorSource}
+        onClose={() => {
+          setCreateDueDate(null);
+          setDuplicateEditorSource(null);
+        }}
       />
     </div>
   );

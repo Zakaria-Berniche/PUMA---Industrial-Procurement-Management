@@ -7,11 +7,11 @@ import { HelpMenuButton } from '../tutorial/HelpMenuButton';
 
 const ROUTE_BREADCRUMBS: Array<{ prefix: string; label: string }> = [
   { prefix: '/tasks', label: 'Opérations' },
-  { prefix: '/kanban', label: 'Flux Kanban' },
+  { prefix: '/kanban', label: 'Tableau' },
   { prefix: '/calendar', label: 'Calendrier' },
   { prefix: '/analysis', label: 'Analyses' },
-  { prefix: '/workflow-settings', label: 'Réglages des Fonctionnalités & Workflows' },
-  { prefix: '/settings', label: 'Réglages de l’Application' },
+  { prefix: '/workflow-settings', label: 'Modèles & Règles' },
+  { prefix: '/settings', label: 'Paramètres' },
   { prefix: '/profile', label: 'Mon profil' }
 ];
 
@@ -43,10 +43,12 @@ export function Header() {
     toggleSidebarCollapsed
   } = useStore();
   const [localQuery, setLocalQuery] = useState(searchQuery);
+  const [syncedQuery, setSyncedQuery] = useState(searchQuery);
 
-  useEffect(() => {
+  if (syncedQuery !== searchQuery) {
+    setSyncedQuery(searchQuery);
     setLocalQuery(searchQuery);
-  }, [searchQuery]);
+  }
 
   // 300ms debounce per ergonomic spec
   useEffect(() => {
@@ -126,7 +128,7 @@ export function Header() {
                 type="search"
                 value={localQuery}
                 onChange={(e) => setLocalQuery(e.target.value)}
-                placeholder="Filtrer opérations, sites, porteurs…"
+                placeholder="Rechercher une opération, un site, un responsable…"
                 aria-label="Rechercher dans la vue"
                 className="h-10 w-full rounded-full border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] pl-10 pr-16 text-sm text-slate-50 placeholder:text-slate-400 transition-all focus:border-emerald-500/45 focus:bg-[var(--surface-glass-strong)] focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { formatHoursHuman } from '../lib/slaUtils';
 import type { WorkflowScope, WorkflowTemplate } from '../types';
 import { Modal } from './ui/Modal';
 import { SmartDrawer, SmartDrawerGroup, SmartDrawerToolbar } from './ui/SmartDrawer';
@@ -32,15 +33,19 @@ type ScopeFilter = 'ALL' | WorkflowScope;
 
 const SCOPE_OPTIONS: Array<{ id: ScopeFilter; label: string }> = [
   { id: 'ALL', label: 'Tous' },
-  { id: 'ACHATS LOCAUX', label: 'Achats Locaux' },
-  { id: 'COMEX', label: 'COMEX' },
-  { id: 'TRANSVERSAL', label: 'Transversal' }
+  { id: 'ACHATS LOCAUX', label: 'Achat local' },
+  { id: 'COMEX', label: 'Import' },
+  { id: 'TRANSVERSAL', label: 'Autre' }
 ];
 
+const SCOPE_DISPLAY_LABEL: Record<WorkflowScope, string> = {
+  'ACHATS LOCAUX': 'Achat local',
+  COMEX: 'Import',
+  TRANSVERSAL: 'Autre'
+};
+
 function formatSlaDays(hours: number): string {
-  if (hours < 24) return `${hours}h`;
-  const days = Math.round((hours / 24) * 10) / 10;
-  return `${hours}h (~${days}j)`;
+  return formatHoursHuman(hours);
 }
 
 function getScopeBadgeVariant(scope?: WorkflowScope): 'default' | 'success' | 'warning' | 'secondary' {
@@ -142,20 +147,19 @@ export function TemplateLibraryModal({
           <BookCopy className="h-5 w-5" aria-hidden="true" />
         </div>
       }
-      title="Bibliothèque de modèles (Achats Locaux & COMEX)"
-      subtitle="Filtrez par périmètre, prévisualisez les unités, SLA et checklists, puis clonez en workflow actif"
+      title="Choisir un modèle d’opération"
       bodyClassName="flex flex-col p-0 overflow-hidden"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-slate-400">
             {activePreview ? (
               <span>
-                Sélection : <strong className="text-slate-100">{activePreview.code || activePreview.name}</strong> ·{' '}
-                <span className="tabular-nums">{activePreview.steps.length}</span> unités ·{' '}
-                <span className="tabular-nums">{formatSlaDays(activeTotalSla)}</span> SLA cumulé
+                <strong className="text-slate-100">{activePreview.name}</strong> ·{' '}
+                <span className="tabular-nums">{activePreview.steps.length}</span> étapes ·{' '}
+                <span className="tabular-nums">~{formatSlaDays(activeTotalSla)}</span>
               </span>
             ) : (
-              <span>Sélectionnez un modèle à cloner</span>
+              <span>Choisissez un modèle dans la liste</span>
             )}
           </div>
           <Button
@@ -168,7 +172,7 @@ export function TemplateLibraryModal({
             }}
           >
             <BookCopy className="h-4 w-4" aria-hidden="true" />
-            Cloner ce modèle
+            Utiliser ce modèle
           </Button>
         </div>
       }
@@ -202,8 +206,8 @@ export function TemplateLibraryModal({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Code (CMX-IMP-07), titre, étape…"
-            aria-label="Rechercher un modèle de workflow"
+            placeholder="Rechercher un modèle…"
+            aria-label="Rechercher un modèle d’opération"
             className="liquid-input h-9 w-full rounded-xl pl-9 pr-3 text-xs placeholder:text-slate-400"
           />
         </div>
@@ -247,11 +251,13 @@ export function TemplateLibraryModal({
                         {tpl.scope && (
                           <Badge variant={getScopeBadgeVariant(tpl.scope)} className="gap-1 text-[10px]">
                             <ScopeIcon className="h-2.5 w-2.5" aria-hidden="true" />
-                            {tpl.scope}
+                            {SCOPE_DISPLAY_LABEL[tpl.scope]}
                           </Badge>
                         )}
                       </div>
-                      <span className="text-[11px] font-semibold text-slate-400 tabular-nums">{totalSla}h</span>
+                      <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+                        {formatSlaDays(totalSla)}
+                      </span>
                     </div>
 
                     <p className="text-sm font-semibold leading-snug text-slate-50">{tpl.name}</p>
@@ -260,11 +266,11 @@ export function TemplateLibraryModal({
                     <div className="mt-2.5 flex items-center gap-3 text-[11px] text-slate-400 tabular-nums">
                       <span className="inline-flex items-center gap-1">
                         <Layers className="h-3 w-3" aria-hidden="true" />
-                        {tpl.steps.length} unités
+                        {tpl.steps.length} étapes
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <ListChecks className="h-3 w-3" aria-hidden="true" />
-                        {tpl.steps.reduce((acc, s) => acc + (s.microSteps?.length || 0), 0)} micro-étapes
+                        {tpl.steps.reduce((acc, s) => acc + (s.microSteps?.length || 0), 0)} points à vérifier
                       </span>
                     </div>
                   </button>
@@ -278,7 +284,7 @@ export function TemplateLibraryModal({
         <div className="col-span-7 flex min-h-0 flex-col overflow-hidden bg-[var(--surface-subtle)]/40">
           {!activePreview ? (
             <div className="flex h-full items-center justify-center p-5 text-sm text-slate-400">
-              Choisissez un modèle dans la liste de gauche pour voir ses unités opérationnelles.
+              Choisissez un modèle à gauche pour voir ses étapes.
             </div>
           ) : (
             <SmartDrawerGroup
@@ -288,8 +294,7 @@ export function TemplateLibraryModal({
               <SmartDrawerToolbar
                 leftSlot={
                   <span className="truncate text-[11px] font-medium text-slate-300 tabular-nums">
-                    {activePreview.code || activePreview.name} · {previewUnitsWithSchedule.length} unités ·{' '}
-                    {formatSlaDays(activeTotalSla)}
+                    {previewUnitsWithSchedule.length} étapes · Durée estimée : {formatSlaDays(activeTotalSla)}
                   </span>
                 }
               />
@@ -303,7 +308,9 @@ export function TemplateLibraryModal({
                       </Badge>
                     )}
                     {activePreview.scope && (
-                      <Badge variant={getScopeBadgeVariant(activePreview.scope)}>{activePreview.scope}</Badge>
+                      <Badge variant={getScopeBadgeVariant(activePreview.scope)}>
+                        {SCOPE_DISPLAY_LABEL[activePreview.scope]}
+                      </Badge>
                     )}
                     <Badge variant="secondary" className="tabular-nums">
                       <Clock className="mr-1 h-3 w-3" aria-hidden="true" />
@@ -318,9 +325,8 @@ export function TemplateLibraryModal({
                   {previewUnitsWithSchedule.map((unit) => {
                     const microCount = unit.microSteps?.length || 0;
                     const unitMetaSummary = [
-                      unit.category,
                       unit.serviceRole,
-                      `${unit.slaHours}h SLA`
+                      formatSlaDays(unit.slaHours)
                     ]
                       .filter(Boolean)
                       .join(' · ');
@@ -361,7 +367,7 @@ export function TemplateLibraryModal({
                             </span>
                           )}
                           <span className="ml-auto text-xs font-semibold text-emerald-700 tabular-nums">
-                            {unit.slaHours}h SLA · Éch. {format(unit.computedDueDate, 'dd MMM · HH:mm', { locale: fr })}
+                            {formatSlaDays(unit.slaHours)} · fin le {format(unit.computedDueDate, 'dd MMM', { locale: fr })}
                           </span>
                         </div>
 
@@ -375,7 +381,7 @@ export function TemplateLibraryModal({
                             ))}
                           </ul>
                         ) : (
-                          <p className="text-xs text-slate-400">Aucune micro-étape prédéfinie pour cette unité.</p>
+                          <p className="text-xs text-slate-400">Aucun point de contrôle prédéfini.</p>
                         )}
                       </SmartDrawer>
                     );

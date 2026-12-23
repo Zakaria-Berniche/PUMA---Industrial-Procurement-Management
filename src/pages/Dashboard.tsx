@@ -26,7 +26,6 @@ import {
 import { useStore } from '../store/useStore';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
-import { InfoTooltip } from '../components/ui/InfoTooltip';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { NewTaskModal } from '../components/NewTaskModal';
 import { OperationDetailsModal } from '../components/operations/OperationDetailsModal';
@@ -59,7 +58,6 @@ import { canViewObjective } from '../lib/scope';
 import { evaluateObjectiveSla, resolveObjectiveScope } from '../lib/slaUtils';
 import { normalizeForSearch } from '../lib/textNormalization';
 import { canTransitionObjectiveStatus, isObjectiveLaunched } from '../lib/workflowStateMachine';
-import { generateCOMEXReport } from '../lib/pdfGenerator';
 import type { Objective } from '../types';
 
 const FLOW_ORDER: Array<{
@@ -152,6 +150,7 @@ export function Dashboard() {
     getScope,
     reportConfig,
     companyInfo,
+    comexConfig,
     globalRules,
     dashboardPeriod,
     setDashboardPeriod,
@@ -175,6 +174,7 @@ export function Dashboard() {
   const [dossierTypeFilter, setDossierTypeFilter] = useState<DossierFlowFilter>('all');
   const [statusFilter, setStatusFilter] = useState<DashboardStatusFilter>('all');
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+  const [duplicateEditorSource, setDuplicateEditorSource] = useState<Objective | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [isDeadlinesModalOpen, setIsDeadlinesModalOpen] = useState(false);
   const [isPerformanceModalOpen, setIsPerformanceModalOpen] = useState(false);
@@ -440,13 +440,13 @@ export function Dashboard() {
   };
 
   const getDashboardTitle = () => {
-    if (currentUser?.role === 'Admin') return 'Pilotage exécutif';
-    if (currentUser?.role === 'Responsable Global') return 'Pilotage multi-sites';
+    if (currentUser?.role === 'Admin') return 'Vue globale';
+    if (currentUser?.role === 'Responsable Global') return 'Vue multi-sites';
     if (currentUser?.role === 'Responsable Local') {
       const site = sites.find((s) => s.id === currentUser.siteId);
-      return site ? `Site · ${site.name}` : 'Pilotage local';
+      return site ? `Site · ${site.name}` : 'Mon site';
     }
-    return 'Mon cockpit';
+    return 'Mon espace';
   };
 
   const healthyThreshold = globalRules?.slaHealthyThresholdPct ?? 80;
@@ -502,16 +502,16 @@ export function Dashboard() {
         {/* Right: Inline Global Filters + Single Primary CTA */}
         <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
           <select
-            aria-label="Filtrer par type de dossier"
+            aria-label="Filtrer par type d’opération"
             value={dossierTypeFilter}
             onChange={(e) => setDossierTypeFilter(e.target.value as DossierFlowFilter)}
             className="liquid-input h-8 cursor-pointer rounded-xl px-2.5 text-xs font-medium"
           >
             <option value="all">Tous les types</option>
-            <option value="local_biens">Local Biens</option>
-            <option value="local_services">Local Services</option>
-            <option value="comex_import">COMEX Import</option>
-            <option value="fast_track">Fast-Track</option>
+            <option value="local_biens">Achat local</option>
+            <option value="local_services">Services</option>
+            <option value="comex_import">Import</option>
+            <option value="fast_track">Urgent</option>
           </select>
 
           <select
@@ -523,7 +523,7 @@ export function Dashboard() {
             <option value="all">Tous statuts</option>
             <option value="active">En cours</option>
             <option value="overdue">En retard</option>
-            <option value="blocked">Bloqué</option>
+            <option value="blocked">Bloquée</option>
           </select>
 
           {hasActiveFilters && (
@@ -535,7 +535,7 @@ export function Dashboard() {
               className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] px-2 text-xs font-medium text-slate-300 transition-colors hover:bg-[var(--surface-subtle-hover)] hover:text-slate-50"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden 2xl:inline">RAZ</span>
+              <span className="hidden 2xl:inline">Effacer</span>
             </button>
           )}
 
@@ -547,7 +547,7 @@ export function Dashboard() {
               onClick={() => setIsNewModalOpen(true)}
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Nouveau dossier
+              Nouvelle opération
             </Button>
           )}
         </div>
@@ -577,7 +577,7 @@ export function Dashboard() {
           }`}
         >
           <div className="flex items-center justify-between gap-1.5">
-            <span className="truncate text-[11px] font-medium text-slate-400">Dossiers actifs</span>
+            <span className="truncate text-[11px] font-medium text-slate-400">Opérations en cours</span>
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-blue-500/12 text-blue-600">
               <Activity className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
@@ -594,14 +594,14 @@ export function Dashboard() {
           </div>
           <div className="mt-1.5 flex items-center justify-between gap-1 text-[11px] text-slate-400 tabular-nums">
             <span className="truncate">
-              Local <strong className="font-semibold text-slate-100">{kpiData.localActive}</strong> · COMEX{' '}
+              Local <strong className="font-semibold text-slate-100">{kpiData.localActive}</strong> · Import{' '}
               <strong className="font-semibold text-slate-100">{kpiData.comexActive}</strong>
             </span>
             <ArrowUpRight className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
           </div>
         </div>
 
-        {/* KPI 2: En retard (SLA dépassé) — clickable emergency filter */}
+        {/* KPI 2: En retard — clickable emergency filter */}
         <div
           role="button"
           tabIndex={0}
@@ -621,7 +621,7 @@ export function Dashboard() {
           }`}
         >
           <div className="flex items-center justify-between gap-1.5">
-            <span className="truncate text-[11px] font-medium text-slate-400">En retard (SLA dépassé)</span>
+            <span className="truncate text-[11px] font-medium text-slate-400">En retard</span>
             <span
               className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
                 kpiData.overdueOps.length > 0
@@ -650,19 +650,19 @@ export function Dashboard() {
               </span>
             ) : kpiData.blockedCount > 0 ? (
               <span className="text-[10px] font-medium text-slate-400 tabular-nums">
-                +{kpiData.blockedCount} bloqué{kpiData.blockedCount > 1 ? 's' : ''}
+                +{kpiData.blockedCount} bloquée{kpiData.blockedCount > 1 ? 's' : ''}
               </span>
             ) : null}
           </div>
           <div className="mt-1.5 flex items-center justify-between gap-1 text-[11px] text-slate-400">
             <span className="truncate">
-              {kpiData.overdueOps.length > 0 ? 'Filtrer les urgences' : 'Dans les temps SLA'}
+              {kpiData.overdueOps.length > 0 ? 'Voir les retards' : 'Tout est dans les temps'}
             </span>
             <ArrowUpRight className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
           </div>
         </div>
 
-        {/* KPI 3: Échéances critiques (< 48h) — opens Quick Action XL Modal */}
+        {/* KPI 3: À finir bientôt (< 48h) — opens Quick Action XL Modal */}
         <div
           role="button"
           tabIndex={0}
@@ -678,7 +678,7 @@ export function Dashboard() {
           }`}
         >
           <div className="flex items-center justify-between gap-1.5">
-            <span className="truncate text-[11px] font-medium text-slate-400">Échéances critiques (&lt; 48h)</span>
+            <span className="truncate text-[11px] font-medium text-slate-400">Bientôt dues (&lt; 48h)</span>
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-amber-500/14 text-amber-600">
               <Clock className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
@@ -692,18 +692,18 @@ export function Dashboard() {
               {kpiData.critical48hOps.length}
             </span>
             <span className="rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-              Traitement rapide
+              Actions rapides
             </span>
           </div>
           <div className="mt-1.5 flex items-center justify-between gap-1 text-[11px] text-slate-400">
             <span className="truncate">
-              {kpiData.critical48hOps.length > 0 ? 'Arbitrer immédiatement' : 'Voir file prioritaire'}
+              {kpiData.critical48hOps.length > 0 ? 'Traiter maintenant' : 'Voir la liste'}
             </span>
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
           </div>
         </div>
 
-        {/* KPI 4: Délai moyen de cycle (vs cible SLA globale) — opens Performance XL Modal */}
+        {/* KPI 4: Durée moyenne — opens Performance XL Modal */}
         <div
           role="button"
           tabIndex={0}
@@ -717,7 +717,7 @@ export function Dashboard() {
           className="liquid-glass liquid-card-interactive group flex cursor-pointer flex-col justify-between rounded-2xl px-3.5 py-2.5 transition-all"
         >
           <div className="flex items-center justify-between gap-1.5">
-            <span className="truncate text-[11px] font-medium text-slate-400">Délai moyen de cycle</span>
+            <span className="truncate text-[11px] font-medium text-slate-400">Durée moyenne</span>
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-violet-500/12 text-violet-600">
               <Timer className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
@@ -733,16 +733,16 @@ export function Dashboard() {
                   : 'bg-amber-500/15 text-amber-800'
               }`}
             >
-              cible {kpiData.cycle.targetLabel}
+              objectif {kpiData.cycle.targetLabel}
             </span>
           </div>
           <div className="mt-1.5 flex items-center justify-between gap-1 text-[11px] text-slate-400">
-            <span className="truncate">vs SLA globale · {kpiData.cycle.basisLabel}</span>
+            <span className="truncate">Délai prévu · {kpiData.cycle.basisLabel}</span>
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
           </div>
         </div>
 
-        {/* KPI 5: Taux de conformité (en %, variation discrète) — opens Performance & Compliance XL Modal */}
+        {/* KPI 5: Respect des délais — opens Performance XL Modal */}
         <div
           role="button"
           tabIndex={0}
@@ -757,7 +757,7 @@ export function Dashboard() {
         >
           <div className="flex items-center justify-between gap-1.5">
             <span className="flex min-w-0 items-center text-[11px] font-medium text-slate-400">
-              <span className="truncate">Taux de conformité</span>
+              <span className="truncate">Respect des délais</span>
             </span>
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-600">
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
@@ -794,7 +794,7 @@ export function Dashboard() {
           </div>
           <div className="mt-1.5 flex items-center justify-between gap-1 text-[11px] text-slate-400 tabular-nums">
             <span className="truncate">
-              {kpiData.compliance.compliantCount}/{kpiData.compliance.evaluatedCount} dossiers SLA
+              {kpiData.compliance.compliantCount}/{kpiData.compliance.evaluatedCount} à temps
             </span>
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
           </div>
@@ -815,7 +815,7 @@ export function Dashboard() {
           <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--surface-hairline)] px-3.5 py-2.5">
             <div className="flex min-w-0 items-center gap-2">
               <h2 className="truncate text-sm font-semibold tracking-tight text-slate-50">
-                À traiter maintenant
+                À faire maintenant
               </h2>
               <Badge
                 variant={kpiData.overdueOps.length > 0 ? 'destructive' : actionQueue.length > 0 ? 'secondary' : 'success'}
@@ -845,11 +845,11 @@ export function Dashboard() {
             </button>
           </header>
 
-          {/* Subtle positive SLA confirmation strip when 0 overdue dossiers */}
+          {/* Subtle positive confirmation strip when 0 overdue operations */}
           {kpiData.overdueOps.length === 0 && actionQueue.length > 0 && statusFilter !== 'overdue' && (
             <div className="flex shrink-0 items-center gap-2 border-b border-emerald-500/20 bg-emerald-500/[0.07] px-3.5 py-1.5 text-[11px] font-medium text-emerald-800">
               <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
-              <span>Tous les dossiers sont dans les temps SLA</span>
+              <span>Toutes les opérations sont dans les temps</span>
             </div>
           )}
 
@@ -862,15 +862,15 @@ export function Dashboard() {
                 </div>
                 <p className="text-sm font-semibold text-slate-50">
                   {statusFilter === 'overdue' || kpiData.overdueOps.length === 0
-                    ? 'Tous les dossiers sont dans les temps SLA'
-                    : 'Aucun dossier sur ce filtre'}
+                    ? 'Toutes les opérations sont dans les temps'
+                    : 'Aucune opération sur ce filtre'}
                 </p>
                 <p className="mt-1 max-w-xs text-xs text-slate-400">
                   {statusFilter === 'overdue'
-                    ? 'Aucun dépassement de délai actif sur la période sélectionnée.'
+                    ? 'Aucun retard sur la période choisie.'
                     : hasActiveFilters
-                      ? 'Ajustez ou réinitialisez vos filtres pour afficher l’ensemble du portefeuille.'
-                      : 'Créez un nouveau dossier pour démarrer le suivi opérationnel.'}
+                      ? 'Effacez vos filtres pour voir toutes les opérations.'
+                      : 'Cliquez sur « + Nouvelle opération » pour commencer.'}
                 </p>
                 {hasActiveFilters && (
                   <Button type="button" variant="outline" size="sm" className="mt-3" onClick={resetAllFilters}>
@@ -996,22 +996,25 @@ export function Dashboard() {
           <header className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--surface-hairline)] px-3.5 py-2.5">
             <div className="flex min-w-0 items-center">
               <h2 className="truncate text-sm font-semibold tracking-tight text-slate-50">
-                Pilotage & Santé SLA
+                Suivi des délais
               </h2>
-              <InfoTooltip
-                title="Pilotage & Santé SLA"
-                definition="Synthèse temps réel des dossiers actifs par état SLA et par filière métier (Achats Locaux / COMEX / Urgent)."
-                howTo="Cliquez sur un segment ou une barre de flux pour filtrer directement la file de gauche."
-                impact="Permet d'identifier en moins de 3 secondes les goulots d'étranglement prioritaires."
-              />
             </div>
 
             {isManager && (
               <button
                 type="button"
-                onClick={() => generateCOMEXReport(periodObjectives, sites, users, reportConfig, companyInfo)}
-                title="Exporter le rapport PDF COMEX"
-                aria-label="Exporter le rapport PDF COMEX"
+                onClick={() => {
+                  const activePeriod = DASHBOARD_PERIOD_OPTIONS.find((p) => p.id === dashboardPeriod)?.label;
+                  void import('../lib/pdfGenerator').then(({ generateCOMEXReport }) => {
+                    generateCOMEXReport(periodObjectives, sites, users, reportConfig, companyInfo, {
+                      periodLabel: activePeriod,
+                      comexConfig,
+                      workflowTemplates
+                    });
+                  });
+                }}
+                title="Exporter le rapport PDF"
+                aria-label="Exporter le rapport PDF"
                 className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-blue-600"
               >
                 <FileText className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1020,11 +1023,11 @@ export function Dashboard() {
           </header>
 
           <div className="flex min-h-0 flex-1 flex-col justify-between gap-3.5 overflow-y-auto overflow-x-hidden rounded-b-2xl p-3.5 custom-scrollbar">
-            {/* Block 1: Segmented SLA Health Bar (100% strict-CSP SVG) */}
+            {/* Block 1: Segmented Deadline Health Bar */}
             <div className="space-y-2.5">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Santé SLA active
+                  État des délais
                 </span>
                 <span className={`text-xs font-semibold text-emerald-700 tabular-nums ${maskClass}`}>
                   {slaHealthBreakdown.onTimePct}% à l’heure
@@ -1099,7 +1102,7 @@ export function Dashboard() {
                 >
                   <span className="flex items-center gap-2 text-slate-200">
                     <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
-                    À risque
+                    Bientôt dues
                   </span>
                   <span className={`font-semibold text-amber-700 tabular-nums ${maskClass}`}>
                     {slaHealthBreakdown.atRisk}{' '}
@@ -1132,7 +1135,7 @@ export function Dashboard() {
                   >
                     <span className="flex items-center gap-2 text-slate-200">
                       <span className="h-2 w-2 rounded-full bg-blue-500" aria-hidden="true" />
-                      En pause tiers
+                      En attente externe
                     </span>
                     <span className={`font-semibold text-blue-600 tabular-nums ${maskClass}`}>
                       {slaHealthBreakdown.paused}{' '}
@@ -1149,10 +1152,10 @@ export function Dashboard() {
             <div className="space-y-2">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Répartition par flux
+                  Répartition par type
                 </span>
                 <span className="text-[11px] text-slate-400 tabular-nums">
-                  {kpiData.activeOps.length} actif{kpiData.activeOps.length > 1 ? 's' : ''}
+                  {kpiData.activeOps.length} en cours
                 </span>
               </div>
 
@@ -1212,19 +1215,19 @@ export function Dashboard() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                   <Wallet className="h-3 w-3 text-emerald-600" aria-hidden="true" />
-                  <span>Volume engagé actif</span>
+                  <span>Montant total engagé</span>
                 </div>
                 <p className={`mt-0.5 truncate text-xs font-semibold text-slate-50 tabular-nums ${maskClass}`}>
                   {kpiData.procurementSnapshot.currencies.length > 0
                     ? `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(
                         kpiData.procurementSnapshot.currencies[0].amount
                       )} ${kpiData.procurementSnapshot.currencies[0].currency}`
-                    : 'Aucun montant chiffré'}
+                    : 'Aucun montant renseigné'}
                 </p>
                 {kpiData.procurementSnapshot.pausedCount > 0 && (
                   <p className="mt-0.5 flex items-center gap-1 truncate text-[10px] font-medium text-blue-600 tabular-nums">
                     <PauseCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    En attente tiers : {kpiData.procurementSnapshot.pausedCount}
+                    En attente externe : {kpiData.procurementSnapshot.pausedCount}
                   </p>
                 )}
               </div>
@@ -1300,12 +1303,24 @@ export function Dashboard() {
       {/* =====================================================================
           XL FULL-SCREEN MODALS & CRITICAL IRREVERSIBLE CONFIRMATIONS
          ===================================================================== */}
-      <NewTaskModal isOpen={isNewModalOpen} onClose={() => setIsNewModalOpen(false)} />
+      <NewTaskModal
+        isOpen={isNewModalOpen}
+        initialDuplicateSource={duplicateEditorSource}
+        onClose={() => {
+          setIsNewModalOpen(false);
+          setDuplicateEditorSource(null);
+        }}
+      />
 
       <OperationDetailsModal
         taskId={selectedTaskId}
         isOpen={!!selectedTaskId}
         onClose={() => setSelectedTaskId(null)}
+        onSelectTask={(id) => setSelectedTaskId(id)}
+        onDuplicateInEditor={(src) => {
+          setDuplicateEditorSource(src);
+          setIsNewModalOpen(true);
+        }}
       />
 
       <CriticalDeadlinesModal
@@ -1325,24 +1340,31 @@ export function Dashboard() {
         isManager={isManager}
         privacyMode={privacyMode}
         procurementSnapshot={kpiData.procurementSnapshot}
-        onExportComexPdf={() =>
-          generateCOMEXReport(periodObjectives, sites, users, reportConfig, companyInfo)
-        }
+        onExportComexPdf={() => {
+          const activePeriod = DASHBOARD_PERIOD_OPTIONS.find((p) => p.id === dashboardPeriod)?.label;
+          void import('../lib/pdfGenerator').then(({ generateCOMEXReport }) => {
+            generateCOMEXReport(periodObjectives, sites, users, reportConfig, companyInfo, {
+              periodLabel: activePeriod,
+              comexConfig,
+              workflowTemplates
+            });
+          });
+        }}
       />
 
       <ConfirmDialog
         isOpen={!!taskToComplete}
         onClose={() => setTaskToComplete(null)}
         onConfirm={handleConfirmQuickComplete}
-        title="Clôturer définitivement cette opération ?"
+        title="Terminer cette opération ?"
         description={
           taskToComplete
-            ? `L'opération « ${taskToComplete.title} » passera au statut Terminé. En workflow à sens unique, cette clôture est irréversible.`
+            ? `« ${taskToComplete.title} » passera en Terminé et ne pourra plus être modifiée.`
             : undefined
         }
         variant="warning"
-        requireCheckboxLabel="Je confirme la clôture définitive de cette opération."
-        confirmLabel="Clôturer définitivement"
+        requireCheckboxLabel="Je confirme vouloir terminer cette opération."
+        confirmLabel="Terminer"
       />
     </div>
   );

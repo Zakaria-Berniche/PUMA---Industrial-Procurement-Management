@@ -10,12 +10,12 @@ import {
   HealthStatus,
   WorkflowBlock,
   FunctionalBlock,
-  WorkflowTemplate
+  WorkflowTemplate,
+  OperationRecurrence
 } from '../types';
 import {
   Users,
   DollarSign,
-  Info,
   Settings2,
   Zap,
   X,
@@ -28,31 +28,39 @@ import {
   RotateCcw,
   Layers,
   CheckCircle2,
-  ChevronRight,
-  BookCopy,
-  ListChecks
+  ListChecks,
+  Repeat,
+  Copy,
+  SlidersHorizontal,
+  PanelRightOpen,
+  PanelRightClose
 } from 'lucide-react';
-import { format } from 'date-fns';
+import { addDays, format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { useForm, FormProvider, Resolver, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
-import { motion, AnimatePresence } from 'framer-motion';
 
 import { TaskGeneralInfo } from './task-form/TaskGeneralInfo';
 import { TaskOrganization } from './task-form/TaskOrganization';
 import { TaskFinancials } from './task-form/TaskFinancials';
 import { TaskExtraData } from './task-form/TaskExtraData';
+import { RecurrenceConfigPanel } from './operations/RecurrenceConfigPanel';
 import { TemplateLibraryModal } from './TemplateLibraryModal';
+import {
+  cloneWorkflowBlocksFresh,
+  computeOperationDurationDaysClient,
+  formatRecurrenceSummaryFr
+} from '../lib/recurrenceUtils';
 import { getVisibleSites } from '../lib/scope';
-import { computeSequentialStepSchedule } from '../lib/slaUtils';
+import { computeSequentialStepSchedule, formatHoursHuman } from '../lib/slaUtils';
 import {
   computeBudgetConsumption,
   computeSupplierMetrics,
   convertAmountToDZD,
   injectDoaStepsIntoBlocks
 } from '../lib/businessLogic';
-import type { NeedRequest, WorkflowScope } from '../types';
+import type { NeedRequest, WorkflowScope, InputGovernanceConfig } from '../types';
 import {
   normalizeDescription,
   normalizeOperationTitle,
@@ -61,9 +69,10 @@ import {
   validateOperationDescription,
   validateOperationTitle
 } from '../lib/textNormalization';
-import type { InputGovernanceConfig } from '../types';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
+import { SmartDrawer, SmartDrawerGroup } from './ui/SmartDrawer';
+import { CollapsibleSidePane } from './ui/CollapsibleSidePane';
 import { isTopModalLayer, pushModalLayer } from './ui/modalStack';
 
 function buildObjectiveSchema(rawConfig?: Partial<InputGovernanceConfig> | null) {
@@ -90,11 +99,11 @@ function buildObjectiveSchema(rawConfig?: Partial<InputGovernanceConfig> | null)
           });
         }
       }),
-      objectiveType: z.string().min(1, "Le type d'opération est requis"),
-      siteId: z.string().min(1, 'Le site est requis'),
-      department: z.string().min(1, 'Le département est requis'),
-      assigneeId: z.string().min(1, "Le porteur de l'opération est requis"),
-      managerId: z.string().min(1, "Le donneur d'ordre est requis"),
+      objectiveType: z.string().min(1, 'Choisissez un modèle d’opération'),
+      siteId: z.string().min(1, 'Choisissez un site'),
+      department: z.string().min(1, 'Choisissez un service'),
+      assigneeId: z.string().min(1, 'Choisissez un responsable'),
+      managerId: z.string().min(1, 'Choisissez un validateur'),
       delegateId: z.string().optional(),
       observerIds: z.array(z.string()).optional(),
       priority: z.enum(['Faible', 'Normale', 'Haute', 'Urgent']),
@@ -112,7 +121,7 @@ function buildObjectiveSchema(rawConfig?: Partial<InputGovernanceConfig> | null)
       initialComment: z.string().optional()
     })
     .refine((data) => new Date(data.dueDate) >= new Date(data.startDate), {
-      message: "La date d'échéance doit être postérieure ou égale à la date de début",
+      message: 'La date limite doit être après la date de début',
       path: ['dueDate']
     });
 }
@@ -126,16 +135,8 @@ interface NewTaskModalProps {
   defaultDueDate?: string;
   initialTemplateId?: string;
   initialNeedRequest?: NeedRequest | null;
+  initialDuplicateSource?: Objective | null;
 }
-
-const TABS = [
-  { id: 'general', label: 'Informations', icon: Info, color: 'text-emerald-500' },
-  { id: 'organization', label: 'Équipe & Site', icon: Users, color: 'text-blue-500' },
-  { id: 'financials', label: 'Finance', icon: DollarSign, color: 'text-amber-500' },
-  { id: 'extras', label: 'Tags & Champs', icon: Settings2, color: 'text-purple-500' }
-] as const;
-
-type TabId = (typeof TABS)[number]['id'];
 
 const getInitialDates = () => {
   const now = new Date();
@@ -149,18 +150,30 @@ const getInitialDates = () => {
 const generateId = (prefix: string) => `${prefix}${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
 /**
- * Fullscreen Workflow Builder Modal for "Nouvelle opération industrielle".
- * Left studio pane: structured operation parameters with live onBlur validation.
- * Right studio pane: interactive visual Workflow Builder (templates, functional blocks,
- * inline SLA/validation editing, reordering, and live complexity metrics).
+ * Full-width XL Modal for fast & approachable operation creation.
+ * Main pane: Centered 1-screen essential fields + collapsed SmartDrawers for optional settings.
+ * Right pane: Sliding CollapsibleSidePane ("Étapes prévues"), collapsed by default into a right rail,
+ * with on-demand "Personnaliser" editor.
  */
-export function NewTaskModal({
+export function NewTaskModal(props: NewTaskModalProps) {
+  if (!props.isOpen) return null;
+  const instanceKey = [
+    props.initialDuplicateSource?.id || '',
+    props.initialNeedRequest?.id || '',
+    props.initialTemplateId || '',
+    props.defaultDueDate || ''
+  ].join('|');
+  return <NewTaskModalContent key={instanceKey} {...props} />;
+}
+
+function NewTaskModalContent({
   isOpen,
   onClose,
   defaultStatus = 'Nouveau',
   defaultDueDate,
   initialTemplateId,
-  initialNeedRequest = null
+  initialNeedRequest = null,
+  initialDuplicateSource = null
 }: NewTaskModalProps) {
   const {
     users,
@@ -185,10 +198,18 @@ export function NewTaskModal({
     showToast
   } = useStore();
 
-  const [activeTab, setActiveTab] = useState<TabId>('general');
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(initialTemplateId || '');
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(
+    () => initialDuplicateSource?.workflowTemplateId || initialTemplateId || workflowTemplates[0]?.id || ''
+  );
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
-  const [customBlocks, setCustomBlocks] = useState<WorkflowBlock[] | null>(null);
+  const [isStepsPaneOpen, setIsStepsPaneOpen] = useState(false);
+  const [isCustomizingSteps, setIsCustomizingSteps] = useState(false);
+  const [customBlocks, setCustomBlocks] = useState<WorkflowBlock[] | null>(() => {
+    if (initialDuplicateSource?.blocks && initialDuplicateSource.blocks.length > 0) {
+      return cloneWorkflowBlocksFresh(initialDuplicateSource.blocks, new Date().toISOString(), businessRulesConfig);
+    }
+    return null;
+  });
   const [blockPickerOpen, setBlockPickerOpen] = useState(false);
   const [newStepDraft, setNewStepDraft] = useState<Record<string, string>>({});
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -205,33 +226,115 @@ export function NewTaskModal({
   const dates = getInitialDates();
   const objectiveSchema = useMemo(() => buildObjectiveSchema(inputGovernance), [inputGovernance]);
 
-  const methods = useForm<ObjectiveFormValues>({
-    mode: 'onBlur',
-    resolver: zodResolver(objectiveSchema) as unknown as Resolver<ObjectiveFormValues>,
-    defaultValues: {
-      title: '',
-      description: '',
-      objectiveType: 'Achat Standard',
-      siteId: defaultSiteId,
-      department: currentUser?.department || globalRules.departments?.[0] || 'Achat',
+  const initialFormDefaults = useMemo<ObjectiveFormValues>(() => {
+    if (initialDuplicateSource) {
+      const todayStr = new Date().toISOString().split('T')[0];
+      const durDays = computeOperationDurationDaysClient(initialDuplicateSource);
+      const dueStr = format(addDays(new Date(), durDays), 'yyyy-MM-dd');
+      const maxLen = inputGovernance?.titleMaxLength || 120;
+      const cleanBase = initialDuplicateSource.title.replace(/\s*\(Copie(?:\s+\d+)?\)\s*$/i, '').trim();
+      const dupSuffix = ' (Copie)';
+      const dupTitle =
+        cleanBase.length > maxLen - dupSuffix.length
+          ? `${cleanBase.slice(0, maxLen - dupSuffix.length).trimEnd()}${dupSuffix}`
+          : `${cleanBase}${dupSuffix}`;
+
+      return {
+        title: dupTitle,
+        description: initialDuplicateSource.description || '',
+        objectiveType: initialDuplicateSource.type,
+        siteId: allowedSites.some((s) => s.id === initialDuplicateSource.siteId)
+          ? initialDuplicateSource.siteId
+          : defaultSiteId,
+        department: initialDuplicateSource.department,
+        assigneeId: initialDuplicateSource.assigneeId,
+        managerId: initialDuplicateSource.managerId || currentUser?.id || (users || [])[0]?.id || '',
+        delegateId: initialDuplicateSource.delegateId || '',
+        observerIds: initialDuplicateSource.observerIds || [],
+        priority: initialDuplicateSource.priority,
+        startDate: todayStr,
+        dueDate: dueStr,
+        supplierId: initialDuplicateSource.supplierId || '',
+        supplierName: initialDuplicateSource.supplierName || '',
+        quoteNumber: '',
+        initialEstimateAmount:
+          typeof initialDuplicateSource.initialEstimateAmount === 'number'
+            ? String(initialDuplicateSource.initialEstimateAmount)
+            : '',
+        quoteAmount:
+          typeof initialDuplicateSource.quoteAmount === 'number' ? String(initialDuplicateSource.quoteAmount) : '',
+        currency: initialDuplicateSource.currency || globalRules.defaultCurrency || 'DZD',
+        internalReference: '',
+        frameworkContractId: initialDuplicateSource.frameworkContractId || '',
+        budgetCategory: initialDuplicateSource.budgetCategory || 'OPEX',
+        initialComment: initialDuplicateSource.initialComment || ''
+      };
+    }
+
+    const initialTpl =
+      workflowTemplates.find((t) => t.id === initialTemplateId) || workflowTemplates[0] || null;
+    const initialTplHours = initialTpl
+      ? initialTpl.estimatedTotalSlaHours ?? (initialTpl.steps || []).reduce((acc, s) => acc + (s.slaHours || 24), 0)
+      : 168;
+    const computedDueStr =
+      initialNeedRequest?.desiredDate ||
+      defaultDueDate ||
+      format(addDays(new Date(`${dates.start}T12:00:00`), Math.max(1, Math.ceil(initialTplHours / 24))), 'yyyy-MM-dd') ||
+      dates.due;
+
+    return {
+      title: initialNeedRequest?.title || '',
+      description: initialNeedRequest
+        ? initialNeedRequest.description || `Besoin (${initialNeedRequest.quantity} ${initialNeedRequest.unit})`
+        : '',
+      objectiveType: initialTpl?.type || 'Achat Standard',
+      siteId: initialNeedRequest?.siteId || defaultSiteId,
+      department:
+        initialNeedRequest?.department ||
+        (initialTpl?.scope === 'COMEX'
+          ? 'COMEX'
+          : currentUser?.department || globalRules.departments?.[0] || 'Achat'),
       assigneeId: currentUser?.id || (users || [])[0]?.id || '',
       managerId: currentUser?.id || (users || [])[0]?.id || '',
       delegateId: '',
       observerIds: [],
-      priority: 'Normale',
+      priority: initialNeedRequest?.priority || 'Normale',
       startDate: dates.start,
-      dueDate: defaultDueDate || dates.due,
+      dueDate: computedDueStr,
       supplierId: '',
       supplierName: '',
       quoteNumber: '',
-      initialEstimateAmount: '',
-      quoteAmount: '',
+      initialEstimateAmount: initialNeedRequest?.estimatedAmountDZD ? String(initialNeedRequest.estimatedAmountDZD) : '',
+      quoteAmount: initialNeedRequest?.estimatedAmountDZD ? String(initialNeedRequest.estimatedAmountDZD) : '',
       currency: globalRules.defaultCurrency || 'DZD',
-      internalReference: '',
+      internalReference: initialNeedRequest?.reference || '',
       frameworkContractId: '',
       budgetCategory: 'OPEX',
       initialComment: ''
-    }
+    };
+  }, [
+    initialDuplicateSource,
+    initialNeedRequest,
+    initialTemplateId,
+    workflowTemplates,
+    allowedSites,
+    defaultSiteId,
+    currentUser?.id,
+    currentUser?.department,
+    users,
+    globalRules.departments,
+    globalRules.defaultCurrency,
+    inputGovernance?.titleMaxLength,
+    dates.start,
+    dates.due,
+    defaultDueDate
+  ]);
+
+  const methods = useForm<ObjectiveFormValues>({
+    mode: 'onBlur',
+    shouldUnregister: false,
+    resolver: zodResolver(objectiveSchema) as unknown as Resolver<ObjectiveFormValues>,
+    defaultValues: initialFormDefaults
   });
 
   const {
@@ -248,9 +351,31 @@ export function NewTaskModal({
   const watchedCurrency = useWatch({ control, name: 'currency' });
   const watchedDepartment = useWatch({ control, name: 'department' });
   const watchedStartDate = useWatch({ control, name: 'startDate' });
+  const watchedDueDate = useWatch({ control, name: 'dueDate' });
+  const watchedTitle = useWatch({ control, name: 'title' });
+  const watchedSupplierName = useWatch({ control, name: 'supplierName' });
+  const watchedManagerId = useWatch({ control, name: 'managerId' });
+  const watchedObserverIds = (useWatch({ control, name: 'observerIds' }) as string[] | undefined) || [];
+  const watchedInitialComment = useWatch({ control, name: 'initialComment' });
 
-  const [tags, setTags] = useState<string[]>([]);
-  const [customFields, setCustomFields] = useState<{ key: string; value: string }[]>([]);
+  const [tags, setTags] = useState<string[]>(() =>
+    initialDuplicateSource?.tags ? [...initialDuplicateSource.tags] : []
+  );
+  const [customFields, setCustomFields] = useState<{ key: string; value: string }[]>(() =>
+    initialDuplicateSource?.customFields
+      ? Object.entries(initialDuplicateSource.customFields).map(([key, value]) => ({ key, value }))
+      : []
+  );
+  const [recurrence, setRecurrence] = useState<OperationRecurrence | null>(null);
+
+  const computedDurationDays = useMemo(() => {
+    const s = watchedStartDate ? new Date(watchedStartDate).getTime() : NaN;
+    const d = watchedDueDate ? new Date(watchedDueDate).getTime() : NaN;
+    if (Number.isFinite(s) && Number.isFinite(d) && d > s) {
+      return Math.max(1, Math.round((d - s) / 86_400_000));
+    }
+    return 7;
+  }, [watchedStartDate, watchedDueDate]);
 
   const effectiveTemplateId = selectedTemplateId || initialTemplateId || '';
   const selectedTemplate = useMemo(
@@ -259,41 +384,12 @@ export function NewTaskModal({
   );
 
   useEffect(() => {
-    if (!isOpen) return;
-    if (defaultSiteId) setValue('siteId', defaultSiteId);
-    if (defaultDueDate) setValue('dueDate', defaultDueDate);
-    if (initialTemplateId) {
-      const tpl = workflowTemplates.find((t) => t.id === initialTemplateId);
-      if (tpl) {
-        setValue('objectiveType', tpl.type);
-        if (tpl.scope === 'COMEX') setValue('department', 'COMEX');
-        else if (tpl.scope === 'ACHATS LOCAUX') setValue('department', 'Achat');
-        const totalHours =
-          tpl.estimatedTotalSlaHours ?? (tpl.steps || []).reduce((acc, s) => acc + (s.slaHours || 24), 0);
-        if (!defaultDueDate) {
-          const computedDue = new Date(Date.now() + totalHours * 3_600_000);
-          setValue('dueDate', computedDue.toISOString().split('T')[0]);
-        }
-      }
-    }
-    if (initialNeedRequest) {
-      setValue('title', initialNeedRequest.title);
-      setValue('description', initialNeedRequest.description || `Besoin terrain (${initialNeedRequest.quantity} ${initialNeedRequest.unit})`);
-      setValue('siteId', initialNeedRequest.siteId);
-      setValue('department', initialNeedRequest.department);
-      setValue('priority', initialNeedRequest.priority);
-      if (initialNeedRequest.estimatedAmountDZD) {
-        setValue('initialEstimateAmount', String(initialNeedRequest.estimatedAmountDZD));
-        setValue('quoteAmount', String(initialNeedRequest.estimatedAmountDZD));
-      }
-      if (initialNeedRequest.desiredDate) {
-        setValue('dueDate', initialNeedRequest.desiredDate);
-      }
-      setValue('internalReference', initialNeedRequest.reference);
-    }
-  }, [isOpen, defaultSiteId, defaultDueDate, initialTemplateId, initialNeedRequest, workflowTemplates, setValue]);
+    if (!isOpen || initialDuplicateSource) return;
+    if (defaultSiteId && !initialNeedRequest?.siteId) setValue('siteId', defaultSiteId);
+    if (defaultDueDate && !initialNeedRequest?.desiredDate) setValue('dueDate', defaultDueDate);
+  }, [isOpen, defaultSiteId, defaultDueDate, initialNeedRequest, initialDuplicateSource, setValue]);
 
-  // Escape dismissal & basic focus trap inside fullscreen studio modal
+  // Escape dismissal & focus trap
   useEffect(() => {
     if (!isOpen) return;
     const layerId = Symbol('new-task-modal');
@@ -304,16 +400,20 @@ export function NewTaskModal({
       if (e.key === 'Escape') {
         if (templateModalOpen) setTemplateModalOpen(false);
         else if (blockPickerOpen) setBlockPickerOpen(false);
-        else {
+        else if (isStepsPaneOpen && typeof window !== 'undefined' && window.innerWidth < 1280) {
+          setIsStepsPaneOpen(false);
+        } else {
           reset();
           onClose();
         }
         return;
       }
       if (e.key === 'Tab' && dialogRef.current) {
-        const focusable = dialogRef.current.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        );
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => !el.closest('[inert], [aria-hidden="true"]'));
         if (focusable.length === 0) return;
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
@@ -332,9 +432,8 @@ export function NewTaskModal({
       releaseLayer();
       prevActive?.focus?.();
     };
-  }, [isOpen, blockPickerOpen, templateModalOpen, onClose, reset]);
+  }, [isOpen, blockPickerOpen, templateModalOpen, isStepsPaneOpen, onClose, reset]);
 
-  // Auto-computed workflow blocks based on current form inputs, selected template, DoA & business-hours rules
   const autoBlocks = useMemo(() => {
     const parsedAmount = watchedQuoteAmount ? parseFloat(watchedQuoteAmount) : undefined;
     const base = generateDefaultWorkflowBlocks(
@@ -383,7 +482,23 @@ export function NewTaskModal({
     ).blocks;
   }, [customBlocks, autoBlocks, watchedStartDate, businessRulesConfig]);
 
-  const handleCloneTemplate = (tpl: WorkflowTemplate) => {
+  const flatPreviewSteps = useMemo(
+    () =>
+      activeBlocks.flatMap((b) =>
+        b.tasks.map((t) => ({
+          ...t,
+          blockTitle: b.title
+        }))
+      ),
+    [activeBlocks]
+  );
+
+  const handleApplyTemplate = (tpl: WorkflowTemplate | null, announce = false) => {
+    if (!tpl) {
+      setSelectedTemplateId('');
+      setCustomBlocks(null);
+      return;
+    }
     setSelectedTemplateId(tpl.id);
     setCustomBlocks(null);
     setValue('objectiveType', tpl.type);
@@ -400,10 +515,12 @@ export function NewTaskModal({
     if (tpl.code === 'LOC-URG-03' || tpl.code === 'CMX-AIR-08') {
       setValue('priority', 'Urgent');
     }
-    showToast({
-      message: `Modèle ${tpl.code || tpl.name} cloné (${tpl.steps.length} unités · échéances calculées automatiquement)`,
-      type: 'success'
-    });
+    if (announce) {
+      showToast({
+        message: `Modèle « ${tpl.name} » appliqué (${tpl.steps.length} étapes)`,
+        type: 'success'
+      });
+    }
   };
 
   const workflowMetrics = useMemo(() => {
@@ -427,7 +544,8 @@ export function NewTaskModal({
 
   if (!isOpen) return null;
 
-  const ensureEditableBlocks = (): WorkflowBlock[] => (customBlocks ? [...customBlocks] : autoBlocks.map((b) => ({ ...b, tasks: [...b.tasks] })));
+  const ensureEditableBlocks = (): WorkflowBlock[] =>
+    customBlocks ? [...customBlocks] : autoBlocks.map((b) => ({ ...b, tasks: [...b.tasks] }));
 
   const handleAddFunctionalBlock = (fb: FunctionalBlock) => {
     const current = ensureEditableBlocks();
@@ -460,7 +578,9 @@ export function NewTaskModal({
     if (target < 0 || target >= current.length) return;
     const [moved] = current.splice(index, 1);
     current.splice(target, 0, moved);
-    setCustomBlocks(current.map((b, idx) => ({ ...b, order: idx, status: (idx === 0 ? 'Active' : 'Locked') as WorkflowBlock['status'] })));
+    setCustomBlocks(
+      current.map((b, idx) => ({ ...b, order: idx, status: (idx === 0 ? 'Active' : 'Locked') as WorkflowBlock['status'] }))
+    );
   };
 
   const handleDeleteBlock = (blockId: string) => {
@@ -500,7 +620,11 @@ export function NewTaskModal({
     setNewStepDraft((prev) => ({ ...prev, [blockId]: '' }));
   };
 
-  const handleUpdateStep = (blockId: string, stepId: string, patch: { slaHours?: number; isValidationRequired?: boolean; title?: string }) => {
+  const handleUpdateStep = (
+    blockId: string,
+    stepId: string,
+    patch: { slaHours?: number; isValidationRequired?: boolean; title?: string }
+  ) => {
     const next = ensureEditableBlocks().map((b) => {
       if (b.id !== blockId) return b;
       return {
@@ -548,7 +672,6 @@ export function NewTaskModal({
       }
     });
 
-    // Configurable Governance Guards (Supplier KYC + Budget Envelope)
     const parsedQuoteAmount = formData.quoteAmount ? parseFloat(formData.quoteAmount) : undefined;
     const parsedEstimateAmount = formData.initialEstimateAmount ? parseFloat(formData.initialEstimateAmount) : undefined;
     const selectedSup = formData.supplierId ? suppliers.find((s) => s.id === formData.supplierId) : undefined;
@@ -556,7 +679,7 @@ export function NewTaskModal({
     if (supplierGovernanceConfig.suppliersModuleEnabled && selectedSup) {
       if (supplierGovernanceConfig.enforceApprovedSupplier && selectedSup.status !== 'Agréé') {
         showToast({
-          message: `Blocage gouvernance : le fournisseur « ${selectedSup.name} » n’a pas le statut Agréé (${selectedSup.status}).`,
+          message: `Le fournisseur « ${selectedSup.name} » doit être au statut Agréé (actuellement : ${selectedSup.status}).`,
           type: 'error'
         });
         return;
@@ -565,7 +688,7 @@ export function NewTaskModal({
         const metrics = computeSupplierMetrics(selectedSup, objectives, supplierGovernanceConfig, comexConfig);
         if (metrics.expiredKycDocs.length > 0) {
           showToast({
-            message: `Blocage KYC : pièces expirées pour « ${selectedSup.name} » (${metrics.expiredKycDocs.join(', ')}).`,
+            message: `Documents fournisseur expirés pour « ${selectedSup.name} » (${metrics.expiredKycDocs.join(', ')}).`,
             type: 'error'
           });
           return;
@@ -588,7 +711,7 @@ export function NewTaskModal({
         const amtDZD = convertAmountToDZD(parsedQuoteAmount, formData.currency, comexConfig);
         if (stats.availableDZD - amtDZD < 0) {
           showToast({
-            message: `Blocage budgétaire : le montant dépasse l’enveloppe ${env.department} (${env.category}) disponible (${stats.availableDZD.toLocaleString('fr-FR')} DZD).`,
+            message: `Budget insuffisant pour ${env.department} (${stats.availableDZD.toLocaleString('fr-FR')} DZD disponibles).`,
             type: 'error'
           });
           return;
@@ -636,10 +759,28 @@ export function NewTaskModal({
       tags: normalizedTags.length > 0 ? normalizedTags : undefined,
       initialComment: normalizedInitialComment,
       customFields: customFieldsRecord,
+      parentObjectiveId: initialDuplicateSource?.id,
       comments: [],
-      auditLog: [],
+      auditLog: initialDuplicateSource
+        ? [
+            {
+              id: generateId('log_dup_'),
+              timestamp: new Date().toISOString(),
+              userId: currentUser?.id || 'system',
+              userName: currentUser?.name || 'Système',
+              action: 'DUPLICATION',
+              details: `Copiée depuis « ${initialDuplicateSource.title} »`
+            }
+          ]
+        : [],
       attachments: [],
-      dependencies: []
+      dependencies: [],
+      recurrence: recurrence
+        ? {
+            ...recurrence,
+            durationDays: recurrence.durationDays || computedDurationDays
+          }
+        : undefined
     };
 
     const createdOk = await addObjective(newObjective);
@@ -651,7 +792,9 @@ export function NewTaskModal({
       });
     }
     showToast({
-      message: `Opération « ${normalizedTitle} » lancée (${workflowMetrics.stepCount} étapes · ${workflowMetrics.totalSla}h SLA)`,
+      message: recurrence?.isActive
+        ? `Opération « ${normalizedTitle} » créée (${formatRecurrenceSummaryFr(recurrence)})`
+        : `Opération « ${normalizedTitle} » créée`,
       type: 'success',
       undoLabel: 'Annuler',
       durationMs: (globalRules.undoDurationSec ?? 6.5) * 1000,
@@ -664,489 +807,564 @@ export function NewTaskModal({
     setCustomFields([]);
     setCustomBlocks(null);
     setSelectedTemplateId('');
+    setRecurrence(null);
+    setIsCustomizingSteps(false);
+    setIsStepsPaneOpen(false);
     onClose();
-  };
-
-  const hasTabError = (tabId: TabId) => {
-    if (tabId === 'general') return !!(errors.title || errors.description || errors.objectiveType || errors.startDate || errors.dueDate);
-    if (tabId === 'organization') return !!(errors.siteId || errors.department || errors.assigneeId || errors.managerId);
-    return false;
   };
 
   const handleClose = () => {
     reset();
     setCustomBlocks(null);
+    setRecurrence(null);
+    setIsCustomizingSteps(false);
+    setIsStepsPaneOpen(false);
     onClose();
   };
+
+  const managerName = users.find((u) => u.id === watchedManagerId)?.name || 'Non défini';
+  const hasFinancialData = Boolean(watchedSupplierName || watchedQuoteAmount);
+  const financialSummary = hasFinancialData
+    ? [
+        watchedSupplierName,
+        watchedQuoteAmount ? `${Number(watchedQuoteAmount).toLocaleString('fr-FR')} ${watchedCurrency}` : null
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : 'Optionnel';
+  const orgSummary = [
+    watchedDepartment,
+    `Validateur : ${managerName}`,
+    watchedObserverIds.length > 0 ? `${watchedObserverIds.length} en copie` : null
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const extrasSummary =
+    tags.length > 0 || customFields.length > 0 || watchedInitialComment
+      ? [
+          tags.length > 0 ? `${tags.length} mot${tags.length > 1 ? 's' : ''}-clé${tags.length > 1 ? 's' : ''}` : null,
+          watchedInitialComment ? 'Note ajoutée' : null,
+          customFields.length > 0 ? `${customFields.length} champ${customFields.length > 1 ? 's' : ''}` : null
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : 'Optionnel';
+
+  const formattedDueFooter =
+    watchedDueDate && !Number.isNaN(new Date(watchedDueDate).getTime())
+      ? format(new Date(watchedDueDate), 'dd MMM yyyy', { locale: fr })
+      : '';
 
   const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Nouvelle opération industrielle — Workflow Builder"
+      aria-label="Nouvelle opération"
       onClick={(e) => {
         if (e.target === e.currentTarget && !templateModalOpen) {
           handleClose();
         }
       }}
-      className="liquid-scrim fixed inset-0 z-[70] flex items-center justify-center px-5 pb-4 pt-14 backdrop-blur-md animate-in fade-in duration-150"
+      className="liquid-scrim fixed inset-0 z-[70] flex items-end justify-center px-0 pb-0 pt-14 backdrop-blur-md animate-in fade-in duration-150"
     >
       <div
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
-        className="liquid-modal flex h-full max-h-[92vh] w-[95vw] max-w-7xl flex-col overflow-hidden rounded-2xl animate-in zoom-in-98 duration-150"
+        className="liquid-modal flex h-full w-screen max-w-[100vw] flex-col overflow-hidden rounded-t-2xl animate-in zoom-in-98 duration-150"
       >
-        {/* Sticky Top Studio Bar */}
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--surface-hairline)] bg-[var(--surface-glass-strong)] px-5 py-3">
-          <div className="flex min-w-0 items-center gap-3.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/14 text-emerald-600">
-              <Zap className="h-5 w-5" aria-hidden="true" />
+        {/* Minimal Fixed Header */}
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--surface-hairline)] bg-[var(--surface-glass-strong)] px-5 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/14 text-emerald-600">
+              {initialDuplicateSource ? (
+                <Copy className="h-4.5 w-4.5" aria-hidden="true" />
+              ) : (
+                <Zap className="h-4.5 w-4.5" aria-hidden="true" />
+              )}
             </div>
-            <div className="min-w-0">
-              <h2 className="truncate text-lg font-semibold tracking-tight text-slate-50">
-                Nouvelle opération industrielle
-              </h2>
-              <p className="truncate text-xs text-slate-400">
-                Configurez la fiche à gauche et ajustez librement les blocs du workflow en temps réel à droite
-              </p>
-            </div>
+            <h2 className="truncate text-lg font-semibold tracking-tight text-[var(--foreground)]">
+              {initialDuplicateSource ? 'Dupliquer l’opération' : 'Nouvelle opération'}
+            </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Live Workflow Telemetry */}
-            <div className="liquid-surface hidden items-center gap-3 rounded-xl px-3.5 py-2 text-xs tabular-nums xl:flex">
-              <span className="flex items-center gap-1.5 text-slate-300">
-                <Layers className="h-3.5 w-3.5 text-blue-500" aria-hidden="true" />
-                <strong>{workflowMetrics.blockCount}</strong> blocs
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setIsStepsPaneOpen((v) => !v)}
+              aria-expanded={isStepsPaneOpen}
+              data-testid="new-task-steps-header-toggle"
+              title={isStepsPaneOpen ? 'Replier les étapes prévues' : 'Afficher les étapes prévues'}
+              className={`hidden h-9 cursor-pointer items-center gap-2 rounded-xl border px-3 text-xs font-medium tabular-nums transition-colors sm:inline-flex ${
+                isStepsPaneOpen
+                  ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700'
+                  : 'border-[var(--surface-hairline-strong)] bg-[var(--surface-subtle)] text-slate-300 hover:bg-[var(--surface-glass-strong)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              {isStepsPaneOpen ? (
+                <PanelRightClose className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <PanelRightOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {workflowMetrics.stepCount} étapes · ~{formatHoursHuman(workflowMetrics.totalSla)}
               </span>
-              <span className="h-3.5 w-px bg-[var(--surface-hairline)]" />
-              <span className="flex items-center gap-1.5 text-slate-300">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
-                <strong>{workflowMetrics.stepCount}</strong> étapes
-              </span>
-              <span className="h-3.5 w-px bg-[var(--surface-hairline)]" />
-              <span className="flex items-center gap-1.5 text-slate-300">
-                <Clock className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
-                <strong>{workflowMetrics.totalSla}h</strong> SLA
-              </span>
-              <Badge
-                variant={
-                  workflowMetrics.complexity === 'Simple'
-                    ? 'success'
-                    : workflowMetrics.complexity === 'Moyen'
-                      ? 'warning'
-                      : 'destructive'
-                }
-              >
-                {workflowMetrics.complexity}
-              </Badge>
-            </div>
-
+              {customBlocks && <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />}
+            </button>
             <button
               type="button"
               onClick={handleClose}
               aria-label="Fermer (Échap)"
               title="Fermer (Échap)"
-              className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-slate-50"
+              className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)]"
             >
               <X className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
         </header>
 
-        {/* Fullscreen 2-Pane Workflow Builder Workspace */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-[var(--surface-hairline)] overflow-hidden lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-          {/* LEFT PANE: Structured Operation Parameters */}
-          <section className="flex min-h-0 flex-col lg:col-span-5">
-            <div className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-5 py-2.5">
-              {TABS.map((tab) => {
-                const Icon = tab.icon;
-                const isActive = activeTab === tab.id;
-                const hasError = hasTabError(tab.id);
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`flex min-h-[38px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-medium transition-colors ${
-                      isActive
-                        ? 'bg-[var(--surface-glass-strong)] text-slate-50 shadow-sm'
-                        : 'text-slate-400 hover:bg-[var(--surface-glass)] hover:text-slate-100'
-                    }`}
-                  >
-                    <Icon className={`h-4 w-4 ${isActive ? tab.color : 'text-slate-400'}`} aria-hidden="true" />
-                    <span>{tab.label}</span>
-                    {hasError && <span className="h-2 w-2 rounded-full bg-red-500" aria-label="Erreur dans cet onglet" />}
-                  </button>
-                );
-              })}
-            </div>
+        {/* Full-Width Workspace: Centered Form + Collapsible Sliding Right Pane ("Étapes prévues") */}
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+          {/* MAIN PANE: Essential fields + Optional collapsed SmartDrawers */}
+          <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="flex-1 overflow-y-auto px-6 py-6 custom-scrollbar sm:px-8">
+              <div
+                className={`mx-auto w-full transition-[max-width] duration-200 ${
+                  isStepsPaneOpen ? 'max-w-4xl' : 'max-w-5xl'
+                }`}
+              >
+                <FormProvider {...methods}>
+                  <form id="new-objective-form" onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+                    <TaskGeneralInfo
+                      sites={allowedSites}
+                      users={users}
+                      selectedTemplateId={effectiveTemplateId}
+                      onSelectTemplate={(tpl) => handleApplyTemplate(tpl, false)}
+                      onOpenTemplateLibrary={() => setTemplateModalOpen(true)}
+                      onNavigateToDuplicate={handleClose}
+                    />
 
-            <div className="flex-1 overflow-y-auto p-6 custom-scrollbar">
-              <FormProvider {...methods}>
-                <form id="new-objective-form" onSubmit={handleSubmit(onSubmit)}>
-                  <AnimatePresence mode="wait">
-                    <motion.div
-                      key={activeTab}
-                      initial={{ opacity: 0, x: 6 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={{ opacity: 0, x: -6 }}
-                      transition={{ duration: 0.14 }}
-                    >
-                      {activeTab === 'general' && <TaskGeneralInfo onNavigateToDuplicate={handleClose} />}
-                      {activeTab === 'organization' && (
-                        <TaskOrganization sites={allowedSites} users={users} workflowTemplates={workflowTemplates} />
-                      )}
-                      {activeTab === 'financials' && <TaskFinancials />}
-                      {activeTab === 'extras' && (
-                        <TaskExtraData
-                          tags={tags}
-                          setTags={setTags}
-                          customFields={customFields}
-                          setCustomFields={setCustomFields}
-                        />
-                      )}
-                    </motion.div>
-                  </AnimatePresence>
-                </form>
-              </FormProvider>
+                    {/* Optional settings collapsed as State-Driven SmartDrawers */}
+                    <div className="space-y-2 border-t border-[var(--surface-hairline)] pt-4">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Options complémentaires
+                      </p>
+                      <SmartDrawerGroup className="space-y-2">
+                        <SmartDrawer
+                          id="new-financials"
+                          title="Fournisseur & Budget"
+                          icon={<DollarSign className="h-3.5 w-3.5" />}
+                          hasChange={hasFinancialData}
+                          lastStep={financialSummary}
+                          bodyClassName="p-4"
+                        >
+                          <TaskFinancials />
+                        </SmartDrawer>
+
+                        <SmartDrawer
+                          id="new-organization"
+                          title="Validateur, service & copies"
+                          icon={<Users className="h-3.5 w-3.5" />}
+                          hasAlert={Boolean(errors.department || errors.managerId || errors.startDate)}
+                          alertLabel="À vérifier"
+                          hasChange={watchedObserverIds.length > 0}
+                          lastStep={orgSummary}
+                          bodyClassName="p-4"
+                        >
+                          <TaskOrganization users={users} />
+                        </SmartDrawer>
+
+                        <SmartDrawer
+                          id="new-automation"
+                          title="Répétition automatique"
+                          icon={<Repeat className="h-3.5 w-3.5" />}
+                          hasChange={Boolean(recurrence?.isActive)}
+                          lastStep={recurrence?.isActive ? formatRecurrenceSummaryFr(recurrence) : 'Aucune répétition'}
+                          testId="new-task-automation-drawer"
+                          bodyClassName="p-4"
+                        >
+                          <RecurrenceConfigPanel
+                            value={recurrence}
+                            onChange={setRecurrence}
+                            operationTitle={watchedTitle || ''}
+                            defaultDurationDays={computedDurationDays}
+                            compact
+                          />
+                        </SmartDrawer>
+
+                        <SmartDrawer
+                          id="new-extras"
+                          title="Mots-clés & Notes"
+                          icon={<Settings2 className="h-3.5 w-3.5" />}
+                          hasChange={tags.length > 0 || customFields.length > 0 || Boolean(watchedInitialComment)}
+                          lastStep={extrasSummary}
+                          bodyClassName="p-4"
+                        >
+                          <TaskExtraData
+                            tags={tags}
+                            setTags={setTags}
+                            customFields={customFields}
+                            setCustomFields={setCustomFields}
+                          />
+                        </SmartDrawer>
+                      </SmartDrawerGroup>
+                    </div>
+                  </form>
+                </FormProvider>
+              </div>
             </div>
           </section>
 
-          {/* RIGHT PANE: Interactive Live Workflow Builder Canvas */}
-          <section className="flex min-h-0 flex-col bg-[var(--surface-subtle)]/40 lg:col-span-7">
-            {/* Builder Toolbar */}
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-[var(--surface-hairline)] bg-[var(--surface-glass)] px-5 py-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Pipeline de workflow
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setTemplateModalOpen(true)}
-                  className="h-9"
-                >
-                  <BookCopy className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                  {selectedTemplate ? (
-                    <span>
-                      Modèle : <strong>{selectedTemplate.code || selectedTemplate.name}</strong>
-                    </span>
-                  ) : (
-                    <span>Nouveau depuis un modèle ({workflowTemplates.length})</span>
+          {/* RIGHT PANE: Sliding Collapsible Steps Preview (Collapsed by default, Customizable on demand) */}
+          <CollapsibleSidePane
+            isOpen={isStepsPaneOpen}
+            onOpenChange={(next) => {
+              setIsStepsPaneOpen(next);
+              if (!next) setBlockPickerOpen(false);
+            }}
+            title="Étapes prévues"
+            ariaLabel="Étapes prévues de l’opération"
+            badgeCount={workflowMetrics.stepCount}
+            collapsedMeta={`~${formatHoursHuman(workflowMetrics.totalSla)}`}
+            railIndicatorTone={customBlocks ? 'amber' : null}
+            expandedWidthClassName="xl:w-[480px] 2xl:w-[560px]"
+            paneClassName="bg-[var(--surface-subtle)]/40"
+            bodyClassName="p-5"
+            testId="new-task-steps-pane"
+            headerContent={
+              <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-[var(--foreground)]">Étapes prévues</span>
+                  <span className="rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 text-[11px] font-medium text-slate-300 tabular-nums">
+                    {workflowMetrics.stepCount}
+                  </span>
+                  {customBlocks && (
+                    <Badge variant="warning" className="text-[10px]">
+                      Personnalisé
+                    </Badge>
                   )}
-                </Button>
-                {selectedTemplate && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedTemplateId('');
-                      setCustomBlocks(null);
-                    }}
-                    title="Revenir au moteur automatique"
-                    className="cursor-pointer rounded-lg px-2 py-1 text-[11px] font-medium text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-100"
-                  >
-                    Mode auto
-                  </button>
-                )}
-                {customBlocks && (
-                  <Badge variant="warning" className="text-[10px]">
-                    Personnalisé
-                  </Badge>
-                )}
-              </div>
+                </div>
 
-              <div className="flex items-center gap-2">
-                {customBlocks && (
+                <div className="flex items-center gap-1.5">
+                  {customBlocks && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 px-2 text-xs"
+                      onClick={() => setCustomBlocks(null)}
+                      title="Revenir aux étapes du modèle"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      Réinitialiser
+                    </Button>
+                  )}
+                  {isCustomizingSteps && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 px-2.5 text-xs"
+                      onClick={() => setBlockPickerOpen((o) => !o)}
+                    >
+                      <Plus className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+                      Ajouter un groupe
+                    </Button>
+                  )}
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant={isCustomizingSteps ? 'default' : 'outline'}
                     size="sm"
-                    onClick={() => setCustomBlocks(null)}
-                    title="Revenir au pipeline généré automatiquement"
+                    className="h-8 px-2.5 text-xs"
+                    onClick={() => {
+                      setIsCustomizingSteps((v) => !v);
+                      setBlockPickerOpen(false);
+                    }}
                   >
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                    Auto
+                    <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                    {isCustomizingSteps ? 'Terminer l’édition' : 'Personnaliser'}
                   </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setBlockPickerOpen((o) => !o)}
-                >
-                  <Plus className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
-                  Ajouter un bloc
-                </Button>
-              </div>
-            </div>
-
-            {/* Functional Blocks Picker Panel */}
-            {blockPickerOpen && (
-              <div className="shrink-0 border-b border-[var(--surface-hairline)] bg-[var(--surface-glass-strong)] p-4 animate-in fade-in duration-150">
-                <div className="mb-2.5 flex items-center justify-between">
-                  <p className="text-xs font-semibold text-slate-100">
-                    Bibliothèque de blocs fonctionnels (cliquez pour ajouter à la séquence)
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setBlockPickerOpen(false)}
-                    aria-label="Fermer la bibliothèque de blocs"
-                    className="rounded-lg p-1 text-slate-400 hover:text-slate-100"
-                  >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                  </button>
                 </div>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
-                  {functionalBlocks.map((fb) => (
+              </div>
+            }
+            subHeader={
+              isCustomizingSteps && blockPickerOpen ? (
+                <div className="shrink-0 border-b border-[var(--surface-hairline)] bg-[var(--surface-glass-strong)] p-4 animate-in fade-in duration-150">
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <p className="text-xs font-semibold text-[var(--foreground)]">Choisir un groupe d’étapes à ajouter</p>
                     <button
-                      key={fb.id}
                       type="button"
-                      onClick={() => handleAddFunctionalBlock(fb)}
-                      className="liquid-surface flex cursor-pointer flex-col items-start rounded-xl p-2.5 text-left transition-colors hover:border-emerald-500/40"
+                      onClick={() => setBlockPickerOpen(false)}
+                      aria-label="Fermer"
+                      className="cursor-pointer rounded-lg p-1 text-slate-400 hover:text-[var(--foreground)]"
                     >
-                      <span className="text-xs font-semibold text-slate-50">{fb.name}</span>
-                      <span className="mt-0.5 text-[11px] text-slate-400 tabular-nums">
-                        {fb.defaultTasks.length} étapes · {fb.suggestedSlaHours}h
-                      </span>
+                      <X className="h-4 w-4" aria-hidden="true" />
                     </button>
-                  ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {functionalBlocks.map((fb) => (
+                      <button
+                        key={fb.id}
+                        type="button"
+                        onClick={() => handleAddFunctionalBlock(fb)}
+                        className="liquid-surface flex cursor-pointer flex-col items-start rounded-xl p-2.5 text-left transition-colors hover:border-emerald-500/40"
+                      >
+                        <span className="text-xs font-semibold text-[var(--foreground)]">{fb.name}</span>
+                        <span className="mt-0.5 text-[11px] text-slate-400 tabular-nums">
+                          {fb.defaultTasks.length} étape{fb.defaultTasks.length > 1 ? 's' : ''} · {formatHoursHuman(fb.suggestedSlaHours)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
-
-            {/* Interactive Flow Canvas */}
-            <div className="flex-1 overflow-y-auto p-5 custom-scrollbar">
-              {activeBlocks.length === 0 ? (
-                <div className="flex h-full flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--surface-hairline-strong)] p-10 text-center">
-                  <Layers className="mb-3 h-8 w-8 text-slate-400" aria-hidden="true" />
-                  <p className="text-sm font-medium text-slate-200">Aucun bloc dans ce workflow</p>
+              ) : undefined
+            }
+          >
+            {flatPreviewSteps.length === 0 ? (
+                <div className="flex h-full flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--surface-hairline-strong)] p-8 text-center">
+                  <Layers className="mb-2.5 h-7 w-7 text-slate-400" aria-hidden="true" />
+                  <p className="text-sm font-medium text-[var(--foreground)]">Aucune étape prévue</p>
                   <p className="mt-1 text-xs text-slate-400">
-                    Ajoutez un bloc fonctionnel ou réinitialisez le moteur automatique.
+                    Choisissez un modèle à gauche ou cliquez sur « Personnaliser ».
                   </p>
                 </div>
+              ) : !isCustomizingSteps ? (
+                /* SIMPLE MODE: Scannable numbered list */
+                <ol className="space-y-2">
+                  {flatPreviewSteps.map((step, idx) => (
+                    <li
+                      key={step.id}
+                      className="liquid-glass flex items-start gap-3 rounded-xl px-3.5 py-2.5"
+                    >
+                      <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500/14 text-xs font-bold text-emerald-700 tabular-nums">
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-sm font-medium text-[var(--foreground)]">{step.title}</p>
+                          <span className="shrink-0 text-xs font-medium text-slate-400 tabular-nums">
+                            {formatHoursHuman(step.slaHours || 24)}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                          {step.serviceRole && (
+                            <span className="rounded bg-blue-500/10 px-1.5 py-0.25 font-medium text-blue-700">
+                              {step.serviceRole}
+                            </span>
+                          )}
+                          {step.isValidationRequired && (
+                            <span className="inline-flex items-center gap-1 rounded bg-amber-500/12 px-1.5 py-0.25 font-medium text-amber-700">
+                              <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                              Validation requise
+                            </span>
+                          )}
+                          {(step.microSteps?.length || 0) > 0 && (
+                            <span className="inline-flex items-center gap-1 tabular-nums">
+                              <ListChecks className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                              {step.microSteps.length} point{step.microSteps.length > 1 ? 's' : ''} à vérifier
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
               ) : (
+                /* CUSTOMIZE MODE: Full interactive block & step editor */
                 <div className="space-y-3">
                   {activeBlocks.map((block, bIdx) => {
                     const blockSla = block.tasks.reduce((s, t) => s + (t.slaHours || 0), 0);
                     return (
-                      <div key={block.id} className="space-y-2">
-                        <div className="liquid-glass rounded-2xl p-4">
-                          {/* Block Header */}
-                          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--surface-hairline)] pb-2.5">
-                            <div className="flex items-center gap-2.5">
-                              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-bold text-emerald-600 tabular-nums">
-                                {bIdx + 1}
-                              </span>
-                              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-50">
-                                {block.title}
-                              </h3>
-                              <Badge variant="secondary" className="text-[10px]">
-                                {block.type}
-                              </Badge>
-                              <span className="text-[11px] text-slate-400 tabular-nums">{blockSla}h SLA</span>
-                            </div>
-
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={bIdx === 0}
-                                onClick={() => handleMoveBlock(bIdx, -1)}
-                                aria-label={`Monter le bloc ${block.title}`}
-                                title="Monter"
-                                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50 disabled:opacity-30"
-                              >
-                                <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={bIdx === activeBlocks.length - 1}
-                                onClick={() => handleMoveBlock(bIdx, 1)}
-                                aria-label={`Descendre le bloc ${block.title}`}
-                                title="Descendre"
-                                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-slate-50 disabled:opacity-30"
-                              >
-                                <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteBlock(block.id)}
-                                aria-label={`Supprimer le bloc ${block.title}`}
-                                title="Supprimer ce bloc"
-                                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-red-500/12 hover:text-red-500"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                            </div>
+                      <div key={block.id} className="liquid-glass rounded-2xl p-4">
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--surface-hairline)] pb-2.5">
+                          <div className="flex items-center gap-2">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-bold text-emerald-600 tabular-nums">
+                              {bIdx + 1}
+                            </span>
+                            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--foreground)]">
+                              {block.title}
+                            </h3>
+                            <span className="text-[11px] text-slate-400 tabular-nums">
+                              ~{formatHoursHuman(blockSla)}
+                            </span>
                           </div>
 
-                          {/* Steps inside block */}
-                          <div className="space-y-2">
-                            {block.tasks.map((step) => (
-                              <div
-                                key={step.id}
-                                className="liquid-surface flex flex-col gap-1.5 rounded-xl px-3 py-2.5"
-                              >
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <input
-                                    type="text"
-                                    value={step.title}
-                                    aria-label={`Titre de l'étape ${step.title}`}
-                                    onChange={(e) => handleUpdateStep(block.id, step.id, { title: e.target.value })}
-                                    onBlur={(e) => {
-                                      const normalized = normalizeShortText(e.target.value, inputGovernance, {
-                                        stripTrailingPeriod: true,
-                                        filterSpecialChars: false
-                                      });
-                                      if (normalized.changed && normalized.value) {
-                                        handleUpdateStep(block.id, step.id, { title: normalized.value });
-                                      }
-                                    }}
-                                    className="min-w-[160px] flex-1 bg-transparent text-xs font-medium text-slate-100 focus:outline-none"
-                                  />
-                                  <div className="flex items-center gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleUpdateStep(block.id, step.id, {
-                                          isValidationRequired: !step.isValidationRequired
-                                        })
-                                      }
-                                      title="Validation hiérarchique obligatoire"
-                                      className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors ${
-                                        step.isValidationRequired
-                                          ? 'bg-amber-500/15 text-amber-600'
-                                          : 'bg-[var(--surface-subtle)] text-slate-400 hover:text-slate-200'
-                                      }`}
-                                    >
-                                      <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                                      {step.isValidationRequired ? 'Validation' : 'Standard'}
-                                    </button>
-
-                                    <div className="flex items-center gap-1 rounded-lg border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-2 py-0.5">
-                                      <Clock className="h-3 w-3 text-slate-400" aria-hidden="true" />
-                                      <input
-                                        type="number"
-                                        min={0}
-                                        max={9999}
-                                        aria-label={`SLA en heures pour ${step.title}`}
-                                        value={step.slaHours ?? 24}
-                                        onChange={(e) =>
-                                          handleUpdateStep(block.id, step.id, {
-                                            slaHours: Math.max(0, parseInt(e.target.value, 10) || 0)
-                                          })
-                                        }
-                                        className="w-11 bg-transparent text-right text-xs font-semibold text-slate-100 tabular-nums focus:outline-none"
-                                      />
-                                      <span className="text-[10px] text-slate-400">h</span>
-                                    </div>
-
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteStep(block.id, step.id)}
-                                      aria-label={`Retirer l'étape ${step.title}`}
-                                      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-red-500/12 hover:text-red-500"
-                                    >
-                                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                                    </button>
-                                  </div>
-                                </div>
-
-                                {(step.serviceRole || step.customType || (step.microSteps?.length || 0) > 0 || step.dueDate) && (
-                                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      {step.serviceRole && (
-                                        <span className="rounded bg-blue-500/10 px-1.5 py-0.5 font-medium text-blue-700">
-                                          {step.serviceRole}
-                                        </span>
-                                      )}
-                                      {step.customType && (
-                                        <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5">
-                                          {step.customType}
-                                        </span>
-                                      )}
-                                      {(step.microSteps?.length || 0) > 0 && (
-                                        <span className="inline-flex items-center gap-1 tabular-nums">
-                                          <ListChecks className="h-3 w-3 text-emerald-600" aria-hidden="true" />
-                                          {step.microSteps.length} micro-étapes
-                                        </span>
-                                      )}
-                                    </div>
-                                    {step.dueDate && (
-                                      <span className="tabular-nums text-slate-400">
-                                        Éch. {format(new Date(step.dueDate), 'dd MMM · HH:mm', { locale: fr })}
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            ))}
-
-                            {/* Inline quick add step inside block */}
-                            <div className="flex items-center gap-2 pt-1">
-                              <input
-                                type="text"
-                                value={newStepDraft[block.id] || ''}
-                                onChange={(e) =>
-                                  setNewStepDraft((prev) => ({ ...prev, [block.id]: e.target.value }))
-                                }
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    handleAddStepToBlock(block.id);
-                                  }
-                                }}
-                                placeholder="+ Ajouter une étape dans ce bloc (Entrée)…"
-                                className="liquid-input h-8 flex-1 rounded-lg px-3 text-xs placeholder:text-slate-400"
-                              />
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-8 px-2.5 text-xs"
-                                onClick={() => handleAddStepToBlock(block.id)}
-                              >
-                                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                                Ajouter
-                              </Button>
-                            </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={bIdx === 0}
+                              onClick={() => handleMoveBlock(bIdx, -1)}
+                              aria-label={`Monter ${block.title}`}
+                              title="Monter"
+                              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] disabled:opacity-30"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={bIdx === activeBlocks.length - 1}
+                              onClick={() => handleMoveBlock(bIdx, 1)}
+                              aria-label={`Descendre ${block.title}`}
+                              title="Descendre"
+                              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] disabled:opacity-30"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteBlock(block.id)}
+                              aria-label={`Supprimer ${block.title}`}
+                              title="Supprimer ce groupe"
+                              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-red-500/12 hover:text-red-500"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
                           </div>
                         </div>
 
-                        {/* Flow Connector */}
-                        {bIdx < activeBlocks.length - 1 && (
-                          <div className="flex justify-center" aria-hidden="true">
-                            <ChevronRight className="h-4 w-4 rotate-90 text-slate-500" />
+                        <div className="space-y-2">
+                          {block.tasks.map((step) => (
+                            <div
+                              key={step.id}
+                              className="liquid-surface flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2"
+                            >
+                              <input
+                                type="text"
+                                value={step.title}
+                                aria-label={`Titre de l'étape ${step.title}`}
+                                onChange={(e) => handleUpdateStep(block.id, step.id, { title: e.target.value })}
+                                onBlur={(e) => {
+                                  const normalized = normalizeShortText(e.target.value, inputGovernance, {
+                                    stripTrailingPeriod: true,
+                                    filterSpecialChars: false
+                                  });
+                                  if (normalized.changed && normalized.value) {
+                                    handleUpdateStep(block.id, step.id, { title: normalized.value });
+                                  }
+                                }}
+                                className="min-w-[140px] flex-1 bg-transparent text-xs font-medium text-[var(--foreground)] focus:outline-none"
+                              />
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateStep(block.id, step.id, {
+                                      isValidationRequired: !step.isValidationRequired
+                                    })
+                                  }
+                                  title="Validation obligatoire par un responsable"
+                                  className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors ${
+                                    step.isValidationRequired
+                                      ? 'bg-amber-500/15 text-amber-700'
+                                      : 'bg-[var(--surface-subtle)] text-slate-400 hover:text-[var(--foreground)]'
+                                  }`}
+                                >
+                                  <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                                  {step.isValidationRequired ? 'Validation' : 'Simple'}
+                                </button>
+
+                                <div className="flex items-center gap-1 rounded-lg border border-[var(--surface-hairline)] bg-[var(--surface-subtle)] px-2 py-0.5">
+                                  <Clock className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={9999}
+                                    aria-label={`Durée en heures pour ${step.title}`}
+                                    value={step.slaHours ?? 24}
+                                    onChange={(e) =>
+                                      handleUpdateStep(block.id, step.id, {
+                                        slaHours: Math.max(0, parseInt(e.target.value, 10) || 0)
+                                      })
+                                    }
+                                    className="w-10 bg-transparent text-right text-xs font-semibold text-[var(--foreground)] tabular-nums focus:outline-none"
+                                  />
+                                  <span className="text-[10px] text-slate-400">h</span>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteStep(block.id, step.id)}
+                                  aria-label={`Retirer l'étape ${step.title}`}
+                                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-red-500/12 hover:text-red-500"
+                                >
+                                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+
+                          <div className="flex items-center gap-2 pt-1">
+                            <input
+                              type="text"
+                              value={newStepDraft[block.id] || ''}
+                              onChange={(e) =>
+                                setNewStepDraft((prev) => ({ ...prev, [block.id]: e.target.value }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleAddStepToBlock(block.id);
+                                }
+                              }}
+                              placeholder="+ Ajouter une étape…"
+                              className="liquid-input h-8 flex-1 rounded-lg px-3 text-xs placeholder:text-slate-400"
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-8 px-2.5 text-xs"
+                              onClick={() => handleAddStepToBlock(block.id)}
+                            >
+                              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                              Ajouter
+                            </Button>
                           </div>
-                        )}
+                        </div>
                       </div>
                     );
                   })}
                 </div>
               )}
-            </div>
-          </section>
+          </CollapsibleSidePane>
         </div>
 
         {/* Sticky Footer */}
         <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[var(--surface-hairline)] bg-[var(--surface-glass-strong)] px-5 py-3">
-          <div className="flex items-center gap-3 text-xs text-slate-400 tabular-nums">
-            <span>
-              <strong className="font-semibold text-slate-100">{workflowMetrics.stepCount}</strong> étapes configurées
-            </span>
-            <span className="h-3.5 w-px bg-[var(--surface-hairline-strong)]" aria-hidden="true" />
-            <span>
-              SLA total : <strong className="font-semibold text-slate-100">{workflowMetrics.totalSla}h</strong>
-            </span>
+          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 tabular-nums">
+            <button
+              type="button"
+              onClick={() => setIsStepsPaneOpen((v) => !v)}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)]"
+              title={isStepsPaneOpen ? 'Replier le volet Étapes prévues' : 'Voir les étapes prévues'}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+              <strong className="font-semibold text-[var(--foreground)]">{workflowMetrics.stepCount}</strong> étapes
+            </button>
+            {formattedDueFooter && (
+              <>
+                <span className="h-3.5 w-px bg-[var(--surface-hairline-strong)]" aria-hidden="true" />
+                <span>
+                  Fin prévue : <strong className="font-semibold text-[var(--foreground)]">{formattedDueFooter}</strong>
+                </span>
+              </>
+            )}
+            {recurrence?.isActive && (
+              <>
+                <span className="h-3.5 w-px bg-[var(--surface-hairline-strong)]" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+                  <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
+                  {formatRecurrenceSummaryFr(recurrence)}
+                </span>
+              </>
+            )}
           </div>
           <div className="flex items-center gap-2.5">
             <Button type="button" variant="outline" size="sm" onClick={handleClose}>
-              Fermer
+              Annuler
             </Button>
             <Button type="submit" form="new-objective-form" size="sm">
               <Zap className="h-4 w-4" aria-hidden="true" />
-              Lancer l’opération
+              Créer l’opération
             </Button>
           </div>
         </footer>
@@ -1158,7 +1376,7 @@ export function NewTaskModal({
         templates={workflowTemplates}
         selectedTemplateId={effectiveTemplateId}
         startDateIso={watchedStartDate ? new Date(watchedStartDate).toISOString() : undefined}
-        onSelectTemplate={handleCloneTemplate}
+        onSelectTemplate={(tpl) => handleApplyTemplate(tpl, true)}
       />
     </div>
   );

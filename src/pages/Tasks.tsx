@@ -7,12 +7,14 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
+  Copy,
   Download,
   FileText,
   Lock,
   PauseCircle,
   Play,
   Plus,
+  Repeat,
   RotateCcw,
   Search,
   Send,
@@ -25,8 +27,10 @@ import { Button } from '../components/ui/button';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { NewTaskModal } from '../components/NewTaskModal';
 import { OperationDetailsModal } from '../components/operations/OperationDetailsModal';
+import { DuplicateOperationModal } from '../components/operations/DuplicateOperationModal';
 import { NeedRequestsPortalModal } from '../components/operations/NeedRequestsPortalModal';
 import { BusinessRegistriesModal } from '../components/operations/BusinessRegistriesModal';
+import { formatRecurrenceSummaryFr } from '../lib/recurrenceUtils';
 import { OperationsTableSkeleton } from '../components/operations/OperationsSkeleton';
 import {
   computeOperationProgress,
@@ -52,7 +56,7 @@ import {
   isObjectiveLaunched,
   isObjectiveLockedTerminal
 } from '../lib/workflowStateMachine';
-import type { NeedRequest, ObjectiveStatus } from '../types';
+import type { NeedRequest, Objective, ObjectiveStatus } from '../types';
 
 function sanitizeCsvCell(val: string): string {
   const safe = /^[=+\-@\t\r]/.test(val) ? `'${val}` : val;
@@ -94,6 +98,8 @@ export function Tasks() {
   const [nowRefMs] = useState(() => Date.now());
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [convertingNeed, setConvertingNeed] = useState<NeedRequest | null>(null);
+  const [duplicateEditorSource, setDuplicateEditorSource] = useState<Objective | null>(null);
+  const [quickDuplicateSource, setQuickDuplicateSource] = useState<Objective | null>(null);
   const [isNeedPortalOpen, setIsNeedPortalOpen] = useState(false);
   const [isRegistriesOpen, setIsRegistriesOpen] = useState(false);
   const pendingNeedsCount = useMemo(
@@ -114,7 +120,7 @@ export function Tasks() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (selectedTaskId || isNewModalOpen) return;
+      if (selectedTaskId || isNewModalOpen || quickDuplicateSource) return;
       const target = e.target as HTMLElement | null;
       const isEditable =
         target &&
@@ -128,7 +134,7 @@ export function Tasks() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedTaskId, isNewModalOpen]);
+  }, [selectedTaskId, isNewModalOpen, quickDuplicateSource]);
 
   const handleSearchChange = (val: string) => {
     setSearchQuery(val);
@@ -392,7 +398,7 @@ export function Tasks() {
             type="search"
             value={searchQuery}
             onChange={(e) => handleSearchChange(e.target.value)}
-            placeholder="Rechercher réf, titre…"
+            placeholder="Rechercher une opération…"
             aria-label="Rechercher une opération par titre, référence, fournisseur ou code interne"
             className="liquid-input h-8.5 w-full rounded-xl pl-8 pr-8 text-xs text-slate-50 placeholder:text-slate-400"
           />
@@ -533,11 +539,11 @@ export function Tasks() {
             <button
               type="button"
               onClick={() => setIsNeedPortalOpen(true)}
-              title="Portail Demandes de Besoin Terrain (Sites & Ateliers)"
+              title="Demandes envoyées par les sites"
               className="inline-flex h-8.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-glass)] px-2.5 text-[11px] font-medium text-slate-300 transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)]"
             >
               <Inbox className="h-3.5 w-3.5 text-blue-500" aria-hidden="true" />
-              <span className="hidden xl:inline">Besoins</span>
+              <span className="hidden xl:inline">Demandes</span>
               {pendingNeedsCount > 0 && (
                 <span className="rounded-full bg-blue-500/15 px-1.5 text-[10px] font-bold text-blue-700 tabular-nums">
                   {pendingNeedsCount}
@@ -549,7 +555,7 @@ export function Tasks() {
           <button
             type="button"
             onClick={() => setIsRegistriesOpen(true)}
-            title="Registres Métier (COMEX D10/Surestaries, Fournisseurs KYC, Budgets, Contrats, Garanties)"
+            title="Fournisseurs, budgets, contrats et imports"
             className="inline-flex h-8.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-glass)] px-2.5 text-[11px] font-medium text-slate-300 transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)]"
           >
             <Layers className="h-3.5 w-3.5 text-violet-500" aria-hidden="true" />
@@ -564,6 +570,7 @@ export function Tasks() {
                 className="min-h-[34px] h-8.5 px-2.5 text-[11px] font-semibold 2xl:px-3 2xl:text-xs"
                 onClick={() => {
                   setConvertingNeed(null);
+                  setDuplicateEditorSource(null);
                   setIsNewModalOpen(true);
                 }}
               >
@@ -590,11 +597,11 @@ export function Tasks() {
             <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--surface-subtle)] text-slate-400">
               <FileText className="h-6 w-6" aria-hidden="true" />
             </div>
-            <h2 className="text-sm font-semibold text-slate-50">Aucune opération ne correspond à votre sélection</h2>
+            <h2 className="text-sm font-semibold text-slate-50">Aucune opération trouvée</h2>
             <p className="mt-1 max-w-md text-xs text-slate-400">
               {hasActiveFilters
-                ? 'Ajustez votre recherche ou réinitialisez les filtres actifs pour retrouver l’ensemble de vos dossiers.'
-                : 'Utilisez le bouton « + Nouvelle opération » dans la barre supérieure pour démarrer un dossier.'}
+                ? 'Modifiez votre recherche ou effacez les filtres.'
+                : 'Cliquez sur « + Nouvelle opération » pour créer votre première opération.'}
             </p>
             {hasActiveFilters && (
               <Button
@@ -628,16 +635,16 @@ export function Tasks() {
                         onChange={toggleSelectAll}
                         className="h-4 w-4 shrink-0 cursor-pointer accent-emerald-600"
                       />
-                      <span>Réf. &amp; Opération</span>
+                      <span>Opération</span>
                       <span className="rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-[10px] font-bold text-slate-300 tabular-nums">
                         {filteredObjectives.length}
                       </span>
                     </div>
                   </th>
-                  <th className="w-[148px] px-3 py-2.5 xl:w-[168px]">Flux / Type</th>
-                  <th className="w-[144px] px-3 py-2.5 xl:w-[164px]">Progression</th>
-                  <th className="w-[184px] px-3 py-2.5 xl:w-[214px]">SLA restant / État</th>
-                  <th className="w-[96px] px-4 py-2.5 text-right xl:w-[106px]">Action</th>
+                  <th className="w-[148px] px-3 py-2.5 xl:w-[168px]">Type &amp; Statut</th>
+                  <th className="w-[144px] px-3 py-2.5 xl:w-[164px]">Avancement</th>
+                  <th className="w-[184px] px-3 py-2.5 xl:w-[214px]">Délai</th>
+                  <th className="w-[122px] px-4 py-2.5 text-right xl:w-[132px]">Action</th>
                 </tr>
               </thead>
 
@@ -693,6 +700,36 @@ export function Tasks() {
                                   className="inline-flex shrink-0 text-slate-400"
                                 >
                                   <Lock className="h-3 w-3" aria-hidden="true" />
+                                </span>
+                              )}
+                              {objective.recurrence && (
+                                <span
+                                  title={
+                                    objective.recurrence.isActive
+                                      ? `Automatisée : ${formatRecurrenceSummaryFr(objective.recurrence)}`
+                                      : `Automatisation en pause (${formatRecurrenceSummaryFr(objective.recurrence)})`
+                                  }
+                                  className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.25 text-[10px] font-semibold ${
+                                    objective.recurrence.isActive
+                                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700'
+                                      : 'border-amber-500/30 bg-amber-500/10 text-amber-800'
+                                  }`}
+                                >
+                                  <Repeat className="h-2.5 w-2.5" aria-hidden="true" />
+                                  <span className="hidden 2xl:inline">
+                                    {objective.recurrence.isActive
+                                      ? formatRecurrenceSummaryFr(objective.recurrence)
+                                      : 'Auto pause'}
+                                  </span>
+                                </span>
+                              )}
+                              {objective.recurrenceSourceId && !objective.recurrence && (
+                                <span
+                                  title="Opération générée automatiquement par planification récurrente"
+                                  className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-blue-500/25 bg-blue-500/10 px-1.5 py-0.25 text-[9.5px] font-semibold text-blue-700"
+                                >
+                                  <Repeat className="h-2.5 w-2.5" aria-hidden="true" />
+                                  Auto
                                 </span>
                               )}
                             </div>
@@ -766,26 +803,42 @@ export function Tasks() {
                           </span>
                           {slaDisplay.isPausedThirdParty && (
                             <span className="text-[10px] font-medium text-blue-700">
-                              SLA en pause · tiers externe
+                              En pause · attente externe
                             </span>
                           )}
                         </div>
                       </td>
 
-                      {/* Col 5: Single Clean Action */}
+                      {/* Col 5: Quick Duplicate + Open Action */}
                       <td className="px-4 py-2.5 text-right">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setLocalSelectedTaskId(objective.id);
-                          }}
-                          aria-label={`Ouvrir ${objective.title}`}
-                          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-transparent px-2.5 text-xs font-semibold text-slate-300 transition-colors group-hover:border-[var(--surface-hairline-strong)] group-hover:bg-[var(--surface-glass-strong)] group-hover:text-emerald-700"
-                        >
-                          Ouvrir
-                          <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1">
+                          {canCreate && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setQuickDuplicateSource(objective);
+                              }}
+                              aria-label={`Dupliquer ${objective.title}`}
+                              title="Dupliquer cette opération"
+                              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-transparent text-slate-400 opacity-0 transition-all hover:border-[var(--surface-hairline-strong)] hover:bg-[var(--surface-glass-strong)] hover:text-emerald-700 focus-visible:opacity-100 group-hover:opacity-100"
+                            >
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setLocalSelectedTaskId(objective.id);
+                            }}
+                            aria-label={`Ouvrir ${objective.title}`}
+                            className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-transparent px-2.5 text-xs font-semibold text-slate-300 transition-colors group-hover:border-[var(--surface-hairline-strong)] group-hover:bg-[var(--surface-glass-strong)] group-hover:text-emerald-700"
+                          >
+                            Ouvrir
+                            <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -819,7 +872,7 @@ export function Tasks() {
               onClick={() => handleBulkAdvance('En cours')}
             >
               <Play className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
-              Lancer ({eligibleBulkStart.length})
+              Démarrer ({eligibleBulkStart.length})
             </Button>
           )}
 
@@ -832,7 +885,7 @@ export function Tasks() {
               onClick={() => handleBulkAdvance('En validation')}
             >
               <Send className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-              En validation ({eligibleBulkValidation.length})
+              À valider ({eligibleBulkValidation.length})
             </Button>
           )}
 
@@ -844,7 +897,7 @@ export function Tasks() {
               onClick={() => setConfirmBulkClose(true)}
             >
               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Clôturer ({eligibleBulkClose.length})
+              Terminer ({eligibleBulkClose.length})
             </Button>
           )}
 
@@ -889,26 +942,50 @@ export function Tasks() {
         isOpen={confirmBulkClose}
         onClose={() => setConfirmBulkClose(false)}
         onConfirm={() => handleBulkAdvance('Terminé')}
-        title={`Clôturer définitivement ${eligibleBulkClose.length} opération${eligibleBulkClose.length > 1 ? 's' : ''} ?`}
-        description="Les opérations sélectionnées passeront au statut Terminé et seront verrouillées définitivement (aucun retour arrière possible)."
+        title={`Terminer ${eligibleBulkClose.length} opération${eligibleBulkClose.length > 1 ? 's' : ''} ?`}
+        description="Ces opérations passeront en Terminé et ne pourront plus être modifiées."
         variant="default"
-        requireCheckboxLabel="Je confirme la clôture définitive de la sélection."
-        confirmLabel="Confirmer la clôture"
+        requireCheckboxLabel="Je confirme vouloir terminer la sélection."
+        confirmLabel="Terminer"
       />
 
       {/* Zone C: XL Full-Screen Modals (Create, Inspect/Process, Need Requests Portal & Business Registries) */}
       <NewTaskModal
         isOpen={isNewModalOpen}
         initialNeedRequest={convertingNeed}
+        initialDuplicateSource={duplicateEditorSource}
         onClose={() => {
           setIsNewModalOpen(false);
           setConvertingNeed(null);
+          setDuplicateEditorSource(null);
         }}
       />
       <OperationDetailsModal
         taskId={selectedTaskId}
         isOpen={!!selectedTaskId}
         onClose={handleCloseDetails}
+        onSelectTask={(id) => setLocalSelectedTaskId(id)}
+        onDuplicateInEditor={(src) => {
+          setConvertingNeed(null);
+          setDuplicateEditorSource(src);
+          setIsNewModalOpen(true);
+        }}
+      />
+      <DuplicateOperationModal
+        source={quickDuplicateSource}
+        isOpen={Boolean(quickDuplicateSource)}
+        onClose={() => setQuickDuplicateSource(null)}
+        zIndexClass="z-[75]"
+        onDuplicated={(created, openCreated) => {
+          if (openCreated) {
+            setLocalSelectedTaskId(created.id);
+          }
+        }}
+        onOpenFullEditor={(src) => {
+          setConvertingNeed(null);
+          setDuplicateEditorSource(src);
+          setIsNewModalOpen(true);
+        }}
       />
       <NeedRequestsPortalModal
         isOpen={isNeedPortalOpen}

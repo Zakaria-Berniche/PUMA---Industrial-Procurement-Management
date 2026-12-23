@@ -94,8 +94,7 @@ export function NeedRequestsPortalModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Portail Demandes de Besoin Terrain"
-      subtitle="Soumission simplifiée par les sites/ateliers et qualification en 1 clic vers une opération PUMA"
+      title="Demandes des sites"
       size="xl"
       testId="need-requests-portal-modal"
       headerRight={
@@ -107,7 +106,7 @@ export function NeedRequestsPortalModal({
               tab === 'inbox' ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs' : 'text-slate-400'
             }`}
           >
-            <Inbox className="h-3.5 w-3.5" /> File ({pendingCount})
+            <Inbox className="h-3.5 w-3.5" /> En attente ({pendingCount})
           </button>
           <button
             type="button"
@@ -116,7 +115,7 @@ export function NeedRequestsPortalModal({
               tab === 'submit' ? 'bg-[var(--surface-glass-strong)] text-emerald-700 shadow-xs' : 'text-slate-400'
             }`}
           >
-            <Plus className="h-3.5 w-3.5" /> Soumettre un besoin
+            <Plus className="h-3.5 w-3.5" /> Nouvelle demande
           </button>
         </div>
       }

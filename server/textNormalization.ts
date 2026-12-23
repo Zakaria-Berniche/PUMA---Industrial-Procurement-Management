@@ -56,7 +56,7 @@ export const DEFAULT_INPUT_GOVERNANCE: InputGovernanceConfig = {
   stripTrailingPeriodOnTitle: true,
   filterSpecialCharsOnTitle: true,
   titleAllowedPunctuation: "-_/():.,'’°–—",
-  descriptionRequired: true,
+  descriptionRequired: false,
   descriptionMinLength: 10,
   descriptionMaxLength: 3000,
   capitalizeAfterSentenceEnd: true,

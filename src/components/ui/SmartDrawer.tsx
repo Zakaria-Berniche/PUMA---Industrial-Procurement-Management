@@ -55,6 +55,13 @@ export interface SmartDrawerProps {
   children: React.ReactNode;
 }
 
+export interface SmartDrawerGroupHandle {
+  openDrawer: (id: string) => void;
+  toggleDrawer: (id: string, nextOpen: boolean) => void;
+  collapseAll: () => void;
+  expandActive: () => void;
+}
+
 /**
  * Coordinates a set of SmartDrawers inside an XL Modal:
  * - Enforces at most ONE open `heavy` drawer at a time (anti-infinite-scroll law).
@@ -62,10 +69,12 @@ export interface SmartDrawerProps {
  */
 export function SmartDrawerGroup({
   children,
-  className
+  className,
+  groupRef
 }: {
   children: React.ReactNode;
   className?: string;
+  groupRef?: React.MutableRefObject<SmartDrawerGroupHandle | null>;
 }) {
   const [registry, setRegistry] = useState<Record<string, SmartDrawerMeta>>({});
   const registryRef = useRef<Record<string, SmartDrawerMeta>>({});
@@ -209,6 +218,19 @@ export function SmartDrawerGroup({
     return { openCount, activeCount, criticalCount, totalCount: list.length };
   }, [registry, openMap]);
 
+  useEffect(() => {
+    if (!groupRef) return;
+    groupRef.current = {
+      openDrawer: (id: string) => toggleDrawer(id, true),
+      toggleDrawer,
+      collapseAll,
+      expandActive
+    };
+    return () => {
+      groupRef.current = null;
+    };
+  }, [groupRef, toggleDrawer, collapseAll, expandActive]);
+
   const contextValue = useMemo(
     () => ({
       isDrawerOpen: (id: string) => openMap[id],
@@ -235,9 +257,11 @@ export function SmartDrawerGroup({
  */
 export function SmartDrawerToolbar({
   leftSlot,
+  rightSlot,
   className
 }: {
   leftSlot?: React.ReactNode;
+  rightSlot?: React.ReactNode;
   className?: string;
 }) {
   const group = useSmartDrawerGroup();
@@ -296,6 +320,12 @@ export function SmartDrawerToolbar({
           <ChevronsDownUp className="h-3 w-3" aria-hidden="true" />
           <span>Tout replier</span>
         </button>
+        {rightSlot && (
+          <>
+            <span className="h-3 w-px bg-[var(--surface-hairline)]" aria-hidden="true" />
+            {rightSlot}
+          </>
+        )}
       </div>
     </div>
   );

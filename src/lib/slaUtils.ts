@@ -41,6 +41,16 @@ export function formatDurationCompact(ms: number): string {
   return hours > 0 ? `${days}j ${hours}h` : `${days}j`;
 }
 
+export function formatHoursHuman(hours: number): string {
+  const safe = Math.max(0, Math.round(hours));
+  if (safe === 0) return 'Immédiat';
+  if (safe < 24) return `${safe}h`;
+  const days = Math.round((safe / 24) * 10) / 10;
+  if (days === 1) return '1 jour';
+  if (Number.isInteger(days)) return `${days} jours`;
+  return `${String(days).replace('.', ',')} jours`;
+}
+
 /**
  * Computes sequential startDate and dueDate for every step across workflow blocks
  * using each unit's slaHours, starting from `startIso` (defaults to now).
@@ -120,7 +130,7 @@ export function evaluateStepSla(
       level: 'completed',
       remainingMs: 0,
       remainingPct: 100,
-      label: 'SLA respecté'
+      label: 'Terminée'
     };
   }
 
@@ -149,7 +159,7 @@ export function evaluateStepSla(
       level: 'paused',
       remainingMs,
       remainingPct,
-      label: `SLA en pause · Attente ${party}`,
+      label: `En attente ${party}`,
       waitingThirdParty: party
     };
   }
@@ -159,7 +169,7 @@ export function evaluateStepSla(
       level: 'pending',
       remainingMs: windowMs,
       remainingPct: 100,
-      label: `${slaHours}h SLA`
+      label: formatHoursHuman(slaHours)
     };
   }
 
@@ -172,7 +182,7 @@ export function evaluateStepSla(
       level: 'red',
       remainingMs,
       remainingPct: 0,
-      label: `SLA dépassé (+${formatDurationCompact(-remainingMs)})`
+      label: `Retard +${formatDurationCompact(-remainingMs)}`
     };
   }
 
@@ -247,7 +257,7 @@ export function evaluateObjectiveSla(
   if (objective.status === 'Terminé' || objective.status === 'Annulé') {
     return {
       level: 'completed',
-      label: objective.status === 'Terminé' ? 'Clôturée' : 'Annulée',
+      label: objective.status === 'Terminé' ? 'Terminée' : 'Annulée',
       remainingMs: 0,
       pausedStepCount: 0,
       totalPausedMs
@@ -286,7 +296,7 @@ export function evaluateObjectiveSla(
   if (!Number.isFinite(dueMs)) {
     return {
       level: 'pending',
-      label: 'SLA à définir',
+      label: 'Délai à définir',
       remainingMs: 0,
       pausedStepCount: pausedSteps.length,
       totalPausedMs

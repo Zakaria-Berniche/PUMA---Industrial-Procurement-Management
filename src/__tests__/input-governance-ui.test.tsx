@@ -91,7 +91,7 @@ describe('Input Governance & Normalization UI Integration', () => {
       );
 
       const titleInput = getByLabelText(/Titre de l’opération/i) as HTMLInputElement;
-      const descInput = getByLabelText(/Description détaillée/i) as HTMLTextAreaElement;
+      const descInput = getByLabelText(/^Description/i) as HTMLTextAreaElement;
 
       // 1. Typing screaming text with trailing period & forbidden chars MUST NOT jump/modify while typing
       fireEvent.change(titleInput, { target: { value: 'OPÉRATION *RÉSEAU* LIGNE 2 🚀.' } });

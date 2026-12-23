@@ -1,14 +1,18 @@
 import React, { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { format } from 'date-fns';
+import { fr } from 'date-fns/locale';
 import {
   Anchor,
   Building2,
   FileSignature,
   PackageCheck,
+  Repeat,
   Settings2,
   UserCheck,
   Wallet
 } from 'lucide-react';
+import { formatRecurrenceSummaryFr } from '../../lib/recurrenceUtils';
 import { useStore } from '../../store/useStore';
 import {
   computeBudgetConsumption,
@@ -113,12 +117,24 @@ export function BusinessRegistriesModal({ isOpen, onClose, onOpenOperation }: Bu
 
   const activeDelegations = useMemo(() => (delegations || []).filter((d) => d.isActive), [delegations]);
 
+  const automatedOperations = useMemo(
+    () =>
+      (objectives || [])
+        .filter((o) => Boolean(o.recurrence) && o.status !== 'Annulé')
+        .sort((a, b) => {
+          const activeDiff = Number(Boolean(b.recurrence?.isActive)) - Number(Boolean(a.recurrence?.isActive));
+          if (activeDiff !== 0) return activeDiff;
+          return new Date(a.recurrence!.nextGenerationDate).getTime() - new Date(b.recurrence!.nextGenerationDate).getTime();
+        }),
+    [objectives]
+  );
+  const activeAutomatedCount = automatedOperations.filter((o) => o.recurrence?.isActive).length;
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Registres Métier — COMEX, Fournisseurs, Budgets & Garanties"
-      subtitle="Vue consolidée pilotée par l’état (seules les anomalies critiques s’ouvrent automatiquement)"
+      title="Registres (Fournisseurs, Budgets, Imports)"
       size="full"
       testId="business-registries-modal"
       headerRight={
@@ -332,7 +348,58 @@ export function BusinessRegistriesModal({ isOpen, onClose, onOpenOperation }: Bu
             </div>
           </SmartDrawer>
 
-          {/* 5. Active Interim Delegations */}
+          {/* 5. Automated / Recurring Operations Registry */}
+          <SmartDrawer
+            id="reg-automations"
+            title="Opérations Automatisées (Récurrences Planifiées)"
+            icon={<Repeat className="h-3.5 w-3.5" />}
+            hasChange={activeAutomatedCount > 0}
+            totalItems={automatedOperations.length}
+            lastStep={
+              automatedOperations.length > 0
+                ? `${activeAutomatedCount} active(s) sur ${automatedOperations.length} planifiée(s)`
+                : 'Aucune opération automatisée configurée'
+            }
+          >
+            {automatedOperations.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                Aucune opération récurrente configurée. Activez l’automatisation lors de la création ou dans la fiche
+                d’une opération.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {automatedOperations.map((obj) => (
+                  <button
+                    key={obj.id}
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenOperation(obj.id);
+                    }}
+                    className="liquid-surface flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-left text-xs hover:border-emerald-500/40"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-[var(--foreground)]">{obj.title}</p>
+                      <p className="text-[11px] text-slate-400">
+                        {formatRecurrenceSummaryFr(obj.recurrence)} · Prochaine :{' '}
+                        {obj.recurrence?.nextGenerationDate &&
+                        !Number.isNaN(new Date(obj.recurrence.nextGenerationDate).getTime())
+                          ? format(new Date(obj.recurrence.nextGenerationDate), 'dd MMM yyyy', { locale: fr })
+                          : '—'}
+                        {' · '}
+                        {obj.recurrence?.generatedCount || 0} créée(s)
+                      </p>
+                    </div>
+                    <Badge variant={obj.recurrence?.isActive ? 'success' : 'warning'}>
+                      {obj.recurrence?.isActive ? 'Active' : 'En pause'}
+                    </Badge>
+                  </button>
+                ))}
+              </div>
+            )}
+          </SmartDrawer>
+
+          {/* 6. Active Interim Delegations */}
           <SmartDrawer
             id="reg-delegations"
             title="Délégations d’Intérim Actives"

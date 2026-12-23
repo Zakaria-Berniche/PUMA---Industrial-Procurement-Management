@@ -36,7 +36,7 @@ export interface KanbanColumnDefinition {
 export const KANBAN_COLUMNS: KanbanColumnDefinition[] = [
   {
     id: 'Nouveau',
-    title: 'En attente',
+    title: 'À démarrer',
     dotColor: 'bg-slate-400',
     barColor: 'bg-slate-400',
     accentTopClass: 'border-t-slate-400/50',
@@ -52,7 +52,7 @@ export const KANBAN_COLUMNS: KanbanColumnDefinition[] = [
   },
   {
     id: 'Bloqué',
-    title: 'Attente tiers / Bloqué',
+    title: 'En attente / Bloqué',
     dotColor: 'bg-amber-500',
     barColor: 'bg-amber-500',
     accentTopClass: 'border-t-amber-500/60',
@@ -60,7 +60,7 @@ export const KANBAN_COLUMNS: KanbanColumnDefinition[] = [
   },
   {
     id: 'En validation',
-    title: 'Validation',
+    title: 'À valider',
     dotColor: 'bg-violet-500',
     barColor: 'bg-violet-500',
     accentTopClass: 'border-t-violet-500/60',
@@ -68,7 +68,7 @@ export const KANBAN_COLUMNS: KanbanColumnDefinition[] = [
   },
   {
     id: 'Terminé',
-    title: 'Clôturé',
+    title: 'Terminé',
     dotColor: 'bg-emerald-500',
     barColor: 'bg-emerald-500',
     accentTopClass: 'border-t-emerald-500/60',
@@ -84,8 +84,8 @@ export const KANBAN_TYPE_OPTIONS: Array<{ id: KanbanTypeFilter; label: string }>
 export const KANBAN_URGENCY_OPTIONS: Array<{ id: KanbanUrgencyFilter; label: string }> = [
   { id: 'all', label: 'Tous' },
   { id: 'overdue', label: 'En retard' },
-  { id: 'at_risk', label: 'À risque (< 48h)' },
-  { id: 'paused', label: 'Bloqué (tiers)' }
+  { id: 'at_risk', label: 'Bientôt (< 48h)' },
+  { id: 'paused', label: 'En attente' }
 ];
 
 const KANBAN_FLOW_SHORT_META: Record<DossierFlowCategory, { label: string; className: string }> = {
@@ -98,7 +98,7 @@ const KANBAN_FLOW_SHORT_META: Record<DossierFlowCategory, { label: string; class
     className: 'border-blue-500/25 bg-blue-500/10 text-blue-700'
   },
   comex_import: {
-    label: 'COMEX',
+    label: 'Import',
     className: 'border-violet-500/25 bg-violet-500/10 text-violet-700'
   },
   fast_track: {

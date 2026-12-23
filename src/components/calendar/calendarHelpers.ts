@@ -33,9 +33,9 @@ export const CALENDAR_TYPE_OPTIONS: Array<{ id: CalendarTypeFilter; label: strin
 
 export const CALENDAR_DEADLINE_OPTIONS: Array<{ id: CalendarDeadlineFilter; label: string }> = [
   { id: 'all', label: 'Tous' },
-  { id: 'critical_48h', label: 'Critiques (< 48h)' },
+  { id: 'critical_48h', label: 'Bientôt (< 48h)' },
   { id: 'overdue', label: 'En retard' },
-  { id: 'paused', label: 'Attente tiers' }
+  { id: 'paused', label: 'En attente' }
 ];
 
 export interface CalendarMilestone {

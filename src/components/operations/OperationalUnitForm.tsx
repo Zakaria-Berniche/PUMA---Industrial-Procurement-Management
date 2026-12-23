@@ -8,6 +8,7 @@ import {
   Lock,
   Plus,
   Save,
+  SlidersHorizontal,
   Star,
   Trash2,
   Upload
@@ -120,6 +121,24 @@ const SETTLEMENT_MODES: SettlementModeType[] = [
   'Transfert libre'
 ];
 
+const CATEGORY_FRIENDLY_LABELS: Record<string, string> = {
+  Demande: 'Demande',
+  Approbation: 'Validation',
+  Sourcing: 'Consultation fournisseurs',
+  Décision: 'Choix fournisseur',
+  Contractualisation: 'Commande / Contrat',
+  Conformité: 'Documents & Conformité',
+  Logistique: 'Livraison & Réception',
+  Finance: 'Facture & Paiement',
+  Clôture: 'Clôture'
+};
+
+const URGENCY_DISPLAY_LABELS: Record<UrgencyLevelType, string> = {
+  Standard: 'Normale',
+  Prioritaire: 'Haute',
+  'Critique (Fast-Track)': 'Urgente (prioritaire)'
+};
+
 function parseOptionalNumber(raw: string): number | undefined {
   if (raw.trim() === '') return undefined;
   const parsed = Number(raw);
@@ -130,7 +149,7 @@ function PropagatedPill() {
   return (
     <span className="inline-flex items-center gap-0.5 rounded bg-blue-500/10 px-1.5 py-0.25 text-[9px] font-semibold text-blue-700">
       <Link2 className="h-2.5 w-2.5" aria-hidden="true" />
-      Propagé
+      Pré-rempli
     </span>
   );
 }
@@ -166,6 +185,7 @@ export function OperationalUnitForm({
   const [typeDraft, setTypeDraft] = useState<OperationalUnitType>(step.type || 'Administratif');
   const [siteDraft, setSiteDraft] = useState<string>(objective.siteId || '');
   const [selectedDocType, setSelectedDocType] = useState<string>(docOptions[0]?.code || 'PIECE');
+  const [showStepOptions, setShowStepOptions] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [newSupplierName, setNewSupplierName] = useState('');
@@ -333,9 +353,9 @@ export function OperationalUnitForm({
     setIsSaving(false);
     if (ok) {
       showToast({
-        message: `Formulaire « ${category} » enregistré et propagé automatiquement`,
+        message: 'Informations enregistrées',
         type: 'success',
-        durationMs: 4000
+        durationMs: 3500
       });
     }
   };
@@ -419,95 +439,106 @@ export function OperationalUnitForm({
       data-testid={`operational-unit-form-${category.toLowerCase()}`}
       className="mt-3 space-y-3 rounded-xl border border-[var(--surface-hairline-strong)] bg-[var(--surface-glass)] p-3.5 text-xs"
     >
-      {/* Form Header: Category, Template Code, Proof Badges & Step Assignee (Socle Commun) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--surface-hairline)] pb-2.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <ClipboardCheck className="h-4 w-4 text-emerald-600" aria-hidden="true" />
-          <span className="font-semibold text-[var(--foreground)]">Formulaire métier · {category}</span>
-          {(step.templateCode || ctx.templateCode) && (
-            <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-400">
-              {step.templateCode || ctx.templateCode}
+      {/* Form Header: Clean Category Title, Required Counter & Collapsible Step Options */}
+      <div className="space-y-2 border-b border-[var(--surface-hairline)] pb-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <ClipboardCheck className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+            <span className="font-semibold text-[var(--foreground)]">
+              Détails · {CATEGORY_FRIENDLY_LABELS[category] || category}
             </span>
-          )}
-          <Badge variant="outline" className="text-[10px]">
-            {ctx.isComex ? 'COMEX' : ctx.isLocal ? 'ACHATS LOCAUX' : 'TRANSVERSAL'}
-          </Badge>
-          {step.requireNote && <Badge variant="default" className="text-[10px]">Note requise</Badge>}
-          {step.requirePhoto && <Badge variant="success" className="text-[10px]">Photo requise</Badge>}
-          {readOnly && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-              <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-              Lecture seule
+            {step.requireNote && <Badge variant="default" className="text-[10px]">Note requise</Badge>}
+            {step.requirePhoto && <Badge variant="success" className="text-[10px]">Photo requise</Badge>}
+            {readOnly && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                Lecture seule
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => setShowStepOptions((v) => !v)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-400 transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)]"
+              >
+                <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
+                {showStepOptions ? 'Masquer options' : 'Responsable / Site'}
+              </button>
+            )}
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
+                validation.valid
+                  ? 'bg-emerald-500/12 text-emerald-700'
+                  : 'bg-amber-500/15 text-amber-800'
+              }`}
+            >
+              {validation.filledRequiredCount}/{validation.totalRequiredCount} complétés
             </span>
-          )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
-            <span>Responsable :</span>
-            <select
-              disabled={readOnly}
-              aria-label={`Responsable de l'étape ${step.title}`}
-              value={assigneeDraft}
-              onChange={(e) => setAssigneeDraft(e.target.value)}
-              className="liquid-input h-7 rounded-lg px-2 text-[11px] font-medium text-[var(--foreground)]"
-            >
-              <option value="">Non assigné</option>
-              {(users || []).map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
-            <span>Type métier :</span>
-            <select
-              disabled={readOnly}
-              aria-label={`Type métier de l'étape ${step.title}`}
-              value={typeDraft}
-              onChange={(e) => setTypeDraft(e.target.value as OperationalUnitType)}
-              className="liquid-input h-7 rounded-lg px-2 text-[11px] font-medium text-[var(--foreground)]"
-            >
-              {UNIT_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
-            <span>Site :</span>
-            <select
-              disabled={readOnly}
-              aria-label={`Site de l'étape ${step.title}`}
-              value={siteDraft}
-              onChange={(e) => {
-                setSiteDraft(e.target.value);
-                if (category === 'Demande') {
-                  patch({ requesterSiteId: e.target.value });
-                }
-              }}
-              className="liquid-input h-7 max-w-[190px] rounded-lg px-2 text-[11px] font-medium text-[var(--foreground)]"
-            >
-              <option value="">Sélectionner…</option>
-              {activeSites.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <span
-            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
-              validation.valid
-                ? 'bg-emerald-500/12 text-emerald-700'
-                : 'bg-amber-500/15 text-amber-800'
-            }`}
-          >
-            {validation.filledRequiredCount}/{validation.totalRequiredCount} requis
-          </span>
-        </div>
+        {showStepOptions && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-[var(--surface-subtle)] p-2">
+            <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+              <span>Responsable :</span>
+              <select
+                disabled={readOnly}
+                aria-label={`Responsable de l'étape ${step.title}`}
+                value={assigneeDraft}
+                onChange={(e) => setAssigneeDraft(e.target.value)}
+                className="liquid-input h-7 rounded-lg px-2 text-[11px] font-medium text-[var(--foreground)]"
+              >
+                <option value="">Non assigné</option>
+                {(users || []).map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+              <span>Catégorie :</span>
+              <select
+                disabled={readOnly}
+                aria-label={`Type métier de l'étape ${step.title}`}
+                value={typeDraft}
+                onChange={(e) => setTypeDraft(e.target.value as OperationalUnitType)}
+                className="liquid-input h-7 rounded-lg px-2 text-[11px] font-medium text-[var(--foreground)]"
+              >
+                {UNIT_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+              <span>Site :</span>
+              <select
+                disabled={readOnly}
+                aria-label={`Site de l'étape ${step.title}`}
+                value={siteDraft}
+                onChange={(e) => {
+                  setSiteDraft(e.target.value);
+                  if (category === 'Demande') {
+                    patch({ requesterSiteId: e.target.value });
+                  }
+                }}
+                className="liquid-input h-7 max-w-[190px] rounded-lg px-2 text-[11px] font-medium text-[var(--foreground)]"
+              >
+                <option value="">Sélectionner…</option>
+                {activeSites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
       </div>
 
       {/* Live Business Alerts & Warnings */}
@@ -627,7 +658,7 @@ export function OperationalUnitForm({
               >
                 {URGENCY_LEVELS.map((u) => (
                   <option key={u} value={u}>
-                    {u}
+                    {URGENCY_DISPLAY_LABELS[u]}
                   </option>
                 ))}
               </select>
@@ -2373,7 +2404,7 @@ export function OperationalUnitForm({
             }`}
           >
             <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Glisser-déposer PDF, XLSX, JPG/PNG (nommage normalisé automatique)</span>
+            <span>Glisser un fichier ici ou cliquer (PDF, Excel, image)</span>
           </div>
         )}
 
@@ -2397,17 +2428,17 @@ export function OperationalUnitForm({
         )}
       </div>
 
-      {/* Footer: Missing fields helper + Save & Propagate button */}
+      {/* Footer: Missing fields helper + Save button */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--surface-hairline)] pt-2.5">
         <div className="min-w-0 flex-1 text-[11px]">
           {validation.valid ? (
             <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Prêt pour validation / clôture de l’étape
+              Tout est complet pour cette étape
             </span>
           ) : (
             <span className="text-amber-800">
-              <strong>Requis avant validation :</strong> {validation.missingFields.slice(0, 3).join(', ')}
+              <strong>À compléter :</strong> {validation.missingFields.slice(0, 3).join(', ')}
               {validation.missingFields.length > 3 ? ` (+${validation.missingFields.length - 3})` : ''}
             </span>
           )}
@@ -2423,7 +2454,7 @@ export function OperationalUnitForm({
             className="h-8"
           >
             <Save className="h-3.5 w-3.5" aria-hidden="true" />
-            {isSaving ? 'Enregistrement…' : isDirty ? 'Enregistrer & propager' : 'Enregistré'}
+            {isSaving ? 'Enregistrement…' : isDirty ? 'Enregistrer' : 'Enregistré'}
           </Button>
         )}
       </div>

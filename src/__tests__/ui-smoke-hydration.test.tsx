@@ -282,14 +282,14 @@ describe('Store hydration & 6-module UI smoke tests', () => {
     expect(querySidebarLabel(/Déplier la barre latérale/i)).toBeNull();
     unmountSidebar();
 
-    // 2. Fullscreen Workflow Builder Modal ("Nouvelle opération industrielle")
+    // 2. Fullscreen Operation Creation Modal ("Nouvelle opération")
     const { getByText, unmount: unmountBuilder } = render(
       <MemoryRouter>
         <NewTaskModal isOpen onClose={vi.fn()} />
       </MemoryRouter>
     );
-    expect(getByText('Nouvelle opération industrielle')).toBeInTheDocument();
-    expect(getByText('Pipeline de workflow')).toBeInTheDocument();
+    expect(getByText('Nouvelle opération')).toBeInTheDocument();
+    expect(getByText('Étapes prévues')).toBeInTheDocument();
     unmountBuilder();
 
     // 3. Critical ConfirmDialog with confirmTextMatch & checkbox guard
@@ -375,13 +375,13 @@ describe('Store hydration & 6-module UI smoke tests', () => {
     expect(document.documentElement.classList.contains('dark')).toBe(false);
     unmountHeader();
 
-    // 4. Kanban renders strictly ONE primary "Nouveau dossier" CTA and zero column "+ Ajouter dans" duplicates
+    // 4. Kanban renders strictly ONE primary "Nouvelle opération" CTA and zero column "+ Ajouter dans" duplicates
     const { getAllByRole, queryByText, unmount: unmountKanban } = render(
       <MemoryRouter>
         <Kanban />
       </MemoryRouter>
     );
-    const newOpButtons = getAllByRole('button', { name: /Nouveau dossier/i });
+    const newOpButtons = getAllByRole('button', { name: /Nouvelle opération/i });
     expect(newOpButtons).toHaveLength(1);
     expect(queryByText(/Ajouter dans/i)).toBeNull();
     unmountKanban();
@@ -504,10 +504,10 @@ describe('Store hydration & 6-module UI smoke tests', () => {
       />
     );
 
-    fireEvent.click(getByRole('button', { name: /^COMEX \(1\)$/ }));
+    fireEvent.click(getByRole('button', { name: /^Import \(1\)$/ }));
     expect(queryByText('LOC-STD-01')).toBeNull();
     expect(getByText('Ouverture de Domiciliation Bancaire')).toBeInTheDocument();
-    fireEvent.click(getByRole('button', { name: /Cloner ce modèle/i }));
+    fireEvent.click(getByRole('button', { name: /Utiliser ce modèle/i }));
     expect(onSelectTemplate).toHaveBeenCalledTimes(1);
     expect(onSelectTemplate.mock.calls[0][0].code).toBe('CMX-IMP-07');
     unmount();
@@ -616,6 +616,7 @@ describe('Store hydration & 6-module UI smoke tests', () => {
     const {
       getByRole: getDashRole,
       getByText: getDashText,
+      getAllByText: getDashAllByText,
       getAllByRole: getDashAllByRole,
       unmount: unmountDash
     } = render(
@@ -623,14 +624,14 @@ describe('Store hydration & 6-module UI smoke tests', () => {
         <Dashboard />
       </MemoryRouter>
     );
-    expect(getDashText(/En attente tiers/i)).toBeInTheDocument();
-    expect(getDashText(/Volume engagé actif/i)).toBeInTheDocument();
+    expect(getDashAllByText(/En attente externe/i).length).toBeGreaterThanOrEqual(1);
+    expect(getDashText(/Montant total engagé/i)).toBeInTheDocument();
     expect(getDashAllByRole('button', { name: /^Ouvrir$/i }).length).toBeGreaterThanOrEqual(1);
 
-    // Open Quick Deadlines XL Modal from KPI #3: critical "SLA dépassé" SmartDrawer auto-opens, click Clôturer -> ConfirmDialog
-    fireEvent.click(getDashText(/Échéances critiques \(< 48h\)/i));
-    fireEvent.click(getDashRole('button', { name: /Clôturer/i }));
-    expect(getDashText(/Clôturer définitivement cette opération/i)).toBeInTheDocument();
+    // Open Quick Deadlines XL Modal from KPI #3: critical "En retard" SmartDrawer auto-opens, click Terminer -> ConfirmDialog
+    fireEvent.click(getDashText(/Bientôt dues \(< 48h\)/i));
+    fireEvent.click(getDashRole('button', { name: /^Terminer$/i }));
+    expect(getDashText(/Terminer cette opération \?/i)).toBeInTheDocument();
     unmountDash();
   });
 
@@ -674,38 +675,40 @@ describe('Store hydration & 6-module UI smoke tests', () => {
       </MemoryRouter>
     );
 
-    // 1. Zone A: 4 periods + inline Type & Status filters + strictly 1 "+ Nouveau dossier" CTA
+    // 1. Zone A: 4 periods + inline Type & Status filters + strictly 1 "+ Nouvelle opération" CTA
     expect(getByRole('button', { name: 'Semaine' })).toBeInTheDocument();
     expect(getByRole('button', { name: 'Mois' })).toBeInTheDocument();
     expect(getByRole('button', { name: 'Trimestre' })).toBeInTheDocument();
     expect(getByRole('button', { name: 'Année' })).toBeInTheDocument();
-    expect(getByLabelText(/Filtrer par type de dossier/i)).toBeInTheDocument();
+    expect(getByLabelText(/Filtrer par type d’opération/i)).toBeInTheDocument();
     expect(getByLabelText(/Filtrer par statut/i)).toBeInTheDocument();
-    expect(getByRole('button', { name: /Nouveau dossier/i })).toBeInTheDocument();
+    expect(getByRole('button', { name: /Nouvelle opération/i })).toBeInTheDocument();
 
     // 2. Zone B: all 5 KPI cards present
-    expect(getByText('Dossiers actifs')).toBeInTheDocument();
-    expect(getByText('En retard (SLA dépassé)')).toBeInTheDocument();
-    expect(getByText('Échéances critiques (< 48h)')).toBeInTheDocument();
-    expect(getByText('Délai moyen de cycle')).toBeInTheDocument();
-    expect(getByText('Taux de conformité')).toBeInTheDocument();
+    const kpiSection = getByRole('region', { name: /Indicateurs clés de pilotage/i });
+    expect(within(kpiSection).getByText('Opérations en cours')).toBeInTheDocument();
+    const overdueKpiBtn = within(kpiSection).getByRole('button', { name: /En retard/i });
+    expect(overdueKpiBtn).toBeInTheDocument();
+    expect(within(kpiSection).getByText('Bientôt dues (< 48h)')).toBeInTheDocument();
+    expect(within(kpiSection).getByText('Durée moyenne')).toBeInTheDocument();
+    expect(within(kpiSection).getByText('Respect des délais')).toBeInTheDocument();
 
-    // 3. Positive empty state when 0 overdue dossiers
-    expect(getAllByText('Tous les dossiers sont dans les temps SLA').length).toBeGreaterThanOrEqual(1);
+    // 3. Positive empty state when 0 overdue operations
+    expect(getAllByText('Toutes les opérations sont dans les temps').length).toBeGreaterThanOrEqual(1);
 
     // Clicking KPI #2 filters Zone C to overdue -> shows clean positive empty state
-    fireEvent.click(getByText('En retard (SLA dépassé)'));
-    expect(getByText('Tous les dossiers sont dans les temps SLA')).toBeInTheDocument();
+    fireEvent.click(overdueKpiBtn);
+    expect(getByText('Toutes les opérations sont dans les temps')).toBeInTheDocument();
     // Toggle off
-    fireEvent.click(getByText('En retard (SLA dépassé)'));
+    fireEvent.click(overdueKpiBtn);
 
     // 4. Activity column renders real audit feed
     expect(getByText('Dernières activités')).toBeInTheDocument();
-    expect(getByText('Dossier créé')).toBeInTheDocument();
+    expect(getByText('Opération créée')).toBeInTheDocument();
 
     // 5. Clicking KPI #3 opens centered XL CriticalDeadlinesModal with darkened blurred scrim & top clearance below Help (z-[115])
-    fireEvent.click(getByText('Échéances critiques (< 48h)'));
-    expect(getByText(/Traitement rapide — Échéances critiques/i)).toBeInTheDocument();
+    fireEvent.click(getByText('Bientôt dues (< 48h)'));
+    expect(getByText(/Opérations urgentes/i)).toBeInTheDocument();
 
     const helpBtn = getByLabelText(/Aide et didacticiels interactifs/i);
     expect(helpBtn.parentElement?.className).toContain('z-[115]');
@@ -717,8 +720,8 @@ describe('Store hydration & 6-module UI smoke tests', () => {
     expect(deadlinesModal.className).toContain('z-[70]');
     expect(deadlinesModal.innerHTML).not.toContain('slide-in-from-right');
 
-    // 6. Quick action "Escalader Urgent" triggers Undo Toast (6.5s) and preserves forward-only status
-    fireEvent.click(getByRole('button', { name: /Escalader Urgent/i }));
+    // 6. Quick action "Passer en Urgent" triggers Undo Toast (6.5s) and preserves forward-only status
+    fireEvent.click(getByRole('button', { name: /Passer en Urgent/i }));
     await vi.waitFor(() => {
       expect(useStore.getState().objectives.find((o) => o.id === 'obj-soon-48h')?.priority).toBe('Urgent');
       expect(useStore.getState().toast?.onUndo).toBeTypeOf('function');
@@ -1004,12 +1007,12 @@ describe('Store hydration & 6-module UI smoke tests', () => {
     expect(tableScope.getAllByRole('columnheader')).toHaveLength(5);
     expect(tableScope.getByText('Importation échangeur thermique')).toBeInTheDocument();
     expect(tableScope.getByText('En attente Douane')).toBeInTheDocument();
-    expect(tableScope.getByText('SLA en pause · tiers externe')).toBeInTheDocument();
+    expect(tableScope.getByText('En pause · attente externe')).toBeInTheDocument();
     expect(tableScope.getByText('3/4')).toBeInTheDocument();
 
     // 3. Inline filter pills + guided empty state + Reset Undo Toast
-    fireEvent.click(getByRole('button', { name: 'Fast-Track' }));
-    expect(tableScope.getByText(/Aucune opération ne correspond/i)).toBeInTheDocument();
+    fireEvent.click(getByRole('button', { name: 'Urgent' }));
+    expect(tableScope.getByText(/Aucune opération trouvée/i)).toBeInTheDocument();
     fireEvent.click(tableScope.getByRole('button', { name: /Réinitialiser les filtres/i }));
     expect(tableScope.getByText('Importation échangeur thermique')).toBeInTheDocument();
     expect(useStore.getState().toast?.onUndo).toBeTypeOf('function');
@@ -1038,24 +1041,34 @@ describe('Store hydration & 6-module UI smoke tests', () => {
 
     const modalScope = within(backdrop);
 
+    // Active step focus card is prominently displayed with inline pause action
+    expect(modalScope.getByTestId('active-step-focus-card')).toBeInTheDocument();
+
     // Mandatory reason required for Third-Party SLA pause
-    fireEvent.click(modalScope.getByRole('button', { name: /Attente tiers \(Pause SLA\)/i }));
-    const confirmPauseBtn = modalScope.getByRole('button', { name: /Confirmer la pause SLA/i });
+    fireEvent.click(modalScope.getByRole('button', { name: /Mettre en pause/i }));
+    const confirmPauseBtn = modalScope.getByRole('button', { name: /Confirmer la pause/i });
     expect(confirmPauseBtn).toBeDisabled();
-    fireEvent.change(modalScope.getByLabelText(/Motif obligatoire de la pause SLA/i), {
+    fireEvent.change(modalScope.getByLabelText(/Motif de la pause/i), {
       target: { value: 'En attente proforma mise à jour' }
     });
     expect(confirmPauseBtn).not.toBeDisabled();
     fireEvent.click(confirmPauseBtn);
     await vi.waitFor(() => {
-      // Appears both in the active third-party pause banner (left col) and on the collapsed Journal SmartDrawer summary row (right col)
-      expect(modalScope.getAllByText(/En attente proforma mise à jour/i).length).toBeGreaterThanOrEqual(2);
+      // Appears in the active third-party pause banner (left col) while right info pane remains collapsed by default
+      expect(modalScope.getAllByText(/En attente proforma mise à jour/i).length).toBeGreaterThanOrEqual(1);
     });
+
+    // Right Informations pane starts collapsed by default; opening it reveals the 4 SmartDrawers
+    const infoPane = modalScope.getByTestId('operation-info-pane-panel');
+    expect(infoPane).toHaveAttribute('data-pane-open', 'false');
+    fireEvent.click(modalScope.getByTestId('operation-info-pane-open-btn'));
+    expect(infoPane).toHaveAttribute('data-pane-open', 'true');
+    expect(modalScope.getAllByText(/En attente proforma mise à jour/i).length).toBeGreaterThanOrEqual(2);
 
     // Journal SmartDrawer starts collapsed (latest valid info only); clicking unfolds composer + history and marks seen
     const journalDrawer = modalScope.getByTestId('operation-journal-smart-drawer');
     expect(journalDrawer.getAttribute('data-smart-drawer-state')).toBe('active');
-    fireEvent.click(within(journalDrawer).getByRole('button', { name: /Journal & Historique/i }));
+    fireEvent.click(within(journalDrawer).getByRole('button', { name: /Commentaires & Historique/i }));
 
     // Adding a note triggers Undo Toast
     fireEvent.change(modalScope.getByLabelText(/Ajouter une note au journal/i), {
@@ -1067,15 +1080,20 @@ describe('Store hydration & 6-module UI smoke tests', () => {
       expect(useStore.getState().toast?.onUndo).toBeTypeOf('function');
     });
 
+    // Collapse the right info pane back to its rail
+    fireEvent.click(modalScope.getByTestId('operation-info-pane-close-btn'));
+    expect(infoPane).toHaveAttribute('data-pane-open', 'false');
+
     // Sticky Footer advances step strictly forward (zero "Retour" button)
     expect(modalScope.queryByText(/^Retour$/i)).toBeNull();
-    fireEvent.click(modalScope.getByRole('button', { name: /Valider & passer à l’étape suivante/i }));
+    fireEvent.click(modalScope.getByRole('button', { name: /Terminer cette étape/i }));
     await vi.waitFor(() => {
       const updated = useStore.getState().objectives.find((o) => o.id === 'obj-m2-local');
       expect(updated?.blocks[0].tasks[0].status).toBe('Validé');
     });
 
-    // Validated step's micro-steps are permanently disabled (forward-only lock)
+    // Validated step moves into compact "Autres étapes" SmartDrawer; expanding it confirms micro-steps are permanently disabled (forward-only lock)
+    fireEvent.click(modalScope.getByRole('button', { name: /1\. Collecte 3 devis/i }));
     const lockedMicroStepBtn = modalScope.getByRole('button', { name: /Contacter 3 fournisseurs/i });
     expect(lockedMicroStepBtn).toBeDisabled();
 
@@ -1325,11 +1343,11 @@ describe('Store hydration & 6-module UI smoke tests', () => {
       </MemoryRouter>
     );
 
-    // 2. Zero duplicate header search on /kanban; single Zone A search + inline pills + 1 "+ Nouveau dossier" CTA
+    // 2. Zero duplicate header search on /kanban; single Zone A search + inline pills + 1 "+ Nouvelle opération" CTA
     expect(queryByLabelText(/Rechercher dans la vue/i)).toBeNull();
-    const searchInput = getByLabelText(/Rechercher un dossier par titre, référence ou responsable/i);
+    const searchInput = getByLabelText(/Rechercher une opération par titre, référence ou responsable/i);
     expect(searchInput).toBeInTheDocument();
-    expect(getAllByRole('button', { name: /Nouveau dossier/i })).toHaveLength(1);
+    expect(getAllByRole('button', { name: /Nouvelle opération/i })).toHaveLength(1);
 
     // 3. All 5 balanced columns rendered with sticky headers, independent scroll & proper card routing
     const draftCol = getByTestId('kanban-column-Nouveau');
@@ -1343,15 +1361,15 @@ describe('Store hydration & 6-module UI smoke tests', () => {
     expect(within(blockedCol).getByText('Importation compresseur vis')).toBeInTheDocument();
     expect(within(blockedCol).getByText('3/4')).toBeInTheDocument();
     expect(within(blockedCol).getByText('Douane')).toBeInTheDocument();
-    expect(within(blockedCol).getByText('COMEX')).toBeInTheDocument();
-    expect(within(validationCol).getByText('Aucun dossier')).toBeInTheDocument();
-    expect(within(closedCol).getByText('Aucun dossier')).toBeInTheDocument();
+    expect(within(blockedCol).getByText('Import')).toBeInTheDocument();
+    expect(within(validationCol).getByText('Aucune opération')).toBeInTheDocument();
+    expect(within(closedCol).getByText('Aucune opération')).toBeInTheDocument();
 
     // 4. Inline urgency filter narrows cards cleanly without breaking column alignment
-    fireEvent.click(getByRole('button', { name: 'Bloqué (tiers)' }));
+    fireEvent.click(getByRole('button', { name: 'En attente' }));
     expect(within(blockedCol).getByText('Importation compresseur vis')).toBeInTheDocument();
     expect(within(draftCol).queryByText('Demande pièces détachées ligne B')).toBeNull();
-    expect(within(draftCol).getByText('Aucun dossier')).toBeInTheDocument();
+    expect(within(draftCol).getByText('Aucune opération')).toBeInTheDocument();
 
     // 5. Clicking a Kanban card opens Zone C XL Modal (z-[70] < Help z-[115], zero slide-over drawer)
     fireEvent.click(within(blockedCol).getByText('Importation compresseur vis'));
@@ -1512,13 +1530,13 @@ describe('Store hydration & 6-module UI smoke tests', () => {
       </MemoryRouter>
     );
 
-    // 2. Zone A: strictly ONE "+ Nouvelle échéance" CTA + Mois/Semaine/Agenda + inline Type & SLA filters
-    expect(getAllByRole('button', { name: /Nouvelle échéance/i })).toHaveLength(1);
+    // 2. Zone A: strictly ONE "+ Nouvelle opération" CTA + Mois/Semaine/Agenda + inline Type & SLA filters
+    expect(getAllByRole('button', { name: /Nouvelle opération/i })).toHaveLength(1);
     expect(getByRole('button', { name: 'Mois' })).toHaveAttribute('aria-pressed', 'true');
     expect(getByRole('button', { name: 'Semaine' })).toBeInTheDocument();
     expect(getByRole('button', { name: 'Agenda' })).toBeInTheDocument();
-    expect(getByRole('button', { name: 'COMEX Import' })).toBeInTheDocument();
-    expect(getByRole('button', { name: 'Critiques (< 48h)' })).toBeInTheDocument();
+    expect(getByRole('button', { name: 'Import' })).toBeInTheDocument();
+    expect(getByRole('button', { name: 'Bientôt (< 48h)' })).toBeInTheDocument();
 
     // 3. Today's cell caps visible pills (2-3) and renders interactive "+N autres" opening CalendarDayModal (XL Modal below Help)
     const todayCell = getByTestId(`calendar-day-${todayKey}`);
@@ -1540,7 +1558,7 @@ describe('Store hydration & 6-module UI smoke tests', () => {
     const dayModalScope = within(dayModal);
     expect(dayModalScope.getByText('Dédouanement port Oran COMEX')).toBeInTheDocument();
     expect(dayModalScope.getByText('Prestation calibration capteurs')).toBeInTheDocument();
-    fireEvent.click(dayModalScope.getByRole('button', { name: 'COMEX' }));
+    fireEvent.click(dayModalScope.getByRole('button', { name: 'Import' }));
     expect(dayModalScope.getAllByText('Dédouanement port Oran COMEX').length).toBeGreaterThanOrEqual(1);
     expect(dayModalScope.queryByText('Prestation calibration capteurs')).toBeNull();
 
@@ -1548,8 +1566,8 @@ describe('Store hydration & 6-module UI smoke tests', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(queryByTestId('calendar-day-xl-modal')).toBeNull();
 
-    // 4. Filter by COMEX Import -> click event directly -> opens OperationDetailsModal XL Modal & preserves filter on Escape
-    fireEvent.click(getByRole('button', { name: 'COMEX Import' }));
+    // 4. Filter by Import -> click event directly -> opens OperationDetailsModal XL Modal & preserves filter on Escape
+    fireEvent.click(getByRole('button', { name: 'Import' }));
     fireEvent.click(within(todayCell).getByText('Dédouanement port Oran COMEX'));
 
     const opBackdrop = getByTestId('operation-xl-modal-backdrop');
@@ -1558,7 +1576,7 @@ describe('Store hydration & 6-module UI smoke tests', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(queryByTestId('operation-xl-modal-backdrop')).toBeNull();
     // Filter context preserved
-    expect(getByRole('button', { name: 'COMEX Import' })).toHaveAttribute('aria-pressed', 'true');
+    expect(getByRole('button', { name: 'Import' })).toHaveAttribute('aria-pressed', 'true');
 
     // 5. Traced rescheduling logs REPLANIFICATION without regressing launched status
     const ok = await useStore.getState().updateObjective({
@@ -1927,9 +1945,9 @@ describe('Store hydration & 6-module UI smoke tests', () => {
     expect(getByRole('button', { name: 'Trim.' })).toBeInTheDocument();
     expect(getByRole('button', { name: 'Année' })).toBeInTheDocument();
     expect(getByRole('button', { name: 'Perso.' })).toBeInTheDocument();
-    expect(getByRole('button', { name: 'Local Biens' })).toBeInTheDocument();
-    expect(getByRole('button', { name: 'COMEX Import' })).toBeInTheDocument();
-    expect(getByRole('button', { name: 'Fast-Track' })).toBeInTheDocument();
+    expect(getByRole('button', { name: 'Achat local' })).toBeInTheDocument();
+    expect(getByRole('button', { name: 'Import' })).toBeInTheDocument();
+    expect(getByRole('button', { name: 'Urgent' })).toBeInTheDocument();
     expect(getByLabelText(/Filtrer par catégorie ou domaine/i)).toBeInTheDocument();
 
     // Consolidated Export dropdown shows CSV / Excel / PDF without duplicating primary CTAs
@@ -2115,12 +2133,12 @@ describe('Store hydration & 6-module UI smoke tests', () => {
       </MemoryRouter>
     );
 
-    expect(adminNav.getByRole('link', { name: /Fonctionnalités & Workflows/i })).toHaveAttribute('href', '/workflow-settings');
-    expect(adminNav.getByRole('link', { name: /Réglages de l’Application/i })).toHaveAttribute('href', '/settings');
+    expect(adminNav.getByRole('link', { name: /Modèles & Règles/i })).toHaveAttribute('href', '/workflow-settings');
+    expect(adminNav.getByRole('link', { name: /Paramètres/i })).toHaveAttribute('href', '/settings');
 
-    // 3-level Breadcrumb in Header (PUMA / Réglages de l’Application / Sécurité RBAC & Audit)
+    // 3-level Breadcrumb in Header (PUMA / Paramètres / Sécurité RBAC & Audit)
     const headerBreadcrumb = adminNav.getByLabelText(/Fil d'Ariane/i);
-    expect(within(headerBreadcrumb).getByText('Réglages de l’Application')).toBeInTheDocument();
+    expect(within(headerBreadcrumb).getByText('Paramètres')).toBeInTheDocument();
     expect(within(headerBreadcrumb).getByText('Sécurité RBAC & Audit')).toBeInTheDocument();
 
     // Module A left nav has EXACTLY the 8 technical sections and ZERO business sections
@@ -2254,8 +2272,8 @@ describe('Store hydration & 6-module UI smoke tests', () => {
         <WorkflowSettingsPage />
       </MemoryRouter>
     );
-    expect(rgView.getByRole('link', { name: /Fonctionnalités & Workflows/i })).toBeInTheDocument();
-    expect(rgView.queryByRole('link', { name: /Réglages de l’Application/i })).toBeNull();
+    expect(rgView.getByRole('link', { name: /Modèles & Règles/i })).toBeInTheDocument();
+    expect(rgView.queryByRole('link', { name: /Paramètres/i })).toBeNull();
     expect(rgView.getByRole('button', { name: /Ajouter un modèle/i })).toBeInTheDocument();
     expect(rgView.queryByTitle(/Supprimer le modèle/i)).toBeNull();
     expect(rgView.queryByRole('button', { name: /Réglages Application/i })).toBeNull();
@@ -2292,8 +2310,8 @@ describe('Store hydration & 6-module UI smoke tests', () => {
         <WorkflowSettingsPage />
       </MemoryRouter>
     );
-    expect(collabView.queryByRole('link', { name: /Fonctionnalités & Workflows/i })).toBeNull();
-    expect(collabView.queryByRole('link', { name: /Réglages de l’Application/i })).toBeNull();
+    expect(collabView.queryByRole('link', { name: /Modèles & Règles/i })).toBeNull();
+    expect(collabView.queryByRole('link', { name: /Paramètres/i })).toBeNull();
     expect(collabView.getByText(/Accès restreint/i)).toBeInTheDocument();
     collabView.unmount();
 
@@ -2309,5 +2327,55 @@ describe('Store hydration & 6-module UI smoke tests', () => {
     expect(helpView.getAllByText(/Réglages des Fonctionnalités & Workflows/i).length).toBeGreaterThanOrEqual(1);
     useStore.setState({ helpModalOpen: false, currentUser: MOCK_ADMIN, effectivePermissions: null });
     helpView.unmount();
+  });
+
+  it('supports 1-screen fast operation creation (title only, optional drawers collapsed, on-demand Personnaliser) and guided tracking', async () => {
+    seedAuthenticatedStore();
+    const onClose = vi.fn();
+
+    const { getByLabelText, getByRole, getByTestId, getByText, queryByRole, unmount } = render(
+      <MemoryRouter>
+        <NewTaskModal isOpen onClose={onClose} />
+      </MemoryRouter>
+    );
+
+    // Essential fields visible immediately on screen 1; optional SmartDrawers start collapsed
+    const titleInput = getByLabelText(/Titre de l’opération/i) as HTMLInputElement;
+    expect(titleInput).toBeInTheDocument();
+    expect(getByLabelText(/Modèle d’opération/i)).toBeInTheDocument();
+    expect(getByText('Fournisseur & Budget')).toBeInTheDocument();
+    expect(getByText('Validateur, service & copies')).toBeInTheDocument();
+    expect(getByText('Répétition automatique')).toBeInTheDocument();
+    expect(getByText('Mots-clés & Notes')).toBeInTheDocument();
+
+    // Right "Étapes prévues" pane starts collapsed by default on the right rail
+    const stepsPane = getByTestId('new-task-steps-pane-panel');
+    expect(stepsPane).toHaveAttribute('data-pane-open', 'false');
+    expect(queryByRole('button', { name: /Personnaliser/i })).toBeNull();
+
+    // Clicking the right rail slides open the "Étapes prévues" pane in simple numbered preview mode
+    fireEvent.click(getByTestId('new-task-steps-pane-open-btn'));
+    expect(stepsPane).toHaveAttribute('data-pane-open', 'true');
+    expect(queryByRole('button', { name: /Ajouter un groupe/i })).toBeNull();
+    fireEvent.click(getByRole('button', { name: /Personnaliser/i }));
+    expect(getByRole('button', { name: /Ajouter un groupe/i })).toBeInTheDocument();
+    fireEvent.click(getByRole('button', { name: /Terminer l’édition/i }));
+
+    // Collapsing it folds back to the right rail cleanly
+    fireEvent.click(getByTestId('new-task-steps-pane-close-btn'));
+    expect(stepsPane).toHaveAttribute('data-pane-open', 'false');
+
+    // Creating with title ONLY (empty description) succeeds cleanly
+    fireEvent.change(titleInput, { target: { value: 'Achat consommables atelier soudure' } });
+    fireEvent.click(getByRole('button', { name: /Créer l’opération/i }));
+
+    await vi.waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(
+        useStore.getState().objectives.some((o) => o.title === 'Achat consommables atelier soudure')
+      ).toBe(true);
+    });
+
+    unmount();
   });
 });

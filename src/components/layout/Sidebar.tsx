@@ -27,12 +27,12 @@ interface NavItem {
 const navItems: NavItem[] = [
   { icon: LayoutDashboard, label: 'Tableau de bord', path: '/', permission: 'modules.dashboard', group: 'workspace' },
   { icon: CheckSquare, label: 'Opérations', path: '/tasks', permission: 'modules.tasks', group: 'workspace' },
-  { icon: KanbanSquare, label: 'Flux Kanban', path: '/kanban', permission: 'modules.kanban', group: 'workspace' },
+  { icon: KanbanSquare, label: 'Tableau', path: '/kanban', permission: 'modules.kanban', group: 'workspace' },
   { icon: CalendarIcon, label: 'Calendrier', path: '/calendar', permission: 'modules.calendar', group: 'workspace' },
   { icon: BarChart3, label: 'Analyses', path: '/analysis', permission: 'modules.analysis', group: 'workspace' },
   {
     icon: Workflow,
-    label: 'Fonctionnalités & Workflows',
+    label: 'Modèles & Règles',
     path: '/workflow-settings',
     permission: 'modules.workflow_settings',
     requiredPermission: 'workflow_settings.view',
@@ -40,7 +40,7 @@ const navItems: NavItem[] = [
   },
   {
     icon: Settings,
-    label: 'Réglages de l’Application',
+    label: 'Paramètres',
     path: '/settings',
     permission: 'modules.admin',
     group: 'config'
@@ -106,17 +106,15 @@ export function Sidebar() {
               ? `${item.label} (${urgentTaskCount} alertes)`
               : item.label
             : item.path === '/workflow-settings'
-              ? 'Réglages des Fonctionnalités & Workflows'
+              ? 'Modèles d’opérations et règles métier'
               : item.path === '/settings'
-                ? 'Réglages de l’Application'
+                ? 'Paramètres de l’application'
                 : undefined
         }
         aria-label={
           collapsed
             ? item.label
-            : item.path === '/workflow-settings'
-              ? 'Réglages des Fonctionnalités & Workflows'
-              : undefined
+            : undefined
         }
         className={({ isActive }) =>
           cn(
@@ -194,7 +192,7 @@ export function Sidebar() {
                 <span className="block truncate text-base font-semibold tracking-tight text-slate-50">
                   {companyInfo.name}
                 </span>
-                <span className="block truncate text-[11px] text-slate-400">Pilotage industriel</span>
+                <span className="block truncate text-[11px] text-slate-400">Suivi des opérations</span>
               </div>
             )}
           </NavLink>
@@ -211,7 +209,7 @@ export function Sidebar() {
         >
           <div className="space-y-1">
             {!sidebarCollapsed && (
-              <p className="px-3 pb-1.5 text-[11px] font-medium tracking-wide text-slate-400">Espace de pilotage</p>
+              <p className="px-3 pb-1.5 text-[11px] font-medium tracking-wide text-slate-400">Navigation</p>
             )}
             {workspaceItems.map((item) => renderNavLink(item, sidebarCollapsed))}
           </div>
@@ -219,7 +217,7 @@ export function Sidebar() {
           {configItems.length > 0 && (
             <div className="space-y-1 border-t border-[var(--sidebar-border)] pt-4">
               {!sidebarCollapsed && (
-                <p className="px-3 pb-1.5 text-[11px] font-medium tracking-wide text-slate-400">Configuration</p>
+                <p className="px-3 pb-1.5 text-[11px] font-medium tracking-wide text-slate-400">Réglages</p>
               )}
               {configItems.map((item) => renderNavLink(item, sidebarCollapsed))}
             </div>

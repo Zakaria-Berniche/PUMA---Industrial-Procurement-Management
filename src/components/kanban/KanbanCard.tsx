@@ -1,8 +1,9 @@
 import React from 'react';
 import { Draggable } from '@hello-pangea/dnd';
-import { AlertCircle, CheckCircle2, Clock, Lock, PauseCircle, ShieldAlert } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Clock, Lock, PauseCircle, Repeat, ShieldAlert } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
 import { computeOperationProgress, formatOperationSlaDisplay } from '../operations/operationsHelpers';
+import { formatRecurrenceSummaryFr } from '../../lib/recurrenceUtils';
 import { isObjectiveLaunched, isObjectiveLockedTerminal } from '../../lib/workflowStateMachine';
 import { getKanbanFlowShortMeta, getKanbanThirdPartyTag } from './kanbanHelpers';
 import type { Objective, User, WorkflowTemplate } from '../../types';
@@ -58,7 +59,7 @@ export const KanbanCard = React.memo(function KanbanCard({
           : 'bg-emerald-500';
 
   // Keep SLA pill concise & non-redundant when third-party tag is shown right beside it
-  const compactSlaLabel = slaDisplay.isPausedThirdParty ? 'Pause SLA' : slaDisplay.label;
+  const compactSlaLabel = slaDisplay.isPausedThirdParty ? 'En pause' : slaDisplay.label;
 
   return (
     <Draggable draggableId={objective.id} index={index} isDragDisabled={!canEdit || isTerminal}>
@@ -103,6 +104,14 @@ export const KanbanCard = React.memo(function KanbanCard({
                   <Lock className="h-2.5 w-2.5" aria-hidden="true" />
                 </span>
               )}
+              {objective.recurrence?.isActive && (
+                <span
+                  title={`Automatisée : ${formatRecurrenceSummaryFr(objective.recurrence)}`}
+                  className="inline-flex shrink-0 text-emerald-600"
+                >
+                  <Repeat className="h-2.5 w-2.5" aria-hidden="true" />
+                </span>
+              )}
             </div>
 
             <span
@@ -122,8 +131,8 @@ export const KanbanCard = React.memo(function KanbanCard({
             className="mt-2 flex items-center gap-2"
             title={
               progress.totalMicroSteps > 0
-                ? `${progress.completedMicroSteps}/${progress.totalMicroSteps} micro-étapes · ${progress.completedSteps}/${progress.totalSteps} étapes`
-                : `${progress.completedSteps}/${progress.totalSteps} étapes validées`
+                ? `${progress.completedMicroSteps}/${progress.totalMicroSteps} points vérifiés · ${progress.completedSteps}/${progress.totalSteps} étapes`
+                : `${progress.completedSteps}/${progress.totalSteps} étapes terminées`
             }
           >
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-subtle)]">

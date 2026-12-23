@@ -185,7 +185,7 @@ export function OperationBusinessDrawers({
     });
     if (ok) {
       showToast({
-        message: enabled ? 'Dérogation 3 devis enregistrée' : 'Dérogation retirée',
+        message: enabled ? 'Exception enregistrée' : 'Exception retirée',
         type: 'success'
       });
     }
@@ -196,7 +196,7 @@ export function OperationBusinessDrawers({
       ...objective,
       comexData: comexDraft
     });
-    if (ok) showToast({ message: 'Dossier COMEX mis à jour', type: 'success' });
+    if (ok) showToast({ message: 'Suivi Import enregistré', type: 'success' });
   };
 
   const setDocStatus = (docCode: string, status: 'Manquant' | 'Reçu' | 'Validé') => {
@@ -245,7 +245,7 @@ export function OperationBusinessDrawers({
       },
       retentionGuarantee: retDraft
     });
-    if (ok) showToast({ message: '3-Way Match & Retenue de garantie enregistrés', type: 'success' });
+    if (ok) showToast({ message: 'Contrôle facture et retenue enregistrés', type: 'success' });
   };
 
   const triggerLinkedLitigation = async () => {
@@ -312,8 +312,8 @@ export function OperationBusinessDrawers({
     });
     showToast({
       message: shouldBlockPayment
-        ? 'Ticket Litige TRV-LIT-12 créé et règlement bloqué automatiquement'
-        : 'Ticket Litige TRV-LIT-12 créé et rattaché au dossier',
+        ? 'Litige déclaré et paiement bloqué automatiquement'
+        : 'Litige déclaré et lié à cette opération',
       type: 'warning'
     });
   };
@@ -335,23 +335,30 @@ export function OperationBusinessDrawers({
     (demurrage.level === 'critical' || (comexConfig.enforceDocumentBundleOnClose && !bundleStatus.isComplete));
   const matchHasAlert = matchEval.hasPriceAlert || Boolean(objective.paymentBlocked);
 
+  const showReceptionDrawer =
+    budgetMatchConfig.threeWayMatchEnabled &&
+    (objective.status !== 'Nouveau' ||
+      (objective.receptions?.length || 0) > 0 ||
+      Boolean(objective.threeWayMatch?.invoiceNumber) ||
+      Boolean(objective.paymentBlocked));
+
   return (
     <div className="space-y-3">
-      {/* 1. Gouvernance DoA, 3 Devis, Savings, Intérim & ERP */}
+      {/* 1. Validations, Devis & Synchronisation ERP */}
       <SmartDrawer
         id="business-governance"
-        title="Gouvernance DoA, 3 Devis & ERP"
+        title="Validations & Devis"
         icon={<Scale className="h-3.5 w-3.5" />}
         hasAlert={govHasAlert}
         alertLabel={objective.paymentBlocked ? 'Paiement bloqué' : '3 devis requis'}
         hasChange={doaTiers.length > 0 || savings.hasData || Boolean(activeDelegate)}
         lastStep={
           objective.paymentBlocked
-            ? 'Règlement bloqué (litige actif)'
+            ? 'Paiement bloqué (litige en cours)'
             : quotesCheck.applicable
               ? quotesCheck.message
               : doaTiers.length > 0
-                ? `${doaTiers.length} palier(s) DoA`
+                ? `${doaTiers.length} validation(s) requise(s)`
                 : 'Conforme'
         }
         seenKey={`op:${objective.id}:gov`}
@@ -362,23 +369,23 @@ export function OperationBusinessDrawers({
             <div className="flex items-center gap-2 rounded-xl border border-violet-500/25 bg-violet-500/10 p-2.5 text-violet-700">
               <UserCheck className="h-4 w-4 shrink-0" />
               <span>
-                <strong>Intérim actif :</strong> {delegateUser.name} assure les validations jusqu’au{' '}
-                {activeDelegate.endDate} ({activeDelegate.reason}).
+                <strong>Remplaçant actif :</strong> {delegateUser.name} valide jusqu’au {activeDelegate.endDate} (
+                {activeDelegate.reason}).
               </span>
             </div>
           )}
 
-          {/* DoA & Savings summary */}
+          {/* Validations & Économie summary */}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div className="rounded-xl bg-[var(--surface-subtle)] p-3">
-              <p className="text-[10px] font-semibold uppercase text-slate-400">Matrice DoA ({scope})</p>
+              <p className="text-[10px] font-semibold uppercase text-slate-400">Validations requises</p>
               {doaTiers.length === 0 ? (
-                <p className="mt-1 text-slate-300">Aucun palier supplémentaire requis</p>
+                <p className="mt-1 text-slate-300">Aucune validation supplémentaire</p>
               ) : (
                 <ul className="mt-1 space-y-1">
                   {doaTiers.map((t) => (
                     <li key={t.id} className="font-medium text-[var(--foreground)]">
-                      {t.label} → <span className="text-emerald-700">{t.requiredRole}</span> ({t.slaHours}h)
+                      {t.label} → <span className="text-emerald-700">{t.requiredRole}</span>
                     </li>
                   ))}
                 </ul>
@@ -387,7 +394,7 @@ export function OperationBusinessDrawers({
 
             {businessRulesConfig.trackSavingsEnabled && (
               <div className="rounded-xl bg-[var(--surface-subtle)] p-3">
-                <p className="text-[10px] font-semibold uppercase text-slate-400">Économies négociées (Savings)</p>
+                <p className="text-[10px] font-semibold uppercase text-slate-400">Économie réalisée</p>
                 {savings.hasData ? (
                   <p
                     className={`mt-1 flex items-center gap-1.5 text-sm font-bold tabular-nums ${
@@ -399,7 +406,7 @@ export function OperationBusinessDrawers({
                     {savings.savingsDZD.toLocaleString('fr-FR')} DZD ({savings.savingsPct}%)
                   </p>
                 ) : (
-                  <p className="mt-1 text-slate-400">Renseignez un budget initial estimé pour calculer le gain.</p>
+                  <p className="mt-1 text-slate-400">Renseignez un budget prévu pour calculer l’économie.</p>
                 )}
               </div>
             )}
@@ -416,13 +423,13 @@ export function OperationBusinessDrawers({
                   <span className="font-medium text-[var(--foreground)]">{quotesCheck.message}</span>
                 </div>
                 <Button type="button" variant="outline" size="sm" onClick={onNavigateToMatrix}>
-                  Ouvrir Matrice Comparative
+                  Comparer les offres
                 </Button>
               </div>
 
               {businessRulesConfig.allowWaiver && canEdit && !isTerminalLocked && (
                 <div className="mt-2 space-y-2 border-t border-[var(--surface-hairline)] pt-2">
-                  <p className="text-[11px] font-semibold text-slate-400">Dérogation de mise en concurrence</p>
+                  <p className="text-[11px] font-semibold text-slate-400">Exception (moins de 3 devis)</p>
                   <div className="flex flex-wrap gap-2">
                     <select
                       value={waiverReason}
@@ -439,7 +446,7 @@ export function OperationBusinessDrawers({
                       type="text"
                       value={waiverJustif}
                       onChange={(e) => setWaiverJustif(e.target.value)}
-                      placeholder="Justification / réf. accord DG…"
+                      placeholder="Motif / accord direction…"
                       className="liquid-input h-8 flex-1 rounded-lg px-2.5 text-xs"
                     />
                     {objective.waiver?.enabled ? (
@@ -448,7 +455,7 @@ export function OperationBusinessDrawers({
                       </Button>
                     ) : (
                       <Button type="button" size="sm" onClick={() => saveWaiver(true)}>
-                        Valider dérogation
+                        Valider
                       </Button>
                     )}
                   </div>
@@ -463,35 +470,35 @@ export function OperationBusinessDrawers({
               <Database className="h-4 w-4 text-emerald-600" />
               <div>
                 <p className="font-semibold text-[var(--foreground)]">
-                  Passerelle ERP ({erpStatus.provider.toUpperCase()})
+                  Synchronisation ERP ({erpStatus.provider.toUpperCase()})
                 </p>
                 <p className="text-[11px] text-slate-400">
                   {objective.erpSync?.externalPoNumber
                     ? `Réf. ERP : ${objective.erpSync.externalPoNumber}`
-                    : 'Non synchronisé avec Odoo / ERP'}
+                    : 'Non synchronisée'}
                 </p>
               </div>
             </div>
             {canEdit && (
               <Button type="button" variant="outline" size="sm" onClick={handlePushErp} disabled={isPushingErp}>
-                {isPushingErp ? 'Synchro…' : 'Synchroniser ERP'}
+                {isPushingErp ? 'Synchro…' : 'Synchroniser'}
               </Button>
             )}
           </div>
         </div>
       </SmartDrawer>
 
-      {/* 2. Dossier COMEX Structuré (conditionnel sur périmètre COMEX) */}
+      {/* 2. Suivi Import (conditionnel sur périmètre COMEX) */}
       {scope === 'COMEX' && comexConfig.comexModuleEnabled && (
         <SmartDrawer
           id="comex-dossier"
-          title="Dossier COMEX · Liasse, Surestaries & Coût de Revient"
+          title="Suivi Import · Documents, Port & Coût"
           icon={<Anchor className="h-3.5 w-3.5" />}
           heavy
           hasAlert={comexHasAlert}
-          alertLabel={demurrage.level === 'critical' ? `Surestaries +${demurrage.overdueDays}j` : 'Liasse incomplète'}
+          alertLabel={demurrage.level === 'critical' ? `Frais port +${demurrage.overdueDays}j` : 'Documents manquants'}
           hasChange={Boolean(objective.comexData?.domiciliationNumber || objective.comexData?.d10Number)}
-          lastStep={`Liasse ${bundleStatus.receivedCount}/${bundleStatus.totalRequired} · Rendu usine ${landedCost.totalLandedCostDZD.toLocaleString('fr-FR')} DZD`}
+          lastStep={`Documents ${bundleStatus.receivedCount}/${bundleStatus.totalRequired} · Coût livré ${landedCost.totalLandedCostDZD.toLocaleString('fr-FR')} DZD`}
           seenKey={`op:${objective.id}:comex`}
           changeFingerprint={`${bundleStatus.receivedCount}:${demurrage.overdueDays}:${comexDraft.bankClearanceStatus || ''}`}
         >
@@ -714,7 +721,7 @@ export function OperationBusinessDrawers({
             {/* Landed Cost Calculator */}
             {comexConfig.landedCostEnabled && (
               <div className="space-y-2 rounded-xl border border-[var(--surface-hairline)] p-3">
-                <p className="font-semibold text-[var(--foreground)]">Calculateur Coût de Revient (Landed Cost)</p>
+                <p className="font-semibold text-[var(--foreground)]">Coût total livré</p>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <div>
                     <label className="text-[10px] text-slate-400">FOB (devise)</label>
@@ -790,7 +797,7 @@ export function OperationBusinessDrawers({
             {canEdit && !isTerminalLocked && (
               <div className="flex justify-end">
                 <Button type="button" size="sm" onClick={saveComex}>
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Enregistrer le dossier COMEX
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Enregistrer
                 </Button>
               </div>
             )}
@@ -798,31 +805,31 @@ export function OperationBusinessDrawers({
         </SmartDrawer>
       )}
 
-      {/* 3. Réceptions partielles, 3-Way Match, Retenue de Garantie & Litige 1-clic */}
-      {budgetMatchConfig.threeWayMatchEnabled && (
+      {/* 3. Livraisons & Contrôle Facture */}
+      {showReceptionDrawer && (
         <SmartDrawer
           id="reception-three-way"
-          title="Réceptions, 3-Way Match & Retenue de Garantie"
+          title="Livraisons & Contrôle facture"
           icon={<PackageCheck className="h-3.5 w-3.5" />}
           heavy
           hasAlert={matchHasAlert}
-          alertLabel={objective.paymentBlocked ? 'Bloqué litige' : `Écart ${matchEval.priceVariancePct}%`}
+          alertLabel={objective.paymentBlocked ? 'Bloqué (litige)' : `Écart ${matchEval.priceVariancePct}%`}
           hasChange={(objective.receptions?.length || 0) > 0 || Boolean(objective.threeWayMatch?.invoiceNumber)}
-          lastStep={`${objective.receptions?.length || 0} réception(s) · 3-Way : ${matchEval.computedStatus}`}
+          lastStep={`${objective.receptions?.length || 0} livraison(s) · Facture : ${matchEval.computedStatus}`}
           totalItems={objective.receptions?.length || 0}
           seenKey={`op:${objective.id}:3way`}
           changeFingerprint={`${objective.receptions?.length || 0}:${matchEval.computedStatus}:${objective.retentionGuarantee?.status || ''}`}
         >
           <div className="space-y-4 text-xs">
-            {/* Réceptions partielles */}
+            {/* Livraisons */}
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-semibold text-[var(--foreground)]">
-                  Livraisons & Réceptions partielles ({objective.receptions?.length || 0})
+                  Livraisons reçues ({objective.receptions?.length || 0})
                 </p>
                 {canEdit && !isTerminalLocked && (
                   <Button type="button" variant="destructive" size="sm" onClick={triggerLinkedLitigation}>
-                    <ShieldAlert className="h-3.5 w-3.5" /> Déclarer Litige / NC (TRV-LIT-12)
+                    <ShieldAlert className="h-3.5 w-3.5" /> Signaler un litige
                   </Button>
                 )}
               </div>
@@ -896,10 +903,10 @@ export function OperationBusinessDrawers({
               )}
             </div>
 
-            {/* 3-Way Match */}
+            {/* Contrôle Commande / Livraison / Facture */}
             <div className="space-y-2 rounded-xl bg-[var(--surface-subtle)] p-3">
               <div className="flex items-center justify-between">
-                <p className="font-semibold text-[var(--foreground)]">Rapprochement 3 Voies (BC / BR / Facture)</p>
+                <p className="font-semibold text-[var(--foreground)]">Contrôle Commande / Livraison / Facture</p>
                 <Badge
                   variant={
                     matchEval.computedStatus === 'Conforme'
@@ -1041,7 +1048,7 @@ export function OperationBusinessDrawers({
             {canEdit && !isTerminalLocked && (
               <div className="flex justify-end">
                 <Button type="button" size="sm" onClick={saveThreeWayAndRetention}>
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Enregistrer 3-Way Match & Retenue
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Enregistrer
                 </Button>
               </div>
             )}

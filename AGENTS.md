@@ -7,8 +7,9 @@ description: Loi UI/UX obligatoire PUMA — Modales XL à backdrop flouté/assom
 > **RÈGLE IMPÉRATIVE & PERMANENTE** : Toute création ou modification d'interface dans ce projet DOIT respecter strictement les lois ci-dessous sans exception.
 
 ## 1. Zéro panneau latéral (Drawer / Slide-Over) & Zéro interface mobile
-- Ne **jamais** créer ni réintroduire de panneau latéral coulissant (`Drawer`, `slide-in-from-right`, `slide-in-from-left`), ni d'interface mobile dédiée (barre inférieure mobile, menu burger, vue cartes mobile).
+- Ne **jamais** créer ni réintroduire de panneau latéral coulissant au niveau page (`Drawer`, `slide-in-from-right`, `slide-in-from-left`), ni d'interface mobile dédiée (barre inférieure mobile, menu burger, vue cartes mobile).
 - Toutes les vues de détail, d'analyse, de configuration et les écrans denses utilisent une **XL Modal / Full-Screen Modal** centrée via `src/components/ui/Modal.tsx` (ou `OperationDetailsModal` / `NewTaskModal`).
+- **Exception encadrée — Volet secondaire interne repliable (`CollapsibleSidePane`)** : à l'intérieur d'une XL Modal / Full-Screen Modal uniquement (`NewTaskModal`, `OperationDetailsModal`), un volet contextuel interne (`src/components/ui/CollapsibleSidePane.tsx`) peut être utilisé sous réserve qu'il démarre **replié par défaut** en rail vertical compact (`48px`), se comporte en split-pane interne sur grand écran (`>= xl`) ou en volet interne borné à la modale sur `< xl`, utilise le montage paresseux + attribut `inert` quand replié, et conserve l'architecture `SmartDrawer` à l'intérieur.
 - **Backdrop obligatoire** : arrière-plan réellement flouté et assombri via `.liquid-scrim` (`rgba(11, 18, 32, 0.56)` + `backdrop-blur-md`) ou `.liquid-scrim-strong`. **Ne jamais utiliser `bg-slate-900/*`** (inversé en gris clair `#f1f5f9` dans `:root` de `src/index.css`).
 - **Header fixe minimal** : titre, actions globales/export, dégagement haut `pt-14` sous le bouton `? Aide` (`z-[115]`), et bouton de fermeture `X` (`44×44px`). **Ne jamais dupliquer ces actions globales à l'intérieur des tiroirs.**
 

@@ -56,6 +56,7 @@ import {
 } from '../components/analysis/analysisHelpers';
 import { OperationDetailsModal } from '../components/operations/OperationDetailsModal';
 import {
+  DOSSIER_FLOW_LABELS,
   matchesDossierFlowFilter,
   type DossierFlowFilter
 } from '../components/dashboard/dashboardHelpers';
@@ -356,6 +357,13 @@ export default function Analysis() {
 
   const handleExportPdf = () => {
     setExportMenuOpen(false);
+    const activeFilters: string[] = [];
+    if (flowFilter !== 'all') {
+      activeFilters.push(`Flux : ${DOSSIER_FLOW_LABELS[flowFilter]}`);
+    }
+    if (domainFilter !== 'all') {
+      activeFilters.push(`Domaine : ${domainFilter}`);
+    }
     exportAnalysisToPdf(
       `puma-analyses-${period}-${new Date().toISOString().slice(0, 10)}.pdf`,
       dateWindow.label,
@@ -364,9 +372,17 @@ export default function Analysis() {
       blockingRows,
       slowPoints,
       reportConfig,
-      companyInfo?.name || 'PUMA'
+      companyInfo?.name || 'PUMA',
+      companyInfo,
+      { filterSummary: activeFilters.length > 0 ? activeFilters.join(' · ') : undefined }
     );
-    showToast({ message: 'Rapport analytique PDF ouvert dans un nouvel onglet', type: 'success' });
+    showToast({
+      message:
+        reportConfig?.openMode === 'download'
+          ? 'Rapport analytique PDF téléchargé'
+          : 'Rapport analytique PDF ouvert dans un nouvel onglet',
+      type: 'success'
+    });
   };
 
   // Matrices tab helpers (preserved business logic)

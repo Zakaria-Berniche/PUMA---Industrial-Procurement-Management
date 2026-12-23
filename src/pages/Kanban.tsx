@@ -51,6 +51,7 @@ export function Kanban() {
   const memoObjectives = useMemo(() => objectives || [], [objectives]);
   const [columnOrderMap, setColumnOrderMap] = useState<Partial<Record<KanbanColumnId, string[]>>>({});
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+  const [duplicateEditorSource, setDuplicateEditorSource] = useState<Objective | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [pendingClosureTask, setPendingClosureTask] = useState<Objective | null>(null);
   const [draggingTask, setDraggingTask] = useState<{
@@ -457,8 +458,8 @@ export function Kanban() {
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Rechercher titre, réf, porteur…"
-            aria-label="Rechercher un dossier par titre, référence ou responsable"
+            placeholder="Rechercher une opération…"
+            aria-label="Rechercher une opération par titre, référence ou responsable"
             className="liquid-input h-8.5 w-full rounded-xl pl-8 pr-8 text-xs text-slate-50 placeholder:text-slate-400"
           />
           {searchQuery ? (
@@ -571,7 +572,7 @@ export function Kanban() {
               onClick={() => setIsNewModalOpen(true)}
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Nouveau dossier
+              Nouvelle opération
             </Button>
           )}
         </div>
@@ -708,7 +709,7 @@ export function Kanban() {
                         >
                           {columnTasks.length === 0 && !snapshot.isDraggingOver && (
                             <div className="flex h-20 items-center justify-center rounded-xl border border-dashed border-[var(--surface-hairline)] px-3 text-center text-[11px] text-slate-400">
-                              {isBackwardDropBlocked ? 'Retour arrière bloqué' : 'Aucun dossier'}
+                              {isBackwardDropBlocked ? 'Retour arrière impossible' : 'Aucune opération'}
                             </div>
                           )}
 
@@ -740,12 +741,24 @@ export function Kanban() {
       {/* =====================================================================
           ZONE C — XL Full-Screen Modals (Zero Drawers, Zero Context Loss)
          ===================================================================== */}
-      <NewTaskModal isOpen={isNewModalOpen} onClose={() => setIsNewModalOpen(false)} />
+      <NewTaskModal
+        isOpen={isNewModalOpen}
+        initialDuplicateSource={duplicateEditorSource}
+        onClose={() => {
+          setIsNewModalOpen(false);
+          setDuplicateEditorSource(null);
+        }}
+      />
 
       <OperationDetailsModal
         taskId={selectedTaskId}
         isOpen={!!selectedTaskId}
         onClose={() => setSelectedTaskId(null)}
+        onSelectTask={(id) => setSelectedTaskId(id)}
+        onDuplicateInEditor={(src) => {
+          setDuplicateEditorSource(src);
+          setIsNewModalOpen(true);
+        }}
       />
 
       {/* Explicit Confirmation exclusively for irreversible Drag-to-Close */}
@@ -753,15 +766,15 @@ export function Kanban() {
         isOpen={!!pendingClosureTask}
         onClose={() => setPendingClosureTask(null)}
         onConfirm={handleConfirmDragClosure}
-        title="Clôturer définitivement ce dossier ?"
+        title="Terminer cette opération ?"
         description={
           pendingClosureTask
-            ? `« ${pendingClosureTask.title} » passera dans la colonne Clôturé et sera définitivement verrouillé (aucun retour arrière possible).`
+            ? `« ${pendingClosureTask.title} » passera en Terminé et ne pourra plus être modifiée.`
             : ''
         }
         variant="default"
-        requireCheckboxLabel="Je confirme la clôture définitive et le verrouillage de ce dossier."
-        confirmLabel="Valider & clôturer"
+        requireCheckboxLabel="Je confirme vouloir terminer cette opération."
+        confirmLabel="Terminer"
       />
     </div>
   );
