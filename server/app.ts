@@ -30,10 +30,12 @@ import {
   adminUpdateUserSchema,
   changePasswordSchema,
   comparisonMatrixSchema,
+  duplicateTaskOptionsSchema,
   loginSchema,
   notificationUpdateSchema,
   PROTECTED_USER_FIELDS,
   rbacPolicyUpdateSchema,
+  recurrenceUpdateSchema,
   selfProfileUpdateSchema,
   SETTINGS_SCHEMAS,
   siteSchema,
@@ -45,6 +47,13 @@ import { SSEBroker } from './sse.js';
 import { dispatchServerNotification, handleTaskCreatedNotifications, handleTaskUpdatedNotifications } from './notifications.js';
 import { validateTaskUpdateTransitions } from './workflowStateMachine.js';
 import { normalizeLegacyCategory } from './workflowTemplatesSeed.js';
+import { resolveBusinessRulesConfig, type BusinessRulesConfigServer } from './businessConfig.js';
+import {
+  buildClonedTaskRecord,
+  computeNextOccurrenceDate,
+  type GenericTaskRecord
+} from './recurrenceEngine.js';
+import { executeRecurrenceForTask } from './slaScheduler.js';
 import {
   buildTaskSearchText,
   findSimilarOperations,
@@ -2143,6 +2152,288 @@ export function createApp({
       });
       sse.broadcastTaskEvent(db, 'TASKS_DELETED', oldTask, { id: req.params.id });
       res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Duplicate an existing operation (resets workflow blocks, micro-steps, SLA dates, execution state; never clones active recurrence)
+  app.post('/api/tasks/:id/duplicate', requirePermission('tasks.create'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const sourceRow = db.prepare(`SELECT data FROM tasks WHERE id = ?`).get(req.params.id) as { data: string } | undefined;
+      if (!sourceRow) return res.status(404).json({ error: 'Opération source introuvable' });
+      const sourceTask = JSON.parse(sourceRow.data) as GenericTaskRecord;
+
+      const policy = getRbacPolicy(db);
+      if (!canAccessTask(policy, req.user!, sourceTask)) {
+        recordSecurityAudit(db, {
+          eventType: 'ACCESS_DENIED',
+          severity: 'warning',
+          status: 'denied',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'task',
+          targetId: req.params.id,
+          details: { method: 'POST', path: req.path, taskSiteId: sourceTask.siteId }
+        });
+        return res.status(403).json({ error: 'Opération hors de votre périmètre' });
+      }
+
+      const parsedOpts = duplicateTaskOptionsSchema.safeParse(req.body ?? {});
+      if (!parsedOpts.success) {
+        return res.status(400).json({
+          error: parsedOpts.error.issues[0]?.message || 'Options de duplication invalides'
+        });
+      }
+
+      const govCfg = getInputGovernanceConfig();
+      const bizRow = db.prepare(`SELECT data FROM settings WHERE id = 'business_rules_config'`).get() as
+        | { data: string }
+        | undefined;
+      let businessCfg: BusinessRulesConfigServer | undefined;
+      if (bizRow) {
+        try {
+          businessCfg = resolveBusinessRulesConfig(JSON.parse(bizRow.data));
+        } catch {
+          businessCfg = resolveBusinessRulesConfig();
+        }
+      }
+
+      const { task: clonedTask, searchTitle, searchText } = buildClonedTaskRecord({
+        source: sourceTask,
+        mode: 'duplicate',
+        actor: { id: req.user!.id, name: req.user!.name },
+        govCfg,
+        businessCfg,
+        options: parsedOpts.data
+      });
+
+      const titleCheck = validateOperationTitle(clonedTask.title, govCfg);
+      if (!titleCheck.valid) {
+        return res.status(400).json({ error: titleCheck.error || 'Titre de la copie invalide' });
+      }
+
+      if (!canAccessTask(policy, req.user!, clonedTask)) {
+        recordSecurityAudit(db, {
+          eventType: 'ACCESS_DENIED',
+          severity: 'warning',
+          status: 'denied',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'task',
+          targetId: clonedTask.id,
+          details: { method: 'POST', path: req.path, targetSiteId: clonedTask.siteId }
+        });
+        return res.status(403).json({ error: 'Impossible de dupliquer vers un site ou périmètre non autorisé' });
+      }
+
+      db.prepare(
+        `INSERT INTO tasks (id, title, siteId, department, assigneeId, priority, status, type, healthStatus, riskLevel, startDate, dueDate, createdAt, searchTitle, searchText, data)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        clonedTask.id,
+        clonedTask.title,
+        clonedTask.siteId,
+        clonedTask.department,
+        clonedTask.assigneeId,
+        clonedTask.priority,
+        clonedTask.status,
+        clonedTask.type,
+        clonedTask.healthStatus,
+        clonedTask.riskLevel,
+        clonedTask.startDate,
+        clonedTask.dueDate,
+        clonedTask.createdAt,
+        searchTitle,
+        searchText,
+        JSON.stringify(clonedTask)
+      );
+
+      recordSecurityAudit(db, {
+        eventType: 'TASK_DUPLICATED',
+        severity: 'info',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'task',
+        targetId: clonedTask.id,
+        details: { sourceTaskId: sourceTask.id, title: clonedTask.title, siteId: clonedTask.siteId }
+      });
+
+      sse.broadcastTaskEvent(db, 'TASKS_CREATED', clonedTask);
+      handleTaskCreatedNotifications(db, sse, clonedTask, req.user!.id, req.user!.name, req.user!.email);
+      triggerQueueFlushAsync();
+      res.status(201).json(clonedTask);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Configure, pause, resume, or disable automated periodic recurrence on an operation
+  app.put('/api/tasks/:id/recurrence', requirePermission('tasks.edit'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const policy = getRbacPolicy(db);
+      if (!hasPermission(policy, req.user!, 'tasks.create')) {
+        return res.status(403).json({ error: 'La permission de création d’opérations est requise pour configurer une automatisation' });
+      }
+
+      const existingRow = db.prepare(`SELECT data FROM tasks WHERE id = ?`).get(req.params.id) as { data: string } | undefined;
+      if (!existingRow) return res.status(404).json({ error: 'Opération introuvable' });
+      const existingTask = JSON.parse(existingRow.data) as GenericTaskRecord;
+
+      if (!canAccessTask(policy, req.user!, existingTask)) {
+        recordSecurityAudit(db, {
+          eventType: 'ACCESS_DENIED',
+          severity: 'warning',
+          status: 'denied',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'task',
+          targetId: req.params.id,
+          details: { method: 'PUT', path: req.path, taskSiteId: existingTask.siteId }
+        });
+        return res.status(403).json({ error: 'Opération hors de votre périmètre' });
+      }
+
+      if (existingTask.status === 'Annulé' && req.body?.recurrence?.isActive) {
+        return res.status(409).json({ error: 'Impossible d’activer une automatisation sur une opération annulée' });
+      }
+
+      const parsed = recurrenceUpdateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Configuration de récurrence invalide'
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      const incoming = parsed.data.recurrence;
+      let nextRecurrence = incoming ?? undefined;
+
+      if (nextRecurrence) {
+        const nextDateValid =
+          nextRecurrence.nextGenerationDate && !Number.isNaN(new Date(nextRecurrence.nextGenerationDate).getTime());
+        nextRecurrence = {
+          ...nextRecurrence,
+          generatedCount: nextRecurrence.generatedCount ?? existingTask.recurrence?.generatedCount ?? 0,
+          lastGeneratedDate: nextRecurrence.lastGeneratedDate ?? existingTask.recurrence?.lastGeneratedDate,
+          nextGenerationDate: nextDateValid
+            ? new Date(nextRecurrence.nextGenerationDate).toISOString()
+            : computeNextOccurrenceDate(nextRecurrence, Date.now())
+        };
+      }
+
+      const auditDetails = !nextRecurrence
+        ? 'Automatisation périodique supprimée'
+        : nextRecurrence.isActive
+          ? `Automatisation activée (${nextRecurrence.frequency}, intervalle ${nextRecurrence.interval}${
+              nextRecurrence.dayOfMonth ? `, jour ${nextRecurrence.dayOfMonth}` : ''
+            }) — prochaine génération : ${nextRecurrence.nextGenerationDate.slice(0, 10)}`
+          : 'Automatisation périodique mise en pause';
+
+      const updatedTask: GenericTaskRecord = {
+        ...existingTask,
+        recurrence: nextRecurrence,
+        auditLog: [
+          ...(existingTask.auditLog || []),
+          {
+            id: `log_rec_cfg_${Date.now()}`,
+            timestamp: nowIso,
+            userId: req.user!.id,
+            userName: req.user!.name,
+            action: 'AUTOMATISATION_CONFIG',
+            details: auditDetails
+          }
+        ].slice(-1000)
+      };
+
+      db.prepare(`UPDATE tasks SET data = ? WHERE id = ?`).run(JSON.stringify(updatedTask), req.params.id);
+
+      recordSecurityAudit(db, {
+        eventType: 'TASK_RECURRENCE_UPDATED',
+        severity: 'info',
+        status: 'success',
+        actorId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.role,
+        ip: req.ip ?? null,
+        targetType: 'task',
+        targetId: req.params.id,
+        details: {
+          enabled: Boolean(nextRecurrence?.isActive),
+          frequency: nextRecurrence?.frequency ?? null,
+          interval: nextRecurrence?.interval ?? null,
+          dayOfMonth: nextRecurrence?.dayOfMonth ?? null,
+          nextGenerationDate: nextRecurrence?.nextGenerationDate ?? null
+        }
+      });
+
+      sse.broadcastTaskEvent(db, 'TASKS_UPDATED', updatedTask);
+      res.json(updatedTask);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Immediately run an automated operation once on demand ("Générer maintenant")
+  app.post('/api/tasks/:id/recurrence/trigger', requirePermission('tasks.create'), (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const policy = getRbacPolicy(db);
+      if (!hasPermission(policy, req.user!, 'tasks.edit')) {
+        return res.status(403).json({ error: 'Permission insuffisante pour exécuter cette automatisation' });
+      }
+
+      const existingRow = db.prepare(`SELECT data FROM tasks WHERE id = ?`).get(req.params.id) as { data: string } | undefined;
+      if (!existingRow) return res.status(404).json({ error: 'Opération introuvable' });
+      const existingTask = JSON.parse(existingRow.data) as GenericTaskRecord;
+
+      if (!canAccessTask(policy, req.user!, existingTask)) {
+        recordSecurityAudit(db, {
+          eventType: 'ACCESS_DENIED',
+          severity: 'warning',
+          status: 'denied',
+          actorId: req.user!.id,
+          actorEmail: req.user!.email,
+          actorRole: req.user!.role,
+          ip: req.ip ?? null,
+          targetType: 'task',
+          targetId: req.params.id,
+          details: { method: 'POST', path: req.path, taskSiteId: existingTask.siteId }
+        });
+        return res.status(403).json({ error: 'Opération hors de votre périmètre' });
+      }
+      if (!existingTask.recurrence) {
+        return res.status(400).json({ error: 'Aucune règle d’automatisation configurée sur cette opération' });
+      }
+      if (existingTask.status === 'Annulé') {
+        return res.status(409).json({ error: 'Impossible de déclencher une automatisation sur une opération annulée' });
+      }
+
+      const triggered = executeRecurrenceForTask(db, sse, req.params.id, {
+        force: true,
+        actor: {
+          id: req.user!.id,
+          name: req.user!.name,
+          email: req.user!.email,
+          role: req.user!.role,
+          ip: req.ip ?? null
+        }
+      });
+
+      if (!triggered) {
+        return res.status(400).json({ error: 'Impossible de générer une occurrence pour cette opération' });
+      }
+
+      triggerQueueFlushAsync();
+      res.status(201).json(triggered);
     } catch (err) {
       next(err);
     }

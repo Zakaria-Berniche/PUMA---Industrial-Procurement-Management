@@ -573,13 +573,43 @@ const objectiveErpSyncSchema = z
   })
   .strict();
 
-const recurrenceSchema = z
+export const recurrenceSchema = z
   .object({
     frequency: z.enum(['Quotidien', 'Hebdomadaire', 'Mensuel', 'Annuel']),
     interval: z.number().int().min(1).max(365),
+    dayOfMonth: z.number().int().min(1).max(31).optional(),
+    dayOfWeek: z.number().int().min(0).max(6).optional(),
+    monthOfYear: z.number().int().min(1).max(12).optional(),
     nextGenerationDate: z.string().max(64),
     lastGeneratedDate: z.string().max(64).optional(),
+    endDate: z.string().max(64).optional(),
+    maxOccurrences: z.number().int().min(1).max(1000).optional(),
+    generatedCount: z.number().int().min(0).max(100_000).optional(),
+    appendPeriodToTitle: z.boolean().optional(),
+    durationDays: z.number().int().min(1).max(3650).optional(),
     isActive: z.boolean()
+  })
+  .strict();
+
+export const duplicateTaskOptionsSchema = z
+  .object({
+    title: z.string().trim().min(1).max(300).optional(),
+    startDate: z.string().max(64).optional(),
+    dueDate: z.string().max(64).optional(),
+    siteId: z.string().min(1).max(128).optional(),
+    assigneeId: z.string().min(1).max(128).optional(),
+    managerId: z.string().max(128).optional(),
+    priority: z.enum(VALID_PRIORITIES).optional(),
+    includeWorkflow: z.boolean().optional(),
+    includeFinancials: z.boolean().optional(),
+    includeTags: z.boolean().optional(),
+    includeCustomFields: z.boolean().optional()
+  })
+  .strict();
+
+export const recurrenceUpdateSchema = z
+  .object({
+    recurrence: recurrenceSchema.nullable()
   })
   .strict();
 
@@ -638,6 +668,7 @@ export const taskSchema = z
     auditLog: z.array(auditLogEntrySchema).max(1000).default([]),
     attachments: z.array(attachmentSchema).max(100).default([]),
     dependencies: z.array(z.string().max(128)).max(100).default([]),
+    recurrenceSourceId: z.string().max(128).optional(),
     recurrence: recurrenceSchema.optional()
   })
   .strict();
@@ -807,6 +838,7 @@ export const reportConfigSchema = z
     pageSize: z.enum(['a4', 'letter']).optional(),
     orientation: z.enum(['portrait', 'landscape']).optional(),
     comexOrientation: z.enum(['landscape', 'portrait']).optional(),
+    includeProcurementDetails: z.boolean().optional(),
     includeRiskAnalysis: z.boolean().optional(),
     includeWorkflowTable: z.boolean().optional(),
     includeAuditTrail: z.boolean().optional(),

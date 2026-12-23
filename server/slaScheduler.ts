@@ -19,6 +19,12 @@ import { dispatchServerNotification } from './notifications.js';
 import { enqueueNotificationEmail } from './smtpService.js';
 import { recordSecurityAudit } from './auditLog.js';
 import type { SSEBroker } from './sse.js';
+import { resolveInputGovernanceConfig, type InputGovernanceConfig } from './textNormalization.js';
+import {
+  buildClonedTaskRecord,
+  computeNextOccurrenceDate,
+  type GenericTaskRecord
+} from './recurrenceEngine.js';
 
 export interface SchedulerSweepSummary {
   checkedTasks: number;
@@ -30,6 +36,7 @@ export interface SchedulerSweepSummary {
   comexAlerts: number;
   retentionAlerts: number;
   rfqReminderAlerts: number;
+  generatedRecurringTasks: number;
   digestsQueued: number;
 }
 
@@ -195,8 +202,12 @@ export function runBusinessAutomationSweep(
     comexAlerts: 0,
     retentionAlerts: 0,
     rfqReminderAlerts: 0,
+    generatedRecurringTasks: 0,
     digestsQueued: 0
   };
+
+  // 0. Process due automated / recurring operations first (server-side authoritative)
+  summary.generatedRecurringTasks = processRecurringTasks(db, sse, nowMs);
 
   const taskRows = db
     .prepare(`SELECT id, status, data FROM tasks WHERE status NOT IN ('Terminé', 'Annulé')`)
@@ -568,4 +579,247 @@ export function runBusinessAutomationSweep(
   }
 
   return summary;
+}
+
+export interface TriggerRecurrenceResult {
+  parentTask: GenericTaskRecord;
+  generatedTask: GenericTaskRecord;
+}
+
+/**
+ * Atomically generates a single recurring occurrence from `sourceTaskId`, advances
+ * `nextGenerationDate` & `generatedCount` on the source task, broadcasts SSE events,
+ * dispatches notifications, and writes the security audit record.
+ * Used by both the automatic 15-minute scheduler and the manual "Générer maintenant" endpoint.
+ */
+export function executeRecurrenceForTask(
+  db: Database.Database,
+  sse: SSEBroker,
+  sourceTaskId: string,
+  options?: {
+    nowMs?: number;
+    force?: boolean;
+    actor?: { id: string; name: string; email?: string | null; role?: string | null; ip?: string | null };
+  }
+): TriggerRecurrenceResult | null {
+  const nowMs = options?.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const actor = options?.actor ?? {
+    id: 'system',
+    name: 'Planificateur Automatique PUMA',
+    email: null,
+    role: 'System',
+    ip: null
+  };
+
+  const govCfg: InputGovernanceConfig = resolveInputGovernanceConfig(
+    readSettingJson<InputGovernanceConfig>(db, 'input_governance')
+  );
+  const businessCfg: BusinessRulesConfigServer = resolveBusinessRulesConfig(
+    readSettingJson<BusinessRulesConfigServer>(db, 'business_rules_config')
+  );
+
+  const insertTaskStmt = db.prepare(
+    `INSERT INTO tasks (id, title, siteId, department, assigneeId, priority, status, type, healthStatus, riskLevel, startDate, dueDate, createdAt, searchTitle, searchText, data)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  const updateParentStmt = db.prepare(`UPDATE tasks SET data = ? WHERE id = ?`);
+
+  const runAtomic = db.transaction((): { outcome: 'generated'; parentTask: GenericTaskRecord; generatedTask: GenericTaskRecord } | { outcome: 'deactivated'; parentTask: GenericTaskRecord } | null => {
+    const row = db.prepare(`SELECT data FROM tasks WHERE id = ?`).get(sourceTaskId) as { data: string } | undefined;
+    if (!row) return null;
+
+    let source: GenericTaskRecord;
+    try {
+      source = JSON.parse(row.data) as GenericTaskRecord;
+    } catch {
+      return null;
+    }
+
+    if (source.status === 'Annulé' || !source.recurrence) return null;
+    const rec = source.recurrence;
+    if (!options?.force && !rec.isActive) return null;
+
+    const currentCount = rec.generatedCount || 0;
+    const endMs = rec.endDate ? new Date(`${rec.endDate.slice(0, 10)}T23:59:59.999Z`).getTime() : NaN;
+    const nextMs = rec.nextGenerationDate ? new Date(rec.nextGenerationDate).getTime() : NaN;
+
+    if (!options?.force) {
+      if (!Number.isFinite(nextMs) || nextMs > nowMs) {
+        return null;
+      }
+      const reachedMax = typeof rec.maxOccurrences === 'number' && currentCount >= rec.maxOccurrences;
+      const pastEnd = Number.isFinite(endMs) && nextMs > endMs;
+      if (reachedMax || pastEnd) {
+        const deactivatedParent: GenericTaskRecord = {
+          ...source,
+          recurrence: { ...rec, isActive: false },
+          auditLog: [
+            ...(source.auditLog || []),
+            {
+              id: `log_rec_end_${nowMs}`,
+              timestamp: nowIso,
+              userId: actor.id,
+              userName: actor.name,
+              action: 'RECURRENCE_TERMINEE',
+              details: reachedMax
+                ? `Automatisation clôturée : limite de ${rec.maxOccurrences} occurrence(s) atteinte.`
+                : `Automatisation clôturée : date de fin (${rec.endDate}) dépassée.`
+            }
+          ].slice(-1000)
+        };
+        updateParentStmt.run(JSON.stringify(deactivatedParent), source.id);
+        return { outcome: 'deactivated', parentTask: deactivatedParent };
+      }
+    }
+
+    const scheduledDateIso = options?.force ? nowIso : Number.isFinite(nextMs) ? new Date(nextMs).toISOString() : nowIso;
+
+    const { task: generatedTask, searchTitle, searchText } = buildClonedTaskRecord({
+      source,
+      mode: 'recurrence',
+      nowMs,
+      actor: { id: actor.id, name: actor.name },
+      govCfg,
+      businessCfg,
+      scheduledDateIso
+    });
+
+    const nextCount = currentCount + 1;
+    const nextGenIso = computeNextOccurrenceDate(rec, nowMs, {
+      fromAnchorIso: options?.force ? nowIso : rec.nextGenerationDate
+    });
+    const nextGenMs = new Date(nextGenIso).getTime();
+    const shouldStayActive =
+      rec.isActive &&
+      !(typeof rec.maxOccurrences === 'number' && nextCount >= rec.maxOccurrences) &&
+      !(Number.isFinite(endMs) && Number.isFinite(nextGenMs) && nextGenMs > endMs);
+
+    const updatedParent: GenericTaskRecord = {
+      ...source,
+      recurrence: {
+        ...rec,
+        lastGeneratedDate: nowIso,
+        nextGenerationDate: nextGenIso,
+        generatedCount: nextCount,
+        isActive: shouldStayActive
+      },
+      auditLog: [
+        ...(source.auditLog || []),
+        {
+          id: `log_rec_gen_${nowMs}`,
+          timestamp: nowIso,
+          userId: actor.id,
+          userName: actor.name,
+          action: 'RECURRENCE_EXECUTEE',
+          details: `Occurrence #${nextCount} générée : « ${generatedTask.title} » (#${generatedTask.id.slice(-6).toUpperCase()})${
+            shouldStayActive ? '' : ' — fin de planification atteinte'
+          }`
+        }
+      ].slice(-1000)
+    };
+
+    insertTaskStmt.run(
+      generatedTask.id,
+      generatedTask.title,
+      generatedTask.siteId,
+      generatedTask.department,
+      generatedTask.assigneeId,
+      generatedTask.priority,
+      generatedTask.status,
+      generatedTask.type,
+      generatedTask.healthStatus,
+      generatedTask.riskLevel,
+      generatedTask.startDate,
+      generatedTask.dueDate,
+      generatedTask.createdAt,
+      searchTitle,
+      searchText,
+      JSON.stringify(generatedTask)
+    );
+    updateParentStmt.run(JSON.stringify(updatedParent), source.id);
+
+    return { outcome: 'generated', parentTask: updatedParent, generatedTask };
+  });
+
+  const txResult = runAtomic();
+  if (!txResult) return null;
+
+  if (txResult.outcome === 'deactivated') {
+    sse.broadcastTaskEvent(db, 'TASKS_UPDATED', txResult.parentTask);
+    return null;
+  }
+
+  const { parentTask, generatedTask } = txResult;
+  sse.broadcastTaskEvent(db, 'TASKS_CREATED', generatedTask);
+  sse.broadcastTaskEvent(db, 'TASKS_UPDATED', parentTask);
+
+  const recipients = new Set([generatedTask.assigneeId, generatedTask.managerId].filter(Boolean));
+  for (const uid of recipients) {
+    if (options?.force && uid === actor.id) continue;
+    dispatchServerNotification(db, sse, {
+      userId: uid,
+      type: 'TASK_ASSIGNED',
+      title: 'Opération automatisée lancée',
+      message: `L'opération récurrente « ${generatedTask.title} » vient d'être créée automatiquement.`,
+      relatedTaskId: generatedTask.id
+    });
+  }
+
+  recordSecurityAudit(db, {
+    eventType: 'TASK_RECURRENCE_GENERATED',
+    severity: 'info',
+    status: 'success',
+    actorId: actor.id,
+    actorEmail: actor.email ?? null,
+    actorRole: actor.role ?? 'System',
+    ip: actor.ip ?? null,
+    targetType: 'task',
+    targetId: generatedTask.id,
+    details: {
+      sourceTaskId: parentTask.id,
+      frequency: parentTask.recurrence?.frequency,
+      occurrenceNumber: parentTask.recurrence?.generatedCount,
+      nextGenerationDate: parentTask.recurrence?.nextGenerationDate,
+      manualTrigger: Boolean(options?.force)
+    }
+  });
+
+  return { parentTask, generatedTask };
+}
+
+/**
+ * Scans all non-cancelled tasks with an active recurrence rule whose `nextGenerationDate <= nowMs`
+ * and atomically spawns their scheduled occurrence.
+ */
+export function processRecurringTasks(
+  db: Database.Database,
+  sse: SSEBroker,
+  nowMs: number = Date.now()
+): number {
+  const rows = db
+    .prepare(`SELECT id, data FROM tasks WHERE status != 'Annulé'`)
+    .all() as Array<{ id: string; data: string }>;
+
+  let generatedCount = 0;
+  for (const row of rows) {
+    // Quick pre-filter before entering transaction
+    if (!row.data.includes('"recurrence"')) continue;
+    let parsed: { recurrence?: { isActive?: boolean; nextGenerationDate?: string } } | null = null;
+    try {
+      parsed = JSON.parse(row.data);
+    } catch {
+      continue;
+    }
+    if (!parsed?.recurrence?.isActive) continue;
+    const nextMs = parsed.recurrence.nextGenerationDate ? new Date(parsed.recurrence.nextGenerationDate).getTime() : NaN;
+    if (!Number.isFinite(nextMs) || nextMs > nowMs) continue;
+
+    const result = executeRecurrenceForTask(db, sse, row.id, { nowMs, force: false });
+    if (result) {
+      generatedCount += 1;
+    }
+  }
+
+  return generatedCount;
 }

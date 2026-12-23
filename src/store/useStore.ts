@@ -1,4 +1,3 @@
-import { addDays, addWeeks, addMonths, addYears, isAfter } from 'date-fns';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { AuthSlice, createAuthSlice } from './slices/createAuthSlice';
@@ -215,13 +214,8 @@ export const useStore = create<AppState>()(
           } as Partial<AppState>);
 
           const updatedObjectives = checkSLACompliance(objectives || []);
-          const { tasks: finalObjectives, created } = handleRecurringObjectives(updatedObjectives);
-
-          if (JSON.stringify(finalObjectives) !== JSON.stringify(objectives) || created.length > 0) {
-            a[0]({ objectives: finalObjectives } as Partial<AppState>);
-            for (const newObj of created) {
-              await api.post('/tasks', newObj).catch(console.error);
-            }
+          if (updatedObjectives !== objectives) {
+            a[0]({ objectives: updatedObjectives } as Partial<AppState>);
           }
         } catch (error) {
           console.error('Failed to fetch initial data from backend', error);
@@ -296,66 +290,4 @@ function checkSLACompliance(objectives: Objective[]): Objective[] {
   });
 
   return modified ? updated : objectives;
-}
-
-function handleRecurringObjectives(objectives: Objective[]): { tasks: Objective[]; created: Objective[] } {
-  const now = new Date();
-  const created: Objective[] = [];
-  const updated = objectives.map((obj) => {
-    if (!obj.recurrence || !obj.recurrence.isActive) return obj;
-
-    const nextDate = new Date(obj.recurrence.nextGenerationDate);
-
-    if (isAfter(now, nextDate)) {
-      const newId = `obj_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`;
-      const newObjective: Objective = {
-        ...obj,
-        id: newId,
-        status: 'Nouveau',
-        healthStatus: 'Stable',
-        createdAt: now.toISOString(),
-        startDate: now.toISOString(),
-        dueDate: addDays(now, 7).toISOString(),
-        recurrence: undefined,
-        auditLog: [],
-        comments: [],
-        attachments: []
-      };
-
-      created.push(newObjective);
-
-      let nextGenDate: Date;
-      const interval = obj.recurrence.interval || 1;
-
-      switch (obj.recurrence.frequency) {
-        case 'Quotidien':
-          nextGenDate = addDays(nextDate, interval);
-          break;
-        case 'Hebdomadaire':
-          nextGenDate = addWeeks(nextDate, interval);
-          break;
-        case 'Mensuel':
-          nextGenDate = addMonths(nextDate, interval);
-          break;
-        case 'Annuel':
-          nextGenDate = addYears(nextDate, interval);
-          break;
-        default:
-          nextGenDate = addMonths(nextDate, 1);
-      }
-
-      return {
-        ...obj,
-        recurrence: {
-          ...obj.recurrence,
-          lastGeneratedDate: now.toISOString(),
-          nextGenerationDate: nextGenDate.toISOString()
-        }
-      };
-    }
-
-    return obj;
-  });
-
-  return { tasks: [...updated, ...created], created };
 }

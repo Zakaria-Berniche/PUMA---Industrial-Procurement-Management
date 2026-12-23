@@ -259,11 +259,13 @@ export interface ReportConfig {
   pageSize?: 'a4' | 'letter';
   orientation?: 'portrait' | 'landscape';
   comexOrientation?: 'landscape' | 'portrait';
-  includeRiskAnalysis?: boolean;
-  includeWorkflowTable?: boolean;
-  includeAuditTrail?: boolean;
-  includeAttachments?: boolean;
+  includeProcurementDetails?: boolean;
   includeFinancials?: boolean;
+  includeWorkflowTable?: boolean;
+  includeAttachments?: boolean;
+  includeRiskAnalysis?: boolean;
+  /** @deprecated Retiré du briefing opérationnel (conservé pour compatibilité ascendante). */
+  includeAuditTrail?: boolean;
 }
 
 // Motif de Blocage Industriel
@@ -928,14 +930,41 @@ export interface Objective {
   attachments: ObjectiveAttachment[];
   dependencies: string[];
   
-  // Récurrence (CDG 17.7)
-  recurrence?: {
-    frequency: 'Quotidien' | 'Hebdomadaire' | 'Mensuel' | 'Annuel';
-    interval: number;
-    nextGenerationDate: string;
-    lastGeneratedDate?: string;
-    isActive: boolean;
-  };
+  // Récurrence & Automatisation (CDG 17.7)
+  recurrenceSourceId?: string;
+  recurrence?: OperationRecurrence;
+}
+
+export type RecurrenceFrequency = 'Quotidien' | 'Hebdomadaire' | 'Mensuel' | 'Annuel';
+
+export interface OperationRecurrence {
+  frequency: RecurrenceFrequency;
+  interval: number;
+  dayOfMonth?: number;
+  dayOfWeek?: number;
+  monthOfYear?: number;
+  nextGenerationDate: string;
+  lastGeneratedDate?: string;
+  endDate?: string;
+  maxOccurrences?: number;
+  generatedCount?: number;
+  appendPeriodToTitle?: boolean;
+  durationDays?: number;
+  isActive: boolean;
+}
+
+export interface DuplicateOperationOptions {
+  title?: string;
+  startDate?: string;
+  dueDate?: string;
+  siteId?: string;
+  assigneeId?: string;
+  managerId?: string;
+  priority?: Priority;
+  includeWorkflow?: boolean;
+  includeFinancials?: boolean;
+  includeTags?: boolean;
+  includeCustomFields?: boolean;
 }
 
 // Alias pour compatibilité

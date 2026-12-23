@@ -6,7 +6,7 @@ import { createApp, validateJwtSecret } from './app.js';
 import { getLdapConfig, syncLdapUsers } from './ldapService.js';
 import { processEmailQueue } from './smtpService.js';
 import { createScheduledBackup, gracefulCloseDatabase, runDatabaseMaintenance } from './maintenance.js';
-import { runBusinessAutomationSweep } from './slaScheduler.js';
+import { processRecurringTasks, runBusinessAutomationSweep } from './slaScheduler.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -89,7 +89,17 @@ const maintenanceTimer = setInterval(() => {
 }, 24 * 60 * 60 * 1000);
 maintenanceTimer.unref();
 
-// Background scheduler: SLA business-hours escalation, third-party zombie alerts, KYC/COMEX/Budget alerts & SMTP digest (every 15 min)
+// Run due automated/recurring operations once at startup (catch-up if server was offline)
+try {
+  const generatedAtBoot = processRecurringTasks(db, appInstance.sse);
+  if (generatedAtBoot > 0) {
+    console.log(`[AUTO-RECURRENCE] ${generatedAtBoot} opération(s) récurrente(s) générée(s) au démarrage.`);
+  }
+} catch (err) {
+  console.error('[AUTO-RECURRENCE] Erreur rattrapage démarrage :', err instanceof Error ? err.message : err);
+}
+
+// Background scheduler: SLA business-hours escalation, automated recurring operations, third-party zombie alerts, KYC/COMEX/Budget alerts & SMTP digest (every 15 min)
 const businessAutomationTimer = setInterval(() => {
   try {
     runBusinessAutomationSweep(db, appInstance.sse);

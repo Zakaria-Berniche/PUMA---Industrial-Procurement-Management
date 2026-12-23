@@ -13,7 +13,9 @@ import {
   GlobalRules,
   TaskConfiguration,
   WorkflowTemplate,
-  WaitingThirdPartyType
+  WaitingThirdPartyType,
+  OperationRecurrence,
+  DuplicateOperationOptions
 } from '../../types';
 import { api } from '../../lib/api';
 import {
@@ -59,6 +61,11 @@ export interface ObjectiveSlice {
   updateWorkflowStep: (taskId: string, stepId: string, updates: Partial<WorkflowStep>) => Promise<boolean>;
   deleteObjective: (taskId: string) => Promise<void>;
   cancelObjective: (taskId: string) => Promise<boolean>;
+  duplicateObjective: (sourceId: string, options?: DuplicateOperationOptions) => Promise<Objective | null>;
+  updateObjectiveRecurrence: (objectiveId: string, recurrence: OperationRecurrence | null) => Promise<Objective | null>;
+  triggerObjectiveRecurrence: (
+    objectiveId: string
+  ) => Promise<{ parentTask: Objective; generatedTask: Objective } | null>;
   recalculateRisks: () => void;
 }
 
@@ -1249,6 +1256,77 @@ export const createTaskSlice: StateCreator<CombinedState, [], [], ObjectiveSlice
       if (step) {
         // Notification logic here if needed
       }
+    }
+  },
+
+  duplicateObjective: async (sourceId, options = {}) => {
+    try {
+      const created = await api.post<Objective>(`/tasks/${sourceId}/duplicate`, options);
+      if (created && typeof created === 'object' && created.id) {
+        set((s) => ({
+          objectives: s.objectives.some((o) => o.id === created.id)
+            ? s.objectives.map((o) => (o.id === created.id ? created : o))
+            : [created, ...s.objectives]
+        }));
+        return created;
+      }
+      return null;
+    } catch (err) {
+      get().showToast({
+        message: err instanceof Error ? err.message : 'Impossible de dupliquer cette opération.',
+        type: 'error',
+        durationMs: 6000
+      });
+      return null;
+    }
+  },
+
+  updateObjectiveRecurrence: async (objectiveId, recurrence) => {
+    try {
+      const updated = await api.put<Objective>(`/tasks/${objectiveId}/recurrence`, { recurrence });
+      if (updated && typeof updated === 'object' && updated.id) {
+        set((s) => ({
+          objectives: s.objectives.map((o) => (o.id === updated.id ? updated : o))
+        }));
+        return updated;
+      }
+      return null;
+    } catch (err) {
+      get().showToast({
+        message: err instanceof Error ? err.message : 'Impossible de mettre à jour l’automatisation.',
+        type: 'error',
+        durationMs: 6000
+      });
+      return null;
+    }
+  },
+
+  triggerObjectiveRecurrence: async (objectiveId) => {
+    try {
+      const res = await api.post<{ parentTask: Objective; generatedTask: Objective }>(
+        `/tasks/${objectiveId}/recurrence/trigger`,
+        {}
+      );
+      if (res?.parentTask && res?.generatedTask) {
+        set((s) => {
+          const withUpdatedParent = s.objectives.map((o) => (o.id === res.parentTask.id ? res.parentTask : o));
+          const alreadyExists = withUpdatedParent.some((o) => o.id === res.generatedTask.id);
+          return {
+            objectives: alreadyExists
+              ? withUpdatedParent.map((o) => (o.id === res.generatedTask.id ? res.generatedTask : o))
+              : [res.generatedTask, ...withUpdatedParent]
+          };
+        });
+        return res;
+      }
+      return null;
+    } catch (err) {
+      get().showToast({
+        message: err instanceof Error ? err.message : 'Impossible de déclencher l’occurrence automatisée.',
+        type: 'error',
+        durationMs: 6000
+      });
+      return null;
     }
   },
 
